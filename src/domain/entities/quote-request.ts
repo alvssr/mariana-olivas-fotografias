@@ -1,4 +1,8 @@
-import { BusinessRuleError } from "../errors/domain-error";
+import { QuoteRequestStatus } from "../enums/quote-request-status";
+import {
+  BusinessRuleError,
+  InvalidStateTransitionError,
+} from "../errors/domain-error";
 import type { Email } from "../value-objects/email";
 import type { Phone } from "../value-objects/phone";
 import { requireNonEmptyString, requireValidDate } from "./validation";
@@ -12,9 +16,34 @@ export interface QuoteRequestProps {
   eventDate: Date;
   location: string;
   message?: string;
+  status?: QuoteRequestStatus;
   linkedProposalId?: string;
   createdAt?: Date;
 }
+
+/**
+ * Fluxo determinístico do CRM de orçamentos (Kanban). Transições
+ * fechadas impedem saltos inválidos de status (Martin, Clean Architecture).
+ */
+const QUOTE_STATUS_TRANSITIONS: Record<
+  QuoteRequestStatus,
+  readonly QuoteRequestStatus[]
+> = {
+  [QuoteRequestStatus.NEW]: [
+    QuoteRequestStatus.IN_REVIEW,
+    QuoteRequestStatus.LOST,
+  ],
+  [QuoteRequestStatus.IN_REVIEW]: [
+    QuoteRequestStatus.PROPOSAL_SENT,
+    QuoteRequestStatus.LOST,
+  ],
+  [QuoteRequestStatus.PROPOSAL_SENT]: [
+    QuoteRequestStatus.WON,
+    QuoteRequestStatus.LOST,
+  ],
+  [QuoteRequestStatus.WON]: [],
+  [QuoteRequestStatus.LOST]: [],
+};
 
 /**
  * Solicitação de orçamento do funil de captação. Guarda apenas dados
@@ -22,14 +51,15 @@ export interface QuoteRequestProps {
  */
 export class QuoteRequest {
   private readonly idValue: string;
-  private readonly clientNameValue: string;
-  private readonly emailValue: Email;
-  private readonly phoneValue: Phone;
+  private clientNameValue: string;
+  private emailValue: Email;
+  private phoneValue: Phone;
   private readonly eventTypeValue: string;
   private readonly eventDateValue: Date;
-  private readonly locationValue: string;
-  private readonly messageValue: string;
+  private locationValue: string;
+  private messageValue: string;
   private readonly createdAtValue: Date;
+  private statusValue: QuoteRequestStatus;
   private linkedProposalIdValue: string | null;
 
   private constructor(props: QuoteRequestProps) {
@@ -41,6 +71,7 @@ export class QuoteRequest {
     this.eventDateValue = requireValidDate(props.eventDate, "Data do evento");
     this.locationValue = requireNonEmptyString(props.location, "Local do evento");
     this.messageValue = props.message?.trim() ?? "";
+    this.statusValue = props.status ?? QuoteRequestStatus.NEW;
     this.createdAtValue = requireValidDate(
       props.createdAt ?? new Date(),
       "Data de criação",
@@ -86,6 +117,10 @@ export class QuoteRequest {
     return this.messageValue;
   }
 
+  get status(): QuoteRequestStatus {
+    return this.statusValue;
+  }
+
   get createdAt(): Date {
     return new Date(this.createdAtValue.getTime());
   }
@@ -98,10 +133,33 @@ export class QuoteRequest {
     return this.linkedProposalIdValue !== null;
   }
 
+  private assertTransition(to: QuoteRequestStatus): void {
+    if (!QUOTE_STATUS_TRANSITIONS[this.statusValue].includes(to)) {
+      throw new InvalidStateTransitionError("QuoteRequest", this.statusValue, to);
+    }
+  }
+
+  updateStatus(to: QuoteRequestStatus): void {
+    this.assertTransition(to);
+    this.statusValue = to;
+  }
+
   linkProposal(proposalId: string): void {
     if (this.linkedProposalIdValue !== null) {
       throw new BusinessRuleError("Solicitação já vinculada a uma proposta.");
     }
     this.linkedProposalIdValue = requireNonEmptyString(proposalId, "ID da proposta");
+  }
+
+  /**
+   * Direito à eliminação/anonimização (LGPD, Art. 18). Remove dados
+   * pessoais mantendo apenas o registro estatístico do funil.
+   */
+  anonymize(anonymousEmail: Email, anonymousPhone: Phone): void {
+    this.clientNameValue = "Cliente anonimizado";
+    this.emailValue = anonymousEmail;
+    this.phoneValue = anonymousPhone;
+    this.messageValue = "";
+    this.locationValue = "Local anonimizado";
   }
 }

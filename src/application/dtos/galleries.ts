@@ -1,0 +1,84 @@
+import { z } from "zod";
+import {
+  idSchema,
+  idempotencyKeySchema,
+  optionalIdSchema,
+} from "./common";
+import { paymentMethodSchema } from "./proposals";
+
+export const unlockGalleryInputSchema = z.object({
+  galleryId: idSchema,
+  pin: z.string().regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos."),
+  clientKey: z.string().trim().min(1).max(200),
+});
+
+export type UnlockGalleryInput = z.infer<typeof unlockGalleryInputSchema>;
+
+export const unlockGalleryOutputSchema = z.object({
+  galleryId: z.string(),
+  unlocked: z.literal(true),
+  remainingAttempts: z.number().int().nonnegative(),
+});
+
+export type UnlockGalleryOutput = z.infer<typeof unlockGalleryOutputSchema>;
+
+export const finalizeSelectionCheckoutInputSchema = z.object({
+  galleryId: idSchema,
+  photoIds: z
+    .array(idSchema)
+    .min(1, "Selecione ao menos uma foto.")
+    .max(500)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      "Não envie fotos duplicadas.",
+    ),
+  idempotencyKey: idempotencyKeySchema,
+  paymentMethod: paymentMethodSchema,
+  clientEmail: z.email().optional(),
+});
+
+export type FinalizeSelectionCheckoutInput = z.infer<
+  typeof finalizeSelectionCheckoutInputSchema
+>;
+
+export const finalizeSelectionCheckoutOutputSchema = z.object({
+  galleryId: z.string(),
+  selectedPhotos: z.number().int(),
+  includedPhotos: z.number().int(),
+  extraPhotos: z.number().int(),
+  amountCents: z.number().int(),
+  requiresPayment: z.boolean(),
+  orderId: z.string().nullable(),
+  transactionId: z.string().nullable(),
+  externalId: z.string().nullable(),
+  checkoutUrl: z.string().optional(),
+  duplicate: z.boolean(),
+});
+
+export type FinalizeSelectionCheckoutOutput = z.infer<
+  typeof finalizeSelectionCheckoutOutputSchema
+>;
+
+export const requestOriginalDownloadInputSchema = z.object({
+  galleryId: idSchema,
+  photoId: idSchema,
+  orderId: optionalIdSchema,
+  pin: z
+    .string()
+    .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.")
+    .optional(),
+});
+
+export type RequestOriginalDownloadInput = z.infer<
+  typeof requestOriginalDownloadInputSchema
+>;
+
+export const requestOriginalDownloadOutputSchema = z.object({
+  url: z.url(),
+  expiresAt: z.iso.datetime(),
+  expiresInSeconds: z.number().int().positive(),
+});
+
+export type RequestOriginalDownloadOutput = z.infer<
+  typeof requestOriginalDownloadOutputSchema
+>;

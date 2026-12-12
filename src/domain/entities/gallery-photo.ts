@@ -25,8 +25,7 @@ export class GalleryPhoto {
   private readonly galleryIdValue: string;
   private readonly fileNameValue: string;
   private readonly originalKeyValue: string;
-  private readonly previewKeyValue: string | null;
-  private readonly widthValue: number;
+  private previewKeyValue: string | null;  private readonly widthValue: number;
   private readonly heightValue: number;
   private readonly displayOrderValue: number;
   private selectedValue: boolean;
@@ -112,6 +111,11 @@ export class GalleryPhoto {
 
   select(): void {
     this.selectedValue = true;
+  }
+
+  /** Associa a versão de pré-visualização com marca d'água (Sharp). */
+  attachPreview(previewKey: string): void {
+    this.previewKeyValue = requireNonEmptyString(previewKey, "Chave da prévia");
   }
 
   unselect(): void {

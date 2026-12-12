@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { PaymentAmountMismatchError } from "@/application/errors/application-error";
+import { HandlePaymentWebhookUseCase } from "@/application/use-cases/billing/handle-payment-webhook.use-case";
+import {
+  anOrder,
+  aPhoto,
+  aTransaction,
+  createHarness,
+} from "../../../support/in-memory";
+
+function setup() {
+  const harness = createHarness();
+  const order = anOrder({ photoIds: ["photo-1"] });
+  order.requestPayment(PaymentMethod.PIX);
+  const transaction = aTransaction({
+    id: "transaction-1",
+    orderId: order.id,
+    externalId: "pay_ext_1",
+    amount: order.total,
+  });
+  harness.repositories.orders.seed(order);
+  harness.repositories.transactions.seed(transaction);
+  harness.repositories.galleries.seedPhotos(aPhoto({ id: "photo-1" }));
+
+  const useCase = new HandlePaymentWebhookUseCase({
+    unitOfWork: harness.unitOfWork,
+    logger: harness.logger,
+    idFactory: harness.idFactory,
+    now: harness.now,
+  });
+
+  const confirmedInput = {
+    gatewayEventId: "evt_1",
+    eventType: "PAYMENT_CONFIRMED" as const,
+    gatewayPaymentId: "pay_ext_1",
+    amountCents: order.total.toCents(),
+    occurredAt: "2026-05-02T12:00:00.000Z",
+    paymentMethod: "PIX" as const,
+  };
+
+  return { harness, order, transaction, useCase, confirmedInput };
+}
+
+describe("HandlePaymentWebhookUseCase", () => {
+  it("confirma pagamento e marca fotos como pagas", async () => {
+    const { harness, useCase, confirmedInput } = setup();
+
+    const output = await useCase.execute(confirmedInput);
+
+    expect(output.processed).toBe(true);
+    expect(output.duplicate).toBe(false);
+    expect(output.orderStatus).toBe(OrderStatus.PAID);
+    expect(output.transactionStatus).toBe(TransactionStatus.PAID);
+    expect(harness.repositories.galleries.allPhotos()[0]!.paid).toBe(true);
+    expect(harness.repositories.webhookEvents.all()).toHaveLength(1);
+  });
+
+  it("ignora reenvio do mesmo gatewayEventId", async () => {
+    const { harness, useCase, confirmedInput } = setup();
+
+    const first = await useCase.execute(confirmedInput);
+    const second = await useCase.execute(confirmedInput);
+
+    expect(first.duplicate).toBe(false);
+    expect(second.duplicate).toBe(true);
+    expect(harness.repositories.transactions.all()).toHaveLength(1);
+    expect(harness.repositories.webhookEvents.all()).toHaveLength(1);
+  });
+
+  it("marca falha no pedido e na transação", async () => {
+    const { harness, useCase } = setup();
+
+    const output = await useCase.execute({
+      gatewayEventId: "evt_failed",
+      eventType: "PAYMENT_FAILED",
+      gatewayPaymentId: "pay_ext_1",
+      amountCents: harness.repositories.orders.all()[0]!.total.toCents(),
+      occurredAt: "2026-05-02T12:00:00.000Z",
+    });
+
+    expect(output.orderStatus).toBe(OrderStatus.FAILED);
+    expect(output.transactionStatus).toBe(TransactionStatus.FAILED);
+  });
+
+  it("processa reembolso de pedido pago", async () => {
+    const { harness, useCase } = setup();
+    await useCase.execute({
+      gatewayEventId: "evt_confirmed",
+      eventType: "PAYMENT_CONFIRMED",
+      gatewayPaymentId: "pay_ext_1",
+      amountCents: harness.repositories.orders.all()[0]!.total.toCents(),
+      occurredAt: "2026-05-02T12:00:00.000Z",
+    });
+
+    const output = await useCase.execute({
+      gatewayEventId: "evt_refunded",
+      eventType: "PAYMENT_REFUNDED",
+      gatewayPaymentId: "pay_ext_1",
+      amountCents: harness.repositories.orders.all()[0]!.total.toCents(),
+      occurredAt: "2026-05-03T12:00:00.000Z",
+    });
+
+    expect(output.orderStatus).toBe(OrderStatus.REFUNDED);
+    expect(output.transactionStatus).toBe(TransactionStatus.REFUNDED);
+  });
+
+  it("rejeita divergência de valor", async () => {
+    const { useCase, confirmedInput } = setup();
+
+    await expect(
+      useCase.execute({ ...confirmedInput, amountCents: 1 }),
+    ).rejects.toBeInstanceOf(PaymentAmountMismatchError);
+  });
+});

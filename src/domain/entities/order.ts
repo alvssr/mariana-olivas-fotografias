@@ -17,6 +17,7 @@ export interface OrderProps {
   status?: OrderStatus;
   clientEmail?: Email;
   galleryId?: string;
+  photoIds?: readonly string[];
   paymentMethod?: PaymentMethod;
   createdAt?: Date;
   paidAt?: Date;
@@ -49,10 +50,11 @@ export class Order {
   private readonly idValue: string;
   private readonly typeValue: OrderType;
   private readonly itemsValue: OrderItem[];
-  private readonly clientEmailValue: Email | null;
   private readonly galleryIdValue: string | null;
+  private readonly photoIdsValue: string[];
   private readonly createdAtValue: Date;
   private statusValue: OrderStatus;
+  private clientEmailValue: Email | null;
   private paymentMethodValue: PaymentMethod | null;
   private paidAtValue: Date | null;
   private cancelledAtValue: Date | null;
@@ -66,6 +68,12 @@ export class Order {
     this.galleryIdValue = props.galleryId
       ? requireNonEmptyString(props.galleryId, "ID da galeria")
       : null;
+    this.photoIdsValue = (props.photoIds ?? []).map((photoId) =>
+      requireNonEmptyString(photoId, "ID da foto do pedido"),
+    );
+    if (new Set(this.photoIdsValue).size !== this.photoIdsValue.length) {
+      throw new ValidationError("Pedido não pode conter fotos duplicadas.");
+    }
     this.paymentMethodValue = props.paymentMethod ?? null;
     this.createdAtValue = requireValidDate(
       props.createdAt ?? new Date(),
@@ -114,6 +122,10 @@ export class Order {
     return this.galleryIdValue;
   }
 
+  get photoIds(): readonly string[] {
+    return [...this.photoIdsValue];
+  }
+
   get paymentMethod(): PaymentMethod | null {
     return this.paymentMethodValue;
   }
@@ -144,6 +156,11 @@ export class Order {
       this.statusValue === OrderStatus.PAID ||
       this.statusValue === OrderStatus.DELIVERED
     );
+  }
+
+  /** Remove o e-mail do cliente do pedido (LGPD — direito à eliminação). */
+  anonymizeClient(): void {
+    this.clientEmailValue = null;
   }
 
   private assertTransition(to: OrderStatus): void {

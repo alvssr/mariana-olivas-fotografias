@@ -1,9 +1,10 @@
-import { GalleryStatus } from "../enums/gallery-status";
+﻿import { GalleryStatus } from "../enums/gallery-status";
 import { GalleryType } from "../enums/gallery-type";
 import {
   InvalidStateTransitionError,
   ValidationError,
 } from "../errors/domain-error";
+import { Money } from "../value-objects/money";
 import { requireNonEmptyString, requireValidDate } from "./validation";
 
 export interface GalleryProps {
@@ -13,15 +14,16 @@ export interface GalleryProps {
   status?: GalleryStatus;
   pinHash?: string;
   includedPhotos?: number;
+  extraPhotoUnitPrice?: Money;
   createdAt?: Date;
   deliveredAt?: Date;
   expiresAt?: Date;
 }
 
 /**
- * Galeria de fotos. Transições de status são determinísticas e fechadas
- * (máquina de estados). Galeria privada exige hash de PIN — nenhum PIN
- * em texto plano no domínio (ADR-0006).
+ * Galeria de fotos. TransiÃ§Ãµes de status sÃ£o determinÃ­sticas e fechadas
+ * (mÃ¡quina de estados). Galeria privada exige hash de PIN â€” nenhum PIN
+ * em texto plano no domÃ­nio (ADR-0006).
  */
 const GALLERY_TRANSITIONS: Record<GalleryStatus, readonly GalleryStatus[]> = {
   [GalleryStatus.DRAFT]: [GalleryStatus.PROCESSING, GalleryStatus.ARCHIVED],
@@ -38,6 +40,7 @@ export class Gallery {
   private readonly titleValue: string;
   private readonly pinHashValue: string | null;
   private readonly includedPhotosValue: number;
+  private readonly extraPhotoUnitPriceValue: Money;
   private readonly createdAtValue: Date;
   private readonly expiresAtValue: Date | null;
   private deliveredAtValue: Date | null;
@@ -46,21 +49,23 @@ export class Gallery {
   private constructor(props: GalleryProps) {
     this.idValue = requireNonEmptyString(props.id, "ID da galeria");
     this.typeValue = props.type;
-    this.titleValue = requireNonEmptyString(props.title, "Título da galeria");
+    this.titleValue = requireNonEmptyString(props.title, "TÃ­tulo da galeria");
     this.statusValue = props.status ?? GalleryStatus.DRAFT;
     this.pinHashValue = props.pinHash
       ? requireNonEmptyString(props.pinHash, "Hash do PIN")
       : null;
     this.includedPhotosValue = props.includedPhotos ?? 0;
+    this.extraPhotoUnitPriceValue =
+      props.extraPhotoUnitPrice ?? Money.zero();
     this.createdAtValue = requireValidDate(
       props.createdAt ?? new Date(),
-      "Data de criação",
+      "Data de criaÃ§Ã£o",
     );
     this.deliveredAtValue = props.deliveredAt
       ? requireValidDate(props.deliveredAt, "Data de entrega")
       : null;
     this.expiresAtValue = props.expiresAt
-      ? requireValidDate(props.expiresAt, "Data de expiração")
+      ? requireValidDate(props.expiresAt, "Data de expiraÃ§Ã£o")
       : null;
 
     if (
@@ -68,6 +73,9 @@ export class Gallery {
       this.includedPhotosValue < 0
     ) {
       throw new ValidationError("Fotos inclusas deve ser inteiro >= 0.");
+    }
+    if (this.extraPhotoUnitPriceValue.isNegative()) {
+      throw new ValidationError("Preço da foto extra não pode ser negativo.");
     }
     if (this.typeValue === GalleryType.PRIVATE && this.pinHashValue === null) {
       throw new ValidationError("Galeria privada exige PIN cadastrado.");
@@ -101,6 +109,11 @@ export class Gallery {
   get includedPhotos(): number {
     return this.includedPhotosValue;
   }
+
+  get extraPhotoUnitPrice(): Money {
+    return this.extraPhotoUnitPriceValue;
+  }
+
 
   get createdAt(): Date {
     return new Date(this.createdAtValue.getTime());
@@ -147,7 +160,7 @@ export class Gallery {
       this.expiresAtValue !== null &&
       when.getTime() > this.expiresAtValue.getTime()
     ) {
-      throw new ValidationError("Galeria expirada não pode ser entregue.");
+      throw new ValidationError("Galeria expirada nÃ£o pode ser entregue.");
     }
     this.statusValue = GalleryStatus.DELIVERED;
     this.deliveredAtValue = when;

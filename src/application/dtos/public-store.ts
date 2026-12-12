@@ -1,0 +1,72 @@
+import { z } from "zod";
+import {
+  idSchema,
+  idempotencyKeySchema,
+  paginationInputSchema,
+} from "./common";
+import { paymentMethodSchema } from "./proposals";
+
+export const listPublicGalleryPhotosInputSchema = z
+  .object({ galleryId: idSchema })
+  .merge(paginationInputSchema);
+
+export type ListPublicGalleryPhotosInput = z.infer<
+  typeof listPublicGalleryPhotosInputSchema
+>;
+
+export const publicGalleryPhotoSchema = z.object({
+  photoId: z.string(),
+  fileName: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  displayOrder: z.number().int(),
+  previewUrl: z.url().nullable(),
+  previewExpiresAt: z.iso.datetime().nullable(),
+});
+
+export type PublicGalleryPhoto = z.infer<typeof publicGalleryPhotoSchema>;
+
+export const listPublicGalleryPhotosOutputSchema = z.object({
+  galleryId: z.string(),
+  galleryTitle: z.string(),
+  items: z.array(publicGalleryPhotoSchema),
+  nextCursor: z.string().nullable(),
+});
+
+export type ListPublicGalleryPhotosOutput = z.infer<
+  typeof listPublicGalleryPhotosOutputSchema
+>;
+
+export const purchasePublicPhotosInputSchema = z.object({
+  galleryId: idSchema,
+  photoIds: z
+    .array(idSchema)
+    .min(1, "Selecione ao menos uma foto.")
+    .max(500)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      "Não envie fotos duplicadas.",
+    ),
+  idempotencyKey: idempotencyKeySchema,
+  paymentMethod: paymentMethodSchema,
+  clientEmail: z.email().optional(),
+});
+
+export type PurchasePublicPhotosInput = z.infer<
+  typeof purchasePublicPhotosInputSchema
+>;
+
+export const purchasePublicPhotosOutputSchema = z.object({
+  galleryId: z.string(),
+  photoCount: z.number().int().positive(),
+  amountCents: z.number().int().positive(),
+  orderId: z.string(),
+  transactionId: z.string(),
+  externalId: z.string(),
+  checkoutUrl: z.string().optional(),
+  duplicate: z.boolean(),
+});
+
+export type PurchasePublicPhotosOutput = z.infer<
+  typeof purchasePublicPhotosOutputSchema
+>;

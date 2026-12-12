@@ -1,0 +1,66 @@
+/**
+ * Erros de orquestração da camada de aplicação. Não são regras de
+ * domínio; representam falhas de coordenação entre portas (recurso
+ * inexistente, rate limit, divergência de webhook).
+ */
+export class ApplicationError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = "APPLICATION_ERROR") {
+    super(message);
+    this.name = new.target.name;
+    this.code = code;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+export class NotFoundError extends ApplicationError {
+  constructor(resource: string) {
+    super(`${resource} não encontrado.`, "NOT_FOUND");
+  }
+}
+
+export class RateLimitExceededError extends ApplicationError {
+  readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number) {
+    super(
+      "Muitas tentativas. Tente novamente mais tarde.",
+      "RATE_LIMIT_EXCEEDED",
+    );
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}
+
+export class IdempotencyConflictError extends ApplicationError {
+  constructor() {
+    super(
+      "Chave de idempotência já utilizada com dados diferentes.",
+      "IDEMPOTENCY_CONFLICT",
+    );
+  }
+}
+
+export class PaymentAmountMismatchError extends ApplicationError {
+  constructor() {
+    super(
+      "Valor do evento de pagamento não corresponde à transação.",
+      "PAYMENT_AMOUNT_MISMATCH",
+    );
+  }
+}
+
+export class UnsupportedWebhookEventError extends ApplicationError {
+  constructor(eventType: string) {
+    super(
+      `Evento de webhook não suportado: ${eventType}.`,
+      "UNSUPPORTED_WEBHOOK_EVENT",
+    );
+  }
+}
+
+export class InvalidUploadError extends ApplicationError {
+  constructor(message: string) {
+    super(message, "INVALID_UPLOAD");
+  }
+}

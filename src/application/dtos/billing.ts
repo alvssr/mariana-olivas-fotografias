@@ -1,0 +1,38 @@
+import { z } from "zod";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { dateInputSchema, idSchema, positiveCentsSchema } from "./common";
+import { paymentMethodSchema } from "./proposals";
+
+export const paymentWebhookEventTypeSchema = z.enum([
+  "PAYMENT_CONFIRMED",
+  "PAYMENT_FAILED",
+  "PAYMENT_REFUNDED",
+]);
+
+export type PaymentWebhookEventType = z.infer<
+  typeof paymentWebhookEventTypeSchema
+>;
+
+export const paymentWebhookInputSchema = z.object({
+  gatewayEventId: z.string().trim().min(1).max(200),
+  eventType: paymentWebhookEventTypeSchema,
+  gatewayPaymentId: z.string().trim().min(1).max(200),
+  amountCents: positiveCentsSchema,
+  occurredAt: dateInputSchema,
+  orderId: idSchema.optional(),
+  paymentMethod: paymentMethodSchema.optional(),
+});
+
+export type PaymentWebhookInput = z.infer<typeof paymentWebhookInputSchema>;
+
+export const paymentWebhookOutputSchema = z.object({
+  processed: z.boolean(),
+  duplicate: z.boolean(),
+  orderId: z.string(),
+  transactionId: z.string(),
+  orderStatus: z.enum(OrderStatus),
+  transactionStatus: z.enum(TransactionStatus),
+});
+
+export type PaymentWebhookOutput = z.infer<typeof paymentWebhookOutputSchema>;
