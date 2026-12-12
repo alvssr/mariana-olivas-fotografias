@@ -164,9 +164,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <span class="material-symbols-outlined text-primary" aria-hidden="true">visibility</span>
           <span>Pré-visualizar Cliente</span>
         </a>
-        <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+        <button id="btn-publish-gallery" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
           <span class="material-symbols-outlined text-on-primary" aria-hidden="true">send</span>
-          <span>Publicar Galeria</span>
+          <span id="publish-gallery-label">Publicar Galeria</span>
         </button>
       </div>
     </header>
@@ -212,42 +212,42 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-gutter-md">
               <div class="border border-border rounded-sm overflow-hidden bg-background">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQAQvS50MkHkfESCpD7Kci4BYmecm0VlertibeZnteQZt1nuwkif5pakh4sdmyX1mjFDtkPP0vNKIcTZxx9TxZ9u6zAwcmNAzgczJLraJFkE4rIGryvZtDDlm3aJVelgPTvuisMuVRpWzY1Yd05RDVNdDhEGlbGBWxsYZMqIz6T5k8gPhstbUyFB9eerJN8PHvK1YPVpaeAd69EH_-pjORyurPr_xte9e2gyyErEgBAt0aExOz28gu" alt="MO-001.jpg" class="w-full aspect-[4/3] object-cover">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIBvPaLQHXX0KVuCzCfVWFe3hS6O9X7Bf6aI3EEcdX84saeJkegFtgBaNDFOFvcyLhzvaw5vcW3IEzXCNvLVj0AVPaPN8f0bKgUQhIvRn_ISgNXOhUwSt-vKeG5tYvq93wxr4rCEjw2KfHBPzr_MWEJszgTVLM_aIZl-qpZHPrEBSxPPt1USYyvEhDGD2ZcYZK9DZ4YEK4VyHRGp44WoBDxFOHkfSvxMw_9FBz3IwTyMtme1NX9MTn" alt="MO-001.jpg" class="w-full aspect-[4/3] object-cover">
                 <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
                   <span class="text-on-surface truncate">MO-001.jpg</span>
                   <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
                 </div>
               </div>
               <div class="border border-border rounded-sm overflow-hidden bg-background">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrAfrJhG4xuQHus5M-CXm_wMJhBHTC34kCRdV_7Bft1hjzeRAqRHQMQ4Ifwc4Xwja2NkfGOd6k8uJl-9ujopIuxkSX8450bIXrnfa0qeSh84nE_4cpCSC6CIs7SpOkbUt2A-YpEg7dTiYl9vjlOAx5mQI9u3ICmoPvVbOWduFMG1C3wODGaUNBd0X-JwOAKV6dnYRuVA9_DksUDY89yHmII-OpKgFq7Lbj2yNyqqnjNFGv4lBA" alt="MO-002.jpg" class="w-full aspect-[4/3] object-cover">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrA5wl-zJQgEfJOChejC5rgcaDLFwRh0YjFyvGPMxs-1mAp6I4xYR5hDD94S8Gt3RrzaKPI4QXdM8N4wQNNA_vMD7wxem21bcdc-6UxI0U8VxH134TGoQNtouKYm74iCX3x5fvQlFDPC6FkaLaPYlb-dvIvxipfavA4P8rFBmeEVaNpifRb9TQmtgGHKikJh1YfUl1WGdzy9eNoYBn-HlkDDnmDkEBpBER5JBjmKldKD8Tb-HQ" alt="MO-002.jpg" class="w-full aspect-[4/3] object-cover">
                 <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
                   <span class="text-on-surface truncate">MO-002.jpg</span>
                   <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
                 </div>
               </div>
               <div class="border border-border rounded-sm overflow-hidden bg-background">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDR1sfsIrVwUHka9nJlWPpRHv7nXm7oYZdDXcb3ocF3EoyOEIePcYMiaeKRZNUTcN_4XOSAnty744U1juO17DRxuYq07sLRbEOqulfTx6vXvRwIB91J5mvpkmw6-OoRVJSFJlQV8Gl6MvBK-moBnVobkmSwDGGftncQma6pRayHNZUzhx7atjlgZ5ildqWWmaO_TtZS7HuklVenHu4ks1zy7f4XXfyebx1YFrnvwEEn91NvDg" alt="MO-003.jpg" class="w-full aspect-[4/3] object-cover">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrA2MIDQN2VieOEQysbg4Ox0iBCFtRQ_n8jUJxLVra3yFDDkTG5Yj4tDyU-n3-YQ-l8vt6ia-6-20HKst8dYbj5SPgV3X-DKqmeNlKpL-4CPyJh54H5IExmYKFXRB07nLYCnebkd_BQLPgDJUR5t4php_SYRO6_ABBpmq1JwxJBDyu7lpaBMQhGs3vr7iF600GdPYq1VDrxPFZNTp4O3ucaGQ2iO7x-MwK5wD2owNqBmzdoEsw" alt="MO-003.jpg" class="w-full aspect-[4/3] object-cover">
                 <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
                   <span class="text-on-surface truncate">MO-003.jpg</span>
                   <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
                 </div>
               </div>
               <div class="border border-border rounded-sm overflow-hidden bg-background">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrpk0zaOtl-6CXJ30wMkcu90YgsHN9psIJH0vDcZaOdlQ95024JsUnxsCaytk96LXYuEQ7ez8R3O_oerisiG2grMvBlMeK343F5-17JgaYbyybGAmfjz7Co9w5WnpzdxJgQVktphL4NL5YCiuWQ2d5w_bPYL7MXwGv1QDJxMbstfTdsrSE5Kfofir-XmIzFg3388IzdQYC2eXjeFgDgpYULDadXbLBVp0yT4XdcGBOARyI" alt="MO-004.jpg" class="w-full aspect-[4/3] object-cover">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBDAS42atjE19md0sRVN-wvztfMoqhaViZiLSaOgOTe1JUs8-TZDs8HrHNGAzR2kggDLvpPpW0-NBrcVFZol9pMswOTTRKGUW2amuA_khnskLEhEsJj8sHGLatJC2KDt06AVbpOpkc7JlGbjCYWj-qLYD0VcIIOlpgnOj3O7JG2oL_pmnZEO4PeyQaHiifYVw9pr2HtBZSBR2esm2ISKyvZemZgrB-0qWPDAhQL47GlhiiK" alt="MO-004.jpg" class="w-full aspect-[4/3] object-cover">
                 <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
                   <span class="text-on-surface truncate">MO-004.jpg</span>
                   <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
                 </div>
               </div>
               <div class="border border-border rounded-sm overflow-hidden bg-background">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBa4s6rC7eiDkkkvwjs9gH109ffr4wcFWjeWJUjXCOwoInE7mId9ao0_CmMaNUU-0ffehiETdtCFOSHHEaSvAvfEjIxJkHU0o64PplkVoJBGQ36dn1tP2V0_XHLjlbvqyY8lbd0k1cQgzbudhARyxK3wi_6wYG4wY8WqBB4Z39mU4-tLWBQIG-aOD3wzOvUXSsX9LjZesKo0kF5U9LU5vdb2iHmX7yQ4pZDZ-ijEoj_Crhl" alt="MO-005.jpg" class="w-full aspect-[4/3] object-cover">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBDYrYnD2FAqcWmGj2tUQYz74q5dn1axOqrAiEPm3jUV8x_vL6A_td_q6V8aM9ai4FDJ0fvvaChpe5BRCBjRW_k3vAnsDOpPUDlKsVe1sXvyvy2p93suagKwA_uBKBElNeUAwGfLgpa_g7eSZeljrO4cP1D5q9IIabTK1hD86LUmDDdXJvMSsn8sh1wXqGbx4l3UJ1ve_d15VPRXtJq7MR2JnCDgP7IlP7xZoLNOWZTQnl2" alt="MO-005.jpg" class="w-full aspect-[4/3] object-cover">
                 <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
                   <span class="text-on-surface truncate">MO-005.jpg</span>
                   <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
                 </div>
               </div>
               <div class="border border-border rounded-sm overflow-hidden bg-background">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrAgmW6R2RE1LeR1cVfyWRuYaXCc2EU9I41bNh_lVuIFFFvIwXoWA156lvH9xbW1Ung9o6uIMUv901Ft1Xc-R_jmgBV95w0gkvYxt51SAds41i18Ftika1bf8AakOUjp6UN9cUMXGaCWF9zLvvkm4I3dDC5VwdL3LJWH0pByCK2xD2_ccLHTc2n7jlRafr4aLeQquO0tPDRJhILvaiOywbylN36nlaPRcsPf_AtfIbBD7mQTGg" alt="MO-006.jpg" class="w-full aspect-[4/3] object-cover">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBpv5DTVV6RMXLU5IeiC5fo0W6myOZQPHwbf2aZFheqEjdhDzJLYjPzxMkQdwRhL4V9u6KDvcysxE9Q05b0D1Fy1NuZtzzEzWayRXnYs55a-G-BGw3pKKdAlW_E5AQDHydpHjyOcdGnOteXHlJ4MeO9cDDJ7mo1VNJrOS4DGIlAGlFF3ZCorBhBfdtKfx3zUt70OZOcXSxx2APwk8Ef8Uu885v9RQz3-G2XHgxb8zSxdG7OBQ" alt="MO-006.jpg" class="w-full aspect-[4/3] object-cover">
                 <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
                   <span class="text-on-surface truncate">MO-006.jpg</span>
                   <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
@@ -298,8 +298,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               </div>
             </div>
 
+            <div id="gallery-feedback-banner" hidden class="bg-soft-highlight border border-primary rounded-sm p-3 flex items-center gap-2">
+              <span class="material-symbols-outlined text-primary shrink-0" aria-hidden="true">check_circle</span>
+              <span id="gallery-feedback-text" class="font-body text-body-sm text-on-soft-highlight">Configurações salvas.</span>
+            </div>
+
             <footer class="pt-gutter-md border-t border-border flex flex-col gap-gutter-sm">
-              <button type="button" class="w-full py-3 px-gutter-lg bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg transition-colors duration-state-change">
+              <button id="btn-save-gallery" type="button" class="w-full py-3 px-gutter-lg bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg transition-colors duration-state-change">
                 Salvar Configurações
               </button>
               <span class="font-body text-body-sm text-on-surface-muted text-center">
@@ -337,6 +342,26 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         mobileBtn.addEventListener('click', () => {
           if (mobileDrawer.hasAttribute('hidden')) mobileDrawer.removeAttribute('hidden');
           else mobileDrawer.setAttribute('hidden', '');
+        });
+      }
+
+      const feedbackBanner = document.getElementById('gallery-feedback-banner');
+      const feedbackText = document.getElementById('gallery-feedback-text');
+      const saveBtn = document.getElementById('btn-save-gallery');
+      const publishBtn = document.getElementById('btn-publish-gallery');
+      const publishLabel = document.getElementById('publish-gallery-label');
+
+      if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+          feedbackBanner.removeAttribute('hidden');
+          feedbackText.textContent = 'Configurações salvas e aplicadas à galeria do cliente.';
+        });
+      }
+      if (publishBtn) {
+        publishBtn.addEventListener('click', () => {
+          publishLabel.textContent = 'Galeria Publicada';
+          feedbackBanner.removeAttribute('hidden');
+          feedbackText.textContent = 'Galeria publicada e link com PIN enviado para Camila & Henrique.';
         });
       }
     })();

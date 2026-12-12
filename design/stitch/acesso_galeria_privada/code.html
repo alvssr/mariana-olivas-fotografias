@@ -104,7 +104,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
   <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
     <!-- Left Column: High-Resolution Shoot Cover Photo -->
     <section class="lg:col-span-7 relative bg-surface-subtle min-h-[340px] lg:min-h-[1024px] flex flex-col justify-end border-b lg:border-b-0 lg:border-r border-border overflow-hidden" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
-      <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQAQvS50MkHkfESCpD7Kci4BYmecm0VlertibeZnteQZt1nuwkif5pakh4sdmyX1mjFDtkPP0vNKIcTZxx9TxZ9u6zAwcmNAzgczJLraJFkE4rIGryvZtDDlm3aJVelgPTvuisMuVRpWzY1Yd05RDVNdDhEGlbGBWxsYZMqIz6T5k8gPhstbUyFB9eerJN8PHvK1YPVpaeAd69EH_-pjORyurPr_xte9e2gyyErEgBAt0aExOz28gu" alt="Foto de capa do ensaio de Camila e Henrique em jardim botânico" class="absolute inset-0 w-full h-full object-cover">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDIBvPaLQHXX0KVuCzCfVWFe3hS6O9X7Bf6aI3EEcdX84saeJkegFtgBaNDFOFvcyLhzvaw5vcW3IEzXCNvLVj0AVPaPN8f0bKgUQhIvRn_ISgNXOhUwSt-vKeG5tYvq93wxr4rCEjw2KfHBPzr_MWEJszgTVLM_aIZl-qpZHPrEBSxPPt1USYyvEhDGD2ZcYZK9DZ4YEK4VyHRGp44WoBDxFOHkfSvxMw_9FBz3IwTyMtme1NX9MTn" alt="Foto de capa do ensaio de Camila e Henrique em jardim botânico" class="absolute inset-0 w-full h-full object-cover">
       <div class="relative z-10 m-gutter-lg md:m-gutter-xl p-gutter-lg bg-surface border border-border rounded-sm max-w-md">
         <span class="font-label text-label-sm uppercase tracking-widest text-on-surface-muted" data-design-text-token="label-sm">
           Galeria Privada · 14 de Novembro de 2026
@@ -176,9 +176,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">
           Precisa recuperar seu PIN?
         </span>
-        <a href="mailto:contato@marianaolivas.com.br" class="font-label text-label-md text-primary hover:underline">
-          <span data-design-text-token="label-md">Falar com o estúdio</span>
-        </a>
+        <div class="flex items-center gap-gutter-md">
+          <a href="mailto:contato@marianaolivas.com.br" class="font-label text-label-md text-primary hover:underline">
+            <span data-design-text-token="label-md">Falar com o estúdio</span>
+          </a>
+          <a href="../admin-dashboard-financeiro/AdminDashboardFinanceiro.html" class="font-label text-label-sm text-on-surface-muted hover:text-primary">
+            <span data-design-text-token="label-sm">Acesso do estúdio</span>
+          </a>
+        </div>
       </footer>
     </section>
   </main>

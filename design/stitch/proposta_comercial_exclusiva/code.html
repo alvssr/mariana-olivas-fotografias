@@ -231,9 +231,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
               <!-- Pix Panel -->
               <div id="panel-pix" class="bg-soft-highlight border border-border rounded-sm p-gutter-md flex flex-col gap-gutter-sm">
-                <div class="flex items-baseline justify-between">
-                  <span class="font-body text-body-sm text-on-soft-highlight">Valor do sinal com 5% de desconto</span>
-                  <span class="font-title text-title-lg text-on-soft-highlight tabular-nums">R$ 1.353,75</span>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="font-body text-body-sm text-on-soft-highlight">Sinal de 30% (R$ 1.425,00) com 5% off no Pix</span>
+                  <span class="font-title text-title-lg text-on-soft-highlight tabular-nums shrink-0">R$ 1.353,75</span>
                 </div>
                 <p class="font-body text-body-sm text-on-soft-highlight">
                   Ao confirmar, o código Pix Copia e Cola é gerado instantaneamente com compensação imediata.
@@ -242,9 +242,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
               <!-- Card Panel -->
               <div id="panel-card" hidden class="bg-background border border-border rounded-sm p-gutter-md flex flex-col gap-gutter-md">
-                <div class="flex items-baseline justify-between">
-                  <span class="font-body text-body-sm text-on-surface-muted">Sinal de 30% no cartão</span>
-                  <span class="font-title text-title-lg text-on-surface tabular-nums">6x R$ 237,50</span>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="font-body text-body-sm text-on-surface-muted">Sinal de 30% (R$ 1.425,00) no cartão</span>
+                  <span class="font-title text-title-lg text-on-surface tabular-nums shrink-0">6x R$ 237,50</span>
                 </div>
                 <label class="flex flex-col gap-gutter-xs">
                   <span class="font-label text-label-md text-on-surface">Número do cartão</span>
@@ -263,9 +263,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               </div>
             </div>
 
+            <div id="proposal-confirmed-banner" hidden class="bg-soft-highlight border border-primary rounded-sm p-gutter-md flex items-start gap-2.5">
+              <span class="material-symbols-outlined text-primary shrink-0" aria-hidden="true">check_circle</span>
+              <p id="proposal-confirmed-text" class="font-body text-body-sm text-on-soft-highlight">
+                Assinatura digital registrada e pagamento do sinal iniciado.
+              </p>
+            </div>
+
             <footer class="pt-gutter-sm flex flex-col gap-gutter-sm">
               <button id="btn-confirm-proposal" type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full py-3.5 px-gutter-lg bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
-                <span data-design-text-token="label-lg">Assinar e Pagar Sinal</span>
+                <span id="btn-confirm-label" data-design-text-token="label-lg">Assinar e Pagar Sinal</span>
               </button>
               <p class="font-body text-body-sm text-on-surface-muted text-center flex items-center justify-center gap-1">
                 <span class="material-symbols-outlined text-on-surface-muted" aria-hidden="true">lock</span>
@@ -285,8 +292,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       const tabCard = document.getElementById('tab-card');
       const panelPix = document.getElementById('panel-pix');
       const panelCard = document.getElementById('panel-card');
+      const btnConfirm = document.getElementById('btn-confirm-proposal');
+      const btnConfirmLabel = document.getElementById('btn-confirm-label');
+      const acceptTerms = document.getElementById('accept-terms');
+      const banner = document.getElementById('proposal-confirmed-banner');
+      const bannerText = document.getElementById('proposal-confirmed-text');
+      let currentPayMode = 'pix';
 
       function selectPay(mode) {
+        currentPayMode = mode;
         if (mode === 'pix') {
           tabPix.classList.add('bg-soft-highlight', 'border-primary', 'text-on-soft-highlight');
           tabPix.classList.remove('bg-surface', 'border-border', 'text-on-surface-muted');
@@ -306,6 +320,21 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       tabPix.addEventListener('click', function () { selectPay('pix'); });
       tabCard.addEventListener('click', function () { selectPay('card'); });
+
+      if (btnConfirm) {
+        btnConfirm.addEventListener('click', function () {
+          if (acceptTerms && !acceptTerms.checked) {
+            banner.removeAttribute('hidden');
+            bannerText.textContent = 'Marque a caixa de concordância com o contrato antes de assinar.';
+            return;
+          }
+          banner.removeAttribute('hidden');
+          bannerText.textContent = currentPayMode === 'pix'
+            ? 'Contrato assinado! Sinal de R$ 1.353,75 (30% com 5% off no Pix) confirmado e data reservada.'
+            : 'Contrato assinado! Sinal de R$ 1.425,00 (30% em 6x de R$ 237,50 no cartão) confirmado e data reservada.';
+          btnConfirmLabel.textContent = 'Assinatura e Sinal Confirmados';
+        });
+      }
     })();
   </script>
 

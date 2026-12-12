@@ -403,6 +403,43 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         else window.location.href = '../proposta-comercial/PropostaComercial.html';
       });
 
+      let selectedEssay = 'Casamento Intimista';
+      let selectedPackage = 'Coleção Editorial';
+      let selectedPackagePrice = 3800;
+
+      const inputDate = document.getElementById('input-date');
+      const inputGuests = document.getElementById('input-guests');
+      const inputLocation = document.getElementById('input-location');
+      const summaryEssay = document.getElementById('summary-essay');
+      const summaryTotal = document.getElementById('summary-total');
+      const summaryDetails = document.getElementById('summary-details');
+
+      function formatBRL(value) {
+        return 'R$ ' + value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function formatDateBR(iso) {
+        if (!iso || !iso.includes('-')) return iso || 'Data a definir';
+        const parts = iso.split('-');
+        return parts[2] + '/' + parts[1] + '/' + parts[0];
+      }
+
+      function updateSummary() {
+        const checkedAddons = Array.from(document.querySelectorAll('.addon-check:checked'));
+        const addonsTotal = checkedAddons.reduce((sum, el) => sum + Number(el.getAttribute('data-price') || 0), 0);
+        const total = selectedPackagePrice + addonsTotal;
+        const addonNames = checkedAddons.map(el => el.getAttribute('data-addon'));
+        const dateStr = formatDateBR(inputDate ? inputDate.value : '');
+        const locStr = inputLocation && inputLocation.value ? inputLocation.value : 'Local a definir';
+        const guestsStr = inputGuests && inputGuests.value ? inputGuests.value + ' pessoas' : 'Nº de pessoas a definir';
+
+        if (summaryEssay) summaryEssay.textContent = selectedEssay + ' · ' + dateStr;
+        if (summaryTotal) summaryTotal.textContent = formatBRL(total);
+        if (summaryDetails) {
+          summaryDetails.textContent = locStr + ' · ' + guestsStr + ' · ' + selectedPackage + (addonNames.length ? ' + ' + addonNames.join(' + ') : '');
+        }
+      }
+
       // Essay type selection
       document.querySelectorAll('.essay-card').forEach(card => {
         card.addEventListener('click', function () {
@@ -414,6 +451,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           card.classList.remove('bg-surface', 'border-border');
           card.classList.add('bg-soft-highlight', 'border-primary');
           card.querySelector('.material-symbols-outlined').textContent = 'check_circle';
+          selectedEssay = card.getAttribute('data-essay-type') || selectedEssay;
+          updateSummary();
         });
       });
 
@@ -426,8 +465,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           });
           card.classList.remove('bg-surface', 'border-border');
           card.classList.add('bg-soft-highlight', 'border-primary');
+          selectedPackage = card.getAttribute('data-package') || selectedPackage;
+          selectedPackagePrice = Number(card.getAttribute('data-price') || 0);
+          updateSummary();
         });
       });
+
+      // Addons & Step 2 inputs
+      document.querySelectorAll('.addon-check').forEach(chk => chk.addEventListener('change', updateSummary));
+      [inputDate, inputGuests, inputLocation].forEach(el => el && el.addEventListener('input', updateSummary));
+      updateSummary();
     })();
   </script>
 
