@@ -1,0 +1,180 @@
+import { and, asc, eq, gt } from "drizzle-orm";
+import type { PortfolioItem } from "@/domain/entities/portfolio-item";
+import type { Proposal } from "@/domain/entities/proposal";
+import type { QuoteRequest } from "@/domain/entities/quote-request";
+import { Email } from "@/domain/value-objects/email";
+import type {
+  PortfolioListOptions,
+  PortfolioPage,
+  PortfolioRepository,
+} from "@/application/ports/portfolio.repository";
+import type { ProposalRepository } from "@/application/ports/proposal.repository";
+import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
+import type { Database } from "../database";
+import {
+  portfolioItemFromRow,
+  portfolioItemToRow,
+  proposalFromRow,
+  proposalToRow,
+  quoteRequestFromRow,
+  quoteRequestToRow,
+} from "../mappers";
+import { portfolioItems, proposals, quoteRequests } from "../schema";
+
+export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
+  constructor(private readonly db: Database) {}
+
+  async findById(id: string): Promise<QuoteRequest | null> {
+    const [row] = await this.db
+      .select()
+      .from(quoteRequests)
+      .where(eq(quoteRequests.id, id))
+      .limit(1);
+    return row ? quoteRequestFromRow(row) : null;
+  }
+
+  async findByEmail(email: string): Promise<QuoteRequest[]> {
+    const normalized = Email.create(email).value;
+    const rows = await this.db
+      .select()
+      .from(quoteRequests)
+      .where(eq(quoteRequests.email, normalized))
+      .orderBy(asc(quoteRequests.createdAt));
+    return rows.map(quoteRequestFromRow);
+  }
+
+  async save(quoteRequest: QuoteRequest): Promise<void> {
+    const row = quoteRequestToRow(quoteRequest);
+    await this.db
+      .insert(quoteRequests)
+      .values(row)
+      .onConflictDoUpdate({
+        target: quoteRequests.id,
+        set: {
+          clientName: row.clientName,
+          email: row.email,
+          phone: row.phone,
+          eventType: row.eventType,
+          eventDate: row.eventDate,
+          location: row.location,
+          message: row.message,
+          status: row.status,
+          linkedProposalId: row.linkedProposalId,
+          createdAt: row.createdAt,
+        },
+      });
+  }
+}
+
+export class DrizzleProposalRepository implements ProposalRepository {
+  constructor(private readonly db: Database) {}
+
+  async findById(id: string): Promise<Proposal | null> {
+    const [row] = await this.db
+      .select()
+      .from(proposals)
+      .where(eq(proposals.id, id))
+      .limit(1);
+    return row ? proposalFromRow(row) : null;
+  }
+
+  async findByQuoteRequestId(quoteRequestId: string): Promise<Proposal[]> {
+    const rows = await this.db
+      .select()
+      .from(proposals)
+      .where(eq(proposals.quoteRequestId, quoteRequestId))
+      .orderBy(asc(proposals.createdAt));
+    return rows.map(proposalFromRow);
+  }
+
+  async save(proposal: Proposal): Promise<void> {
+    const row = proposalToRow(proposal);
+    await this.db
+      .insert(proposals)
+      .values(row)
+      .onConflictDoUpdate({
+        target: proposals.id,
+        set: {
+          quoteRequestId: row.quoteRequestId,
+          title: row.title,
+          totalCents: row.totalCents,
+          depositCents: row.depositCents,
+          expiresAt: row.expiresAt,
+          status: row.status,
+          createdAt: row.createdAt,
+          sentAt: row.sentAt,
+          acceptedAt: row.acceptedAt,
+          declinedAt: row.declinedAt,
+        },
+      });
+  }
+}
+
+export class DrizzlePortfolioRepository implements PortfolioRepository {
+  constructor(private readonly db: Database) {}
+
+  async findById(id: string): Promise<PortfolioItem | null> {
+    const [row] = await this.db
+      .select()
+      .from(portfolioItems)
+      .where(eq(portfolioItems.id, id))
+      .limit(1);
+    return row ? portfolioItemFromRow(row) : null;
+  }
+
+  async listPublished(options: PortfolioListOptions): Promise<PortfolioPage> {
+    const conditions = [eq(portfolioItems.published, true)];
+    if (options.category) {
+      conditions.push(eq(portfolioItems.category, options.category));
+    }
+    if (options.cursor) {
+      const [cursor] = await this.db
+        .select({ id: portfolioItems.id, createdAt: portfolioItems.createdAt })
+        .from(portfolioItems)
+        .where(eq(portfolioItems.id, options.cursor))
+        .limit(1);
+      if (cursor) {
+        conditions.push(
+          gt(portfolioItems.createdAt, cursor.createdAt),
+        );
+      }
+    }
+
+    const rows = await this.db
+      .select()
+      .from(portfolioItems)
+      .where(and(...conditions))
+      .orderBy(asc(portfolioItems.createdAt), asc(portfolioItems.id))
+      .limit(options.limit + 1);
+
+    const hasMore = rows.length > options.limit;
+    const page = rows.slice(0, options.limit);
+    return {
+      items: page.map(portfolioItemFromRow),
+      nextCursor: hasMore ? page[page.length - 1]!.id : null,
+    };
+  }
+
+  async save(item: PortfolioItem): Promise<void> {
+    const row = portfolioItemToRow(item);
+    await this.db
+      .insert(portfolioItems)
+      .values(row)
+      .onConflictDoUpdate({
+        target: portfolioItems.id,
+        set: {
+          title: row.title,
+          category: row.category,
+          imageUrl: row.imageUrl,
+          description: row.description,
+          featured: row.featured,
+          published: row.published,
+          createdAt: row.createdAt,
+        },
+      });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db.delete(portfolioItems).where(eq(portfolioItems.id, id));
+  }
+}

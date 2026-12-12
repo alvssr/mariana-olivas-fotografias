@@ -1,0 +1,288 @@
+import { Gallery } from "@/domain/entities/gallery";
+import { GalleryPhoto } from "@/domain/entities/gallery-photo";
+import { Order } from "@/domain/entities/order";
+import { OrderItem } from "@/domain/entities/order-item";
+import { PortfolioItem } from "@/domain/entities/portfolio-item";
+import { Proposal } from "@/domain/entities/proposal";
+import { QuoteRequest } from "@/domain/entities/quote-request";
+import { Transaction } from "@/domain/entities/transaction";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryType } from "@/domain/enums/gallery-type";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { ProposalStatus } from "@/domain/enums/proposal-status";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { Email } from "@/domain/value-objects/email";
+import { Money } from "@/domain/value-objects/money";
+import { Phone } from "@/domain/value-objects/phone";
+import type { WebhookEvent } from "@/application/ports/webhook-event.repository";
+import type {
+  GalleryPhotoRow,
+  GalleryRow,
+  OrderItemRow,
+  OrderRow,
+  PortfolioItemRow,
+  ProposalRow,
+  QuoteRequestRow,
+  TransactionRow,
+  WebhookEventRow,
+} from "./schema";
+
+export function quoteRequestToRow(quote: QuoteRequest): QuoteRequestRow {
+  return {
+    id: quote.id,
+    clientName: quote.clientName,
+    email: quote.email.value,
+    phone: quote.phone.value,
+    eventType: quote.eventType,
+    eventDate: quote.eventDate,
+    location: quote.location,
+    message: quote.message,
+    status: quote.status,
+    linkedProposalId: quote.linkedProposalId,
+    createdAt: quote.createdAt,
+  };
+}
+
+export function quoteRequestFromRow(row: QuoteRequestRow): QuoteRequest {
+  return QuoteRequest.create({
+    id: row.id,
+    clientName: row.clientName,
+    email: Email.create(row.email),
+    phone: Phone.create(row.phone),
+    eventType: row.eventType,
+    eventDate: row.eventDate,
+    location: row.location,
+    message: row.message,
+    status: row.status as QuoteRequestStatus,
+    linkedProposalId: row.linkedProposalId ?? undefined,
+    createdAt: row.createdAt,
+  });
+}
+
+export function proposalToRow(proposal: Proposal): ProposalRow {
+  return {
+    id: proposal.id,
+    quoteRequestId: proposal.quoteRequestId,
+    title: proposal.title,
+    totalCents: proposal.total.toCents(),
+    depositCents: proposal.depositAmount.toCents(),
+    expiresAt: proposal.expiresAt,
+    status: proposal.status,
+    createdAt: proposal.createdAt,
+    sentAt: proposal.sentAt,
+    acceptedAt: proposal.acceptedAt,
+    declinedAt: proposal.declinedAt,
+  };
+}
+
+export function proposalFromRow(row: ProposalRow): Proposal {
+  return Proposal.create({
+    id: row.id,
+    quoteRequestId: row.quoteRequestId,
+    title: row.title,
+    total: Money.fromCents(row.totalCents),
+    depositAmount: Money.fromCents(row.depositCents),
+    expiresAt: row.expiresAt,
+    status: row.status as ProposalStatus,
+    createdAt: row.createdAt,
+    sentAt: row.sentAt ?? undefined,
+    acceptedAt: row.acceptedAt ?? undefined,
+    declinedAt: row.declinedAt ?? undefined,
+  });
+}
+
+export function galleryToRow(gallery: Gallery): GalleryRow {
+  return {
+    id: gallery.id,
+    type: gallery.type,
+    title: gallery.title,
+    status: gallery.status,
+    pinHash: gallery.pinHash,
+    includedPhotos: gallery.includedPhotos,
+    extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+    createdAt: gallery.createdAt,
+    deliveredAt: gallery.deliveredAt,
+    expiresAt: gallery.expiresAt,
+  };
+}
+
+export function galleryFromRow(row: GalleryRow): Gallery {
+  return Gallery.create({
+    id: row.id,
+    type: row.type as GalleryType,
+    title: row.title,
+    status: row.status as GalleryStatus,
+    pinHash: row.pinHash ?? undefined,
+    includedPhotos: row.includedPhotos,
+    extraPhotoUnitPrice: Money.fromCents(row.extraPhotoUnitPriceCents),
+    createdAt: row.createdAt,
+    deliveredAt: row.deliveredAt ?? undefined,
+    expiresAt: row.expiresAt ?? undefined,
+  });
+}
+
+export function galleryPhotoToRow(photo: GalleryPhoto): GalleryPhotoRow {
+  return {
+    id: photo.id,
+    galleryId: photo.galleryId,
+    fileName: photo.fileName,
+    originalKey: photo.originalKey,
+    previewKey: photo.previewKey,
+    width: photo.width,
+    height: photo.height,
+    selected: photo.selected,
+    paid: photo.paid,
+    orderId: photo.orderId,
+    displayOrder: photo.displayOrder,
+  };
+}
+
+export function galleryPhotoFromRow(row: GalleryPhotoRow): GalleryPhoto {
+  return GalleryPhoto.create({
+    id: row.id,
+    galleryId: row.galleryId,
+    fileName: row.fileName,
+    originalKey: row.originalKey,
+    previewKey: row.previewKey ?? undefined,
+    width: row.width,
+    height: row.height,
+    selected: row.selected,
+    paid: row.paid,
+    orderId: row.orderId ?? undefined,
+    displayOrder: row.displayOrder,
+  });
+}
+
+export function orderToRow(order: Order): OrderRow {
+  return {
+    id: order.id,
+    type: order.type,
+    status: order.status,
+    clientEmail: order.clientEmail?.value ?? null,
+    galleryId: order.galleryId,
+    photoIds: [...order.photoIds],
+    paymentMethod: order.paymentMethod,
+    createdAt: order.createdAt,
+    paidAt: order.paidAt,
+    cancelledAt: order.cancelledAt,
+  };
+}
+
+export function orderItemToRow(
+  orderId: string,
+  item: OrderItem,
+  position: number,
+): OrderItemRow {
+  return {
+    id: item.id,
+    orderId,
+    description: item.description,
+    unitPriceCents: item.unitPrice.toCents(),
+    quantity: item.quantity,
+    position,
+  };
+}
+
+export function orderFromRow(
+  row: OrderRow,
+  items: readonly OrderItemRow[],
+): Order {
+  const sorted = [...items].sort((a, b) => a.position - b.position);
+  return Order.create({
+    id: row.id,
+    type: row.type as OrderType,
+    status: row.status as OrderStatus,
+    items: sorted.map((item) =>
+      OrderItem.create({
+        id: item.id,
+        description: item.description,
+        unitPrice: Money.fromCents(item.unitPriceCents),
+        quantity: item.quantity,
+      }),
+    ),
+    clientEmail: row.clientEmail ? Email.create(row.clientEmail) : undefined,
+    galleryId: row.galleryId ?? undefined,
+    photoIds: row.photoIds ?? [],
+    paymentMethod: (row.paymentMethod as PaymentMethod | null) ?? undefined,
+    createdAt: row.createdAt,
+    paidAt: row.paidAt ?? undefined,
+    cancelledAt: row.cancelledAt ?? undefined,
+  });
+}
+
+export function transactionToRow(transaction: Transaction): TransactionRow {
+  return {
+    id: transaction.id,
+    orderId: transaction.orderId,
+    amountCents: transaction.amount.toCents(),
+    method: transaction.method,
+    status: transaction.status,
+    externalId: transaction.externalId,
+    createdAt: transaction.createdAt,
+    processedAt: transaction.processedAt,
+  };
+}
+
+export function transactionFromRow(row: TransactionRow): Transaction {
+  return Transaction.create({
+    id: row.id,
+    orderId: row.orderId,
+    amount: Money.fromCents(row.amountCents),
+    method: row.method as PaymentMethod,
+    status: row.status as TransactionStatus,
+    externalId: row.externalId ?? undefined,
+    createdAt: row.createdAt,
+    processedAt: row.processedAt ?? undefined,
+  });
+}
+
+export function webhookEventToRow(event: WebhookEvent): WebhookEventRow {
+  return {
+    id: event.id,
+    gatewayEventId: event.gatewayEventId,
+    provider: event.provider,
+    eventType: event.eventType,
+    receivedAt: event.receivedAt,
+    processedAt: event.processedAt,
+  };
+}
+
+export function webhookEventFromRow(row: WebhookEventRow): WebhookEvent {
+  return {
+    id: row.id,
+    gatewayEventId: row.gatewayEventId,
+    provider: row.provider,
+    eventType: row.eventType,
+    receivedAt: row.receivedAt,
+    processedAt: row.processedAt,
+  };
+}
+
+export function portfolioItemToRow(item: PortfolioItem): PortfolioItemRow {
+  return {
+    id: item.id,
+    title: item.title,
+    category: item.category,
+    imageUrl: item.imageUrl,
+    description: item.description,
+    featured: item.featured,
+    published: item.published,
+    createdAt: item.createdAt,
+  };
+}
+
+export function portfolioItemFromRow(row: PortfolioItemRow): PortfolioItem {
+  return PortfolioItem.create({
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    imageUrl: row.imageUrl,
+    description: row.description,
+    featured: row.featured,
+    published: row.published,
+    createdAt: row.createdAt,
+  });
+}

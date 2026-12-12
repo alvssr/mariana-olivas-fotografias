@@ -1,3 +1,4 @@
+export type { AdminAuthorizationPort } from "./admin-authorization.port";
 export type {
   GalleryRepository,
   PhotoCursorPage,
@@ -19,6 +20,7 @@ export type {
   PaymentGatewayPort,
   RefundInput,
 } from "./payment-gateway.port";
+export type { PaymentWebhookMapperPort } from "./payment-webhook-mapper.port";
 export type {
   PortfolioListOptions,
   PortfolioPage,
@@ -50,3 +52,7 @@ export type {
   WebhookEvent,
   WebhookEventRepository,
 } from "./webhook-event.repository";
+export type {
+  WebhookVerificationInput,
+  WebhookVerifierPort,
+} from "./webhook-verifier.port";

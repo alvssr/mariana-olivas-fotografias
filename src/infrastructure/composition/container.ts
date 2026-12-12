@@ -1,0 +1,122 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import Redis from "ioredis";
+import { Pool } from "pg";
+import type { AdminAuthorizationPort } from "@/application/ports/admin-authorization.port";
+import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import type { HasherPort } from "@/application/ports/hasher.port";
+import type { IdempotencyStorePort } from "@/application/ports/idempotency-store.port";
+import type { LoggerPort } from "@/application/ports/logger.port";
+import type { OrderRepository } from "@/application/ports/order.repository";
+import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
+import type { PaymentWebhookMapperPort } from "@/application/ports/payment-webhook-mapper.port";
+import type { PortfolioRepository } from "@/application/ports/portfolio.repository";
+import type { ProposalRepository } from "@/application/ports/proposal.repository";
+import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
+import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
+import type { StoragePort } from "@/application/ports/storage.port";
+import type { TransactionRepository } from "@/application/ports/transaction.repository";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
+import type { WatermarkPort } from "@/application/ports/watermark.port";
+import type { WebhookEventRepository } from "@/application/ports/webhook-event.repository";
+import type { WebhookVerifierPort } from "@/application/ports/webhook-verifier.port";
+import { getEnv, type Env } from "@/infrastructure/config/env";
+import * as schema from "@/infrastructure/db/schema";
+import {
+  DrizzleGalleryRepository,
+  DrizzleIdempotencyStore,
+  DrizzleOrderRepository,
+  DrizzlePortfolioRepository,
+  DrizzleProposalRepository,
+  DrizzleQuoteRequestRepository,
+  DrizzleTransactionRepository,
+  DrizzleUnitOfWork,
+  DrizzleWebhookEventRepository,
+} from "@/infrastructure/db/repositories";
+import { AsaasPaymentGateway } from "@/infrastructure/payments/asaas-payment-gateway";
+import {
+  AsaasWebhookPayloadMapper,
+  AsaasWebhookVerifier,
+} from "@/infrastructure/payments/asaas-webhook";
+import { ConsoleLogger } from "@/infrastructure/security/console-logger";
+import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
+import { RedisRateLimiter } from "@/infrastructure/security/redis-rate-limiter";
+import { ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
+import { R2StorageAdapter } from "@/infrastructure/storage/r2-storage";
+import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark";
+
+export interface AppContainer {
+  quoteRequests: QuoteRequestRepository;
+  proposals: ProposalRepository;
+  galleries: GalleryRepository;
+  orders: OrderRepository;
+  transactions: TransactionRepository;
+  webhookEvents: WebhookEventRepository;
+  portfolio: PortfolioRepository;
+  unitOfWork: UnitOfWorkPort;
+  idempotency: IdempotencyStorePort;
+  payments: PaymentGatewayPort;
+  storage: StoragePort;
+  watermark: WatermarkPort;
+  hasher: HasherPort;
+  rateLimiter: RateLimiterPort;
+  logger: LoggerPort;
+  webhookVerifier: WebhookVerifierPort;
+  webhookMapper: PaymentWebhookMapperPort;
+  adminAuth: AdminAuthorizationPort;
+}
+
+/**
+ * Composition root: único ponto que conhece implementações concretas.
+ * As camadas internas dependem apenas das portas (Dependency Rule —
+ * Martin, Clean Architecture; ADR-0001).
+ */
+export function createContainer(env: Env): AppContainer {
+  const pool = new Pool({
+    connectionString: env.DATABASE_URL,
+    max: 10,
+    idleTimeoutMillis: 30_000,
+  });
+  const db = drizzle(pool, { schema });
+  const redis = new Redis(env.REDIS_URL, {
+    lazyConnect: true,
+    maxRetriesPerRequest: 2,
+    enableOfflineQueue: false,
+  });
+  const storage = new R2StorageAdapter(env);
+
+  return {
+    quoteRequests: new DrizzleQuoteRequestRepository(db),
+    proposals: new DrizzleProposalRepository(db),
+    galleries: new DrizzleGalleryRepository(db),
+    orders: new DrizzleOrderRepository(db),
+    transactions: new DrizzleTransactionRepository(db),
+    webhookEvents: new DrizzleWebhookEventRepository(db),
+    portfolio: new DrizzlePortfolioRepository(db),
+    unitOfWork: new DrizzleUnitOfWork(db),
+    idempotency: new DrizzleIdempotencyStore(db),
+    payments: new AsaasPaymentGateway(env),
+    storage,
+    watermark: new SharpWatermarkAdapter(storage.s3, storage.bucketName),
+    hasher: new ScryptHasher(),
+    rateLimiter: new RedisRateLimiter(redis),
+    logger: new ConsoleLogger(env.NODE_ENV),
+    webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
+    adminAuth: new JwtAdminAuthorization(env.JWT_SECRET),
+  };
+}
+
+interface ContainerGlobal {
+  __marianaContainer?: AppContainer;
+}
+
+/**
+ * Container memoizado. Em desenvolvimento o Next recarrega módulos; usar o
+ * objeto global evita abrir múltiplos pools de conexão.
+ */
+export function getContainer(): AppContainer {
+  const globalRef = globalThis as typeof globalThis & ContainerGlobal;
+  if (!globalRef.__marianaContainer) {
+    globalRef.__marianaContainer = createContainer(getEnv());
+  }
+  return globalRef.__marianaContainer;
+}

@@ -29,6 +29,7 @@ export const envSchema = z.object({
   // Gateway de pagamentos (Asaas)
   ASAAS_API_KEY: z.string().min(1),
   ASAAS_WEBHOOK_SECRET: z.string().min(1),
+  ASAAS_BASE_URL: z.url().default("https://api-sandbox.asaas.com/v3"),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,0 +1,253 @@
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+/**
+ * Schema relacional do estúdio. Valores monetários são inteiros em centavos
+ * (bigint) — nunca float (ADR-0005). Chaves de idempotência e eventos de
+ * webhook possuem restrições de unicidade no banco para garantir
+ * idempotência mesmo sob concorrência (Kleppmann, DDIA).
+ */
+
+export const quoteRequests = pgTable(
+  "quote_requests",
+  {
+    id: text("id").primaryKey(),
+    clientName: text("client_name").notNull(),
+    email: text("email").notNull(),
+    phone: text("phone").notNull(),
+    eventType: text("event_type").notNull(),
+    eventDate: timestamp("event_date", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    location: text("location").notNull(),
+    message: text("message").notNull().default(""),
+    status: text("status").notNull(),
+    linkedProposalId: text("linked_proposal_id"),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [index("quote_requests_email_idx").on(table.email)],
+);
+
+export const proposals = pgTable(
+  "proposals",
+  {
+    id: text("id").primaryKey(),
+    quoteRequestId: text("quote_request_id")
+      .notNull()
+      .references(() => quoteRequests.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    totalCents: bigint("total_cents", { mode: "number" }).notNull(),
+    depositCents: bigint("deposit_cents", { mode: "number" }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    status: text("status").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true, mode: "date" }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "date" }),
+    declinedAt: timestamp("declined_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    index("proposals_quote_request_idx").on(table.quoteRequestId),
+  ],
+);
+
+export const galleries = pgTable("galleries", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  status: text("status").notNull(),
+  pinHash: text("pin_hash"),
+  includedPhotos: integer("included_photos").notNull().default(0),
+  extraPhotoUnitPriceCents: bigint("extra_photo_unit_price_cents", {
+    mode: "number",
+  })
+    .notNull()
+    .default(0),
+  createdAt: timestamp("created_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
+  deliveredAt: timestamp("delivered_at", {
+    withTimezone: true,
+    mode: "date",
+  }),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
+});
+
+export const galleryPhotos = pgTable(
+  "gallery_photos",
+  {
+    id: text("id").primaryKey(),
+    galleryId: text("gallery_id")
+      .notNull()
+      .references(() => galleries.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    originalKey: text("original_key").notNull(),
+    previewKey: text("preview_key"),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    selected: boolean("selected").notNull().default(false),
+    paid: boolean("paid").notNull().default(false),
+    orderId: text("order_id"),
+    displayOrder: integer("display_order").notNull().default(0),
+  },
+  (table) => [
+    index("gallery_photos_gallery_idx").on(
+      table.galleryId,
+      table.displayOrder,
+      table.id,
+    ),
+  ],
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    status: text("status").notNull(),
+    clientEmail: text("client_email"),
+    galleryId: text("gallery_id"),
+    photoIds: jsonb("photo_ids").$type<string[]>().notNull().default([]),
+    paymentMethod: text("payment_method"),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    paidAt: timestamp("paid_at", { withTimezone: true, mode: "date" }),
+    cancelledAt: timestamp("cancelled_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+  },
+  (table) => [
+    index("orders_client_email_idx").on(table.clientEmail),
+    index("orders_created_at_idx").on(table.createdAt),
+  ],
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    unitPriceCents: bigint("unit_price_cents", { mode: "number" }).notNull(),
+    quantity: integer("quantity").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [index("order_items_order_idx").on(table.orderId)],
+);
+
+export const transactions = pgTable(
+  "transactions",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    method: text("method").notNull(),
+    status: text("status").notNull(),
+    externalId: text("external_id"),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    processedAt: timestamp("processed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+  },
+  (table) => [
+    uniqueIndex("transactions_external_id_uq").on(table.externalId),
+    index("transactions_order_idx").on(table.orderId),
+  ],
+);
+
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: text("id").primaryKey(),
+    gatewayEventId: text("gateway_event_id").notNull(),
+    provider: text("provider").notNull(),
+    eventType: text("event_type").notNull(),
+    receivedAt: timestamp("received_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    processedAt: timestamp("processed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+  },
+  (table) => [
+    uniqueIndex("webhook_events_gateway_event_uq").on(table.gatewayEventId),
+  ],
+);
+
+export const idempotencyRecords = pgTable(
+  "idempotency_records",
+  {
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    value: jsonb("value").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.scope, table.key] })],
+);
+
+export const portfolioItems = pgTable(
+  "portfolio_items",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    category: text("category").notNull(),
+    imageUrl: text("image_url").notNull(),
+    description: text("description").notNull().default(""),
+    featured: boolean("featured").notNull().default(false),
+    published: boolean("published").notNull().default(false),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
+    index("portfolio_category_idx").on(table.category),
+    index("portfolio_published_idx").on(table.published, table.createdAt),
+  ],
+);
+
+export type QuoteRequestRow = typeof quoteRequests.$inferSelect;
+export type ProposalRow = typeof proposals.$inferSelect;
+export type GalleryRow = typeof galleries.$inferSelect;
+export type GalleryPhotoRow = typeof galleryPhotos.$inferSelect;
+export type OrderRow = typeof orders.$inferSelect;
+export type OrderItemRow = typeof orderItems.$inferSelect;
+export type TransactionRow = typeof transactions.$inferSelect;
+export type WebhookEventRow = typeof webhookEvents.$inferSelect;
+export type PortfolioItemRow = typeof portfolioItems.$inferSelect;
