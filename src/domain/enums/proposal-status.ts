@@ -1,0 +1,9 @@
+export enum ProposalStatus {
+  DRAFT = "DRAFT",
+  SENT = "SENT",
+  VIEWED = "VIEWED",
+  ACCEPTED = "ACCEPTED",
+  DECLINED = "DECLINED",
+  EXPIRED = "EXPIRED",
+  CANCELLED = "CANCELLED",
+}

@@ -1,0 +1,8 @@
+export enum GalleryStatus {
+  DRAFT = "DRAFT",
+  PROCESSING = "PROCESSING",
+  READY = "READY",
+  DELIVERED = "DELIVERED",
+  ARCHIVED = "ARCHIVED",
+  EXPIRED = "EXPIRED",
+}
