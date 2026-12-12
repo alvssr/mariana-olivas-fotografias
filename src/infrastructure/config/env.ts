@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+/**
+ * Esquema canônico de variáveis de ambiente (AGENTS.md §4.1).
+ * Falha rápido (fail-fast) na inicialização — ver ADR-0004.
+ */
+export const envSchema = z.object({
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
+  APP_URL: z.url().default("http://localhost:3000"),
+  PORT: z.coerce.number().int().positive().default(3000),
+
+  // Banco de dados
+  DATABASE_URL: z.string().min(1),
+
+  // Sessão / autenticação
+  JWT_SECRET: z.string().min(32, "JWT_SECRET deve ter ao menos 32 caracteres"),
+
+  // Redis (rate limiting / sessões)
+  REDIS_URL: z.url(),
+
+  // Cloudflare R2 (bucket privado de originais)
+  R2_ACCOUNT_ID: z.string().min(1),
+  R2_ACCESS_KEY_ID: z.string().min(1),
+  R2_SECRET_ACCESS_KEY: z.string().min(1),
+  R2_BUCKET: z.string().min(1),
+
+  // Gateway de pagamentos (Asaas)
+  ASAAS_API_KEY: z.string().min(1),
+  ASAAS_WEBHOOK_SECRET: z.string().min(1),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/**
+ * Valida e tipa um objeto de ambiente. Lança erro agregando todos os
+ * problemas encontrados em uma única mensagem (sem expor valores).
+ */
+export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Variáveis de ambiente inválidas: ${issues}`);
+  }
+  return result.data;
+}
+
+let cached: Env | null = null;
+
+/**
+ * Acesso preguiçoso e memoizado ao ambiente validado. Importar este
+ * módulo não dispara validação; apenas `getEnv()`/`parseEnv()` o fazem.
+ */
+export function getEnv(): Env {
+  if (cached === null) {
+    cached = parseEnv();
+  }
+  return cached;
+}

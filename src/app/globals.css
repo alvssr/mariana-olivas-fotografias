@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+/*
+ * Tokens do Design System — Mariana Olivas Fotografias
+ * Fonte: design/stitch/mariana_olivas_fotografias_design_system.md
+ * Nomenclatura alinhada ao AGENTS.md §2.3.
+ */
+@theme {
+  --color-primary: #1b3b2b;
+  --color-primary-hover: #12291e;
+  --color-secondary: #9ea7ad;
+  --color-border: #d8dee2;
+  --color-soft-highlight: #e8efea;
+  --color-background: #f8f9f8;
+  --color-surface: #ffffff;
+  --color-text-primary: #181c1a;
+  --color-text-muted: #5c6661;
+}
+
+/* Fontes carregadas via next/font em src/app/layout.tsx */
+@theme inline {
+  --font-serif: var(--font-cormorant), ui-serif, Georgia, serif;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

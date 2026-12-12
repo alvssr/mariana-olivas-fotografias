@@ -1,0 +1,438 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loja de Álbuns Públicos — Mariana Olivas Fotografias</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1B3B2B',
+        'primary-hover': '#12291E',
+        'on-primary': '#FFFFFF',
+        'secondary': '#9EA7AD',
+        'on-secondary': '#181C1A',
+        'soft-highlight': '#E8EFEA',
+        'on-soft-highlight': '#1B3B2B',
+        'background': '#F8F9F8',
+        'on-background': '#181C1A',
+        'surface': '#FFFFFF',
+        'on-surface': '#181C1A',
+        'on-surface-muted': '#5C6661',
+        'surface-subtle': '#F1F4F2',
+        'border': '#D8DEE2',
+        'outline': '#9EA7AD',
+        'outline-variant': '#D8DEE2',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'success': '#1B3B2B',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '80px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Cormorant Garamond"', 'sans-serif'],
+        'headline': ['"Cormorant Garamond"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '180ms',
+        'image-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'image-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-[1024px] flex flex-col antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Studio Header -->
+  <header class="sticky top-0 z-30 bg-surface border-b border-border">
+    <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12 h-20 flex items-center justify-between gap-gutter-md">
+      <a href="../home-editorial/HomeEditorial.html" class="font-headline text-headline-sm text-on-surface tracking-tight">
+        <span data-design-text-token="headline-sm">Mariana Olivas Fotografias</span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-gutter-xl" aria-label="Navegação da loja">
+        <a href="LojaAlbunsPublicos.html" aria-current="page" class="font-label text-label-lg text-primary border-b border-primary pb-0.5">
+          <span data-design-text-token="label-lg">Álbuns Públicos</span>
+        </a>
+        <a href="../acesso-galeria-privada/AcessoGaleriaPrivada.html" class="font-label text-label-lg text-on-surface-muted hover:text-primary transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Galeria Privada</span>
+        </a>
+        <a href="../home-editorial/HomeEditorial.html" class="font-label text-label-lg text-on-surface-muted hover:text-primary transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Estúdio</span>
+        </a>
+      </nav>
+
+      <button id="mobile-cart-toggle" type="button" class="lg:hidden inline-flex items-center gap-gutter-xs px-3 py-2 bg-primary text-on-primary rounded-sm font-label text-label-md">
+        <span class="material-symbols-outlined text-on-primary" aria-hidden="true">shopping_bag</span>
+        <span id="mobile-cart-count" class="tabular-nums">3</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Top Filter Bar -->
+  <section class="bg-surface border-b border-border py-gutter-lg">
+    <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12 flex flex-col gap-gutter-md">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md">
+        <div>
+          <span class="font-label text-label-md uppercase tracking-widest text-on-surface-muted" data-design-text-token="label-md">
+            Vitrine de Eventos
+          </span>
+          <h1 class="font-display text-display-md-mobile md:text-display-md text-on-surface" data-design-text-token="display-md">
+            Loja de Álbuns Públicos
+          </h1>
+        </div>
+        <div class="relative w-full md:w-80">
+          <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-muted pointer-events-none" aria-hidden="true">search</span>
+          <input id="event-search" type="search" placeholder="Buscar evento ou código (#EV-104)" class="w-full pl-10 pr-gutter-md py-2.5 bg-background border border-border rounded-sm font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-border">
+        <div class="flex flex-wrap items-center gap-gutter-sm" role="tablist" aria-label="Filtrar eventos">
+          <button type="button" data-event="all" class="event-filter px-3 py-1.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-md">
+            Todos os Eventos
+          </button>
+          <button type="button" data-event="vernissage" class="event-filter px-3 py-1.5 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md">
+            Vernissage Pinheiros
+          </button>
+          <button type="button" data-event="concerto" class="event-filter px-3 py-1.5 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md">
+            Concerto no Conservatório
+          </button>
+          <button type="button" data-event="jantar" class="event-filter px-3 py-1.5 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md">
+            Jantar Beneficente
+          </button>
+        </div>
+
+        <span class="font-body text-body-sm text-on-surface-muted tabular-nums">
+          Download digital em alta resolução · R$ 45,00 por foto
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Storefront + Lateral Cart Panel -->
+  <main class="flex-1 max-w-[1320px] w-full mx-auto px-5 md:px-8 lg:px-12 py-gutter-xl">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Left: Event Photo Grid -->
+      <section class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-gutter-lg">
+        <article class="store-item bg-surface border border-border rounded-sm overflow-hidden flex flex-col" data-event="vernissage" data-code="EV-101" data-title="Vernissage Pinheiros · Entrada">
+          <div class="relative aspect-[4/3] bg-surface-subtle">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCgECPLQFRqYl_cfRfm3vvjk1Nar3sSgpUWs5zC0eV-TA0yu8zk1HYt7Kz8TH-gXmP38Y3vp1OBzrm1ZM__dul6WbL5f2xCl6D-Sjd7rLZU54YnMlfT1bufLYd1sr-pst-C1gy9H_lvsnjRGFB-Xz-1OsicPQmJ75Vap5p9z6CTimC1lIiBJ-hLyvwm4NJUC2vRoqX1IIW6oDN4ND3QRyKDw3tkvwBCRS1r6eggbMxpwA_wsD2RkrTye-Y" alt="Vernissage Pinheiros EV-101" class="w-full h-full object-cover">
+            <span class="pointer-events-none select-none absolute bottom-2 right-2 px-2 py-0.5 rounded-xs bg-on-surface/65 font-label text-label-sm text-on-primary">© Mariana Olivas</span>
+          </div>
+          <div class="p-gutter-md flex flex-col gap-gutter-sm flex-1 justify-between">
+            <div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums">#EV-101</span>
+              <h2 class="font-title text-title-md text-on-surface">Vernissage Pinheiros</h2>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-sm border-t border-border">
+              <span class="font-title text-title-md text-on-surface tabular-nums">R$ 45,00</span>
+              <button type="button" class="add-cart-btn px-3 py-1.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-sm" data-in-cart="true">
+                No Carrinho
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="store-item bg-surface border border-border rounded-sm overflow-hidden flex flex-col" data-event="concerto" data-code="EV-102" data-title="Concerto no Conservatório · Solo">
+          <div class="relative aspect-[4/3] bg-surface-subtle">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNRYj6B5YUFJ6R7UdHNu5jKpXEqoOh6Fla_QrPyUTt9pqZui5F-hcuwG6lS7rJ8FEbTNStfZqqfDytLw5WphQTb-ub7VMjQNTlJfYve8gcCgBvcvhyT4x4svEZdDsdctX_yEfK4qCBpit1B3C4yEWNF0CjQ5x7iOP_upDrfXUMrd7mFfAn02zAbeEdv8NjxOHrPkYNdi3s8wGdrA6Q3YIWYAus6IAEqDhhXXxKxcQV-1JcYryEFKzX" alt="Concerto no Conservatório EV-102" class="w-full h-full object-cover">
+            <span class="pointer-events-none select-none absolute bottom-2 right-2 px-2 py-0.5 rounded-xs bg-on-surface/65 font-label text-label-sm text-on-primary">© Mariana Olivas</span>
+          </div>
+          <div class="p-gutter-md flex flex-col gap-gutter-sm flex-1 justify-between">
+            <div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums">#EV-102</span>
+              <h2 class="font-title text-title-md text-on-surface">Concerto no Conservatório</h2>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-sm border-t border-border">
+              <span class="font-title text-title-md text-on-surface tabular-nums">R$ 45,00</span>
+              <button type="button" class="add-cart-btn px-3 py-1.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-sm" data-in-cart="true">
+                No Carrinho
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="store-item bg-surface border border-border rounded-sm overflow-hidden flex flex-col" data-event="jantar" data-code="EV-103" data-title="Jantar Beneficente · Brinde">
+          <div class="relative aspect-[4/3] bg-surface-subtle">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBt5E9z9dm2IW4syOsLpkFRDAhUCHVGrTMQbjPXKd-zAIWTGuyaUaCRsCAeouFgZrSWD9hoY_gO9fJd7IP9IlNp6bDzhIsgumlqblc08gMTDUI-iMs7xVV82cYc-7RNu-Scsqk-I2ZowXlcHjSPezTl3pZZaOeWopouAyG9tcqbIbt7kbAvAuIX4DuKy9LQ9B_XKvXTlMeevgPd1E5s4Ei8z0qzUCj4uGBVk_sR4lISdwhZW3Q" alt="Jantar Beneficente EV-103" class="w-full h-full object-cover">
+            <span class="pointer-events-none select-none absolute bottom-2 right-2 px-2 py-0.5 rounded-xs bg-on-surface/65 font-label text-label-sm text-on-primary">© Mariana Olivas</span>
+          </div>
+          <div class="p-gutter-md flex flex-col gap-gutter-sm flex-1 justify-between">
+            <div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums">#EV-103</span>
+              <h2 class="font-title text-title-md text-on-surface">Jantar Beneficente</h2>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-sm border-t border-border">
+              <span class="font-title text-title-md text-on-surface tabular-nums">R$ 45,00</span>
+              <button type="button" class="add-cart-btn px-3 py-1.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-sm" data-in-cart="true">
+                No Carrinho
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="store-item bg-surface border border-border rounded-sm overflow-hidden flex flex-col" data-event="vernissage" data-code="EV-104" data-title="Vernissage Pinheiros · Galeria">
+          <div class="relative aspect-[4/3] bg-surface-subtle">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCnC7sum1enp7sxx6waM8_UWwtUO-jx7tks8Z_a9i4KWihyVG9IycIx6rSaeknC4c7R8ivkBMSZeVpPx8gDTplIfZhSZcvzFpfa7n_uI2sJbfk_tg-cygU2c90BNaNX8g4J6CfW5Ar8Ju-DeX_vXK-D4ZnFwwdFv5c2NvisPocEHozIv98NAEjsUPfN1_e0JUHGs8bq9PC4Cm4RNsdm1ovcxpQfbPUcLEjBb2L51hCsM9xM4-Ts" alt="Vernissage Pinheiros EV-104" class="w-full h-full object-cover">
+            <span class="pointer-events-none select-none absolute bottom-2 right-2 px-2 py-0.5 rounded-xs bg-on-surface/65 font-label text-label-sm text-on-primary">© Mariana Olivas</span>
+          </div>
+          <div class="p-gutter-md flex flex-col gap-gutter-sm flex-1 justify-between">
+            <div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums">#EV-104</span>
+              <h2 class="font-title text-title-md text-on-surface">Vernissage Pinheiros</h2>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-sm border-t border-border">
+              <span class="font-title text-title-md text-on-surface tabular-nums">R$ 45,00</span>
+              <button type="button" class="add-cart-btn px-3 py-1.5 rounded-sm bg-primary hover:bg-primary-hover text-on-primary font-label text-label-sm" data-in-cart="false">
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="store-item bg-surface border border-border rounded-sm overflow-hidden flex flex-col" data-event="jantar" data-code="EV-105" data-title="Jantar Beneficente · Mesa">
+          <div class="relative aspect-[4/3] bg-surface-subtle">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDR1sfsIrVwUHka9nJlWPpRHv7nXm7oYZdDXcb3ocF3EoyOEIePcYMiaeKRZNUTcN_4XOSAnty744U1juO17DRxuYq07sLRbEOqulfTx6vXvRwIB91J5mvpkmw6-OoRVJSFJlQV8Gl6MvBK-moBnVobkmSwDGGftncQma6pRayHNZUzhx7atjlgZ5ildqWWmaO_TtZS7HuklVenHu4ks1zy7f4XXfyebx1YFrnvwEEn91NvDg" alt="Jantar Beneficente EV-105" class="w-full h-full object-cover">
+            <span class="pointer-events-none select-none absolute bottom-2 right-2 px-2 py-0.5 rounded-xs bg-on-surface/65 font-label text-label-sm text-on-primary">© Mariana Olivas</span>
+          </div>
+          <div class="p-gutter-md flex flex-col gap-gutter-sm flex-1 justify-between">
+            <div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums">#EV-105</span>
+              <h2 class="font-title text-title-md text-on-surface">Jantar Beneficente</h2>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-sm border-t border-border">
+              <span class="font-title text-title-md text-on-surface tabular-nums">R$ 45,00</span>
+              <button type="button" class="add-cart-btn px-3 py-1.5 rounded-sm bg-primary hover:bg-primary-hover text-on-primary font-label text-label-sm" data-in-cart="false">
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="store-item bg-surface border border-border rounded-sm overflow-hidden flex flex-col" data-event="concerto" data-code="EV-106" data-title="Concerto no Conservatório · Pátio">
+          <div class="relative aspect-[4/3] bg-surface-subtle">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCvgh5wu9EpLYDib-o-KRlNWsaMuOzHo2GI5sP8d6tQyRwvFqeZV8Iw8rniCmbvIPYNQ5LbYGPoeGqpzS6OTpD2gZX21MIvxXx2rH8JEw3dtzCQd0SZ_lGGf4ecoH2SWtbm1Z9LEs-bXMgNev4IO2E8a40Lix2U-qpt6d_eNM5tQghxFxfPooPTtPnDl8vwxCZcUE-z-jw2i8U4rrnJPrhpaSU7XQSG93mL60Ku11tkOEIGdA" alt="Concerto no Conservatório EV-106" class="w-full h-full object-cover">
+            <span class="pointer-events-none select-none absolute bottom-2 right-2 px-2 py-0.5 rounded-xs bg-on-surface/65 font-label text-label-sm text-on-primary">© Mariana Olivas</span>
+          </div>
+          <div class="p-gutter-md flex flex-col gap-gutter-sm flex-1 justify-between">
+            <div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums">#EV-106</span>
+              <h2 class="font-title text-title-md text-on-surface">Concerto no Conservatório</h2>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-sm border-t border-border">
+              <span class="font-title text-title-md text-on-surface tabular-nums">R$ 45,00</span>
+              <button type="button" class="add-cart-btn px-3 py-1.5 rounded-sm bg-primary hover:bg-primary-hover text-on-primary font-label text-label-sm" data-in-cart="false">
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Right: Lateral Cart Panel & Quick Checkout -->
+      <aside id="cart-panel" class="lg:col-span-4 lg:sticky lg:top-24">
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-lg">
+          <header class="flex items-center justify-between border-b border-border pb-gutter-md">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Seu Carrinho</h2>
+              <p id="cart-subtitle" class="font-body text-body-sm text-on-surface-muted tabular-nums" data-design-text-token="body-sm">3 fotos avulsas selecionadas</p>
+            </div>
+            <span class="material-symbols-outlined text-primary" aria-hidden="true">shopping_bag</span>
+          </header>
+
+          <ul id="cart-items-list" class="flex flex-col gap-gutter-sm max-h-64 overflow-y-auto">
+            <li class="flex items-center justify-between gap-gutter-sm p-2.5 bg-background border border-border rounded-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCgECPLQFRqYl_cfRfm3vvjk1Nar3sSgpUWs5zC0eV-TA0yu8zk1HYt7Kz8TH-gXmP38Y3vp1OBzrm1ZM__dul6WbL5f2xCl6D-Sjd7rLZU54YnMlfT1bufLYd1sr-pst-C1gy9H_lvsnjRGFB-Xz-1OsicPQmJ75Vap5p9z6CTimC1lIiBJ-hLyvwm4NJUC2vRoqX1IIW6oDN4ND3QRyKDw3tkvwBCRS1r6eggbMxpwA_wsD2RkrTye-Y" alt="Miniatura EV-101" class="w-12 h-12 object-cover rounded-xs">
+                <div>
+                  <p class="font-label text-label-md text-on-surface tabular-nums">#EV-101</p>
+                  <p class="font-body text-body-sm text-on-surface-muted">Vernissage Pinheiros</p>
+                </div>
+              </div>
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 45,00</span>
+            </li>
+
+            <li class="flex items-center justify-between gap-gutter-sm p-2.5 bg-background border border-border rounded-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNRYj6B5YUFJ6R7UdHNu5jKpXEqoOh6Fla_QrPyUTt9pqZui5F-hcuwG6lS7rJ8FEbTNStfZqqfDytLw5WphQTb-ub7VMjQNTlJfYve8gcCgBvcvhyT4x4svEZdDsdctX_yEfK4qCBpit1B3C4yEWNF0CjQ5x7iOP_upDrfXUMrd7mFfAn02zAbeEdv8NjxOHrPkYNdi3s8wGdrA6Q3YIWYAus6IAEqDhhXXxKxcQV-1JcYryEFKzX" alt="Miniatura EV-102" class="w-12 h-12 object-cover rounded-xs">
+                <div>
+                  <p class="font-label text-label-md text-on-surface tabular-nums">#EV-102</p>
+                  <p class="font-body text-body-sm text-on-surface-muted">Concerto no Conservatório</p>
+                </div>
+              </div>
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 45,00</span>
+            </li>
+
+            <li class="flex items-center justify-between gap-gutter-sm p-2.5 bg-background border border-border rounded-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBt5E9z9dm2IW4syOsLpkFRDAhUCHVGrTMQbjPXKd-zAIWTGuyaUaCRsCAeouFgZrSWD9hoY_gO9fJd7IP9IlNp6bDzhIsgumlqblc08gMTDUI-iMs7xVV82cYc-7RNu-Scsqk-I2ZowXlcHjSPezTl3pZZaOeWopouAyG9tcqbIbt7kbAvAuIX4DuKy9LQ9B_XKvXTlMeevgPd1E5s4Ei8z0qzUCj4uGBVk_sR4lISdwhZW3Q" alt="Miniatura EV-103" class="w-12 h-12 object-cover rounded-xs">
+                <div>
+                  <p class="font-label text-label-md text-on-surface tabular-nums">#EV-103</p>
+                  <p class="font-body text-body-sm text-on-surface-muted">Jantar Beneficente</p>
+                </div>
+              </div>
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 45,00</span>
+            </li>
+          </ul>
+
+          <div class="bg-soft-highlight border border-border rounded-sm p-gutter-md flex items-center justify-between">
+            <span class="font-title text-title-md text-on-soft-highlight">Total</span>
+            <span id="cart-total" class="font-headline text-headline-md text-on-soft-highlight tabular-nums">R$ 135,00</span>
+          </div>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">E-mail para envio imediato dos arquivos</span>
+            <input type="email" inputmode="email" placeholder="seuemail@exemplo.com.br" class="w-full px-gutter-md py-2.5 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+          </label>
+
+          <footer class="flex flex-col gap-gutter-sm pt-gutter-xs">
+            <button type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full py-3.5 px-gutter-lg bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+              <span data-design-text-token="label-lg">Checkout Rápido (Pix ou Cartão)</span>
+            </button>
+            <p class="font-body text-body-sm text-on-surface-muted text-center">
+              Liberação automática sem marca d&#39;água após confirmação.
+            </p>
+          </footer>
+        </article>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const filterBtns = document.querySelectorAll('.event-filter');
+      const items = Array.from(document.querySelectorAll('.store-item'));
+      const searchInput = document.getElementById('event-search');
+
+      function applyFilters(selectedEvent, query) {
+        items.forEach(item => {
+          const ev = item.getAttribute('data-event');
+          const text = (item.getAttribute('data-code') + ' ' + item.getAttribute('data-title')).toLowerCase();
+          const matchEvent = selectedEvent === 'all' || ev === selectedEvent;
+          const matchQuery = !query || text.includes(query.toLowerCase());
+          if (matchEvent && matchQuery) item.removeAttribute('hidden');
+          else item.setAttribute('hidden', '');
+        });
+      }
+
+      let activeEvent = 'all';
+      filterBtns.forEach(btn => {
+        btn.addEventListener('click', function () {
+          filterBtns.forEach(b => {
+            b.className = 'event-filter px-3 py-1.5 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md';
+          });
+          btn.className = 'event-filter px-3 py-1.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-md';
+          activeEvent = btn.getAttribute('data-event');
+          applyFilters(activeEvent, searchInput ? searchInput.value : '');
+        });
+      });
+
+      if (searchInput) {
+        searchInput.addEventListener('input', () => applyFilters(activeEvent, searchInput.value));
+      }
+
+      function refreshCart() {
+        const inCartItems = items.filter(i => i.querySelector('.add-cart-btn').getAttribute('data-in-cart') === 'true');
+        const count = inCartItems.length;
+        const total = count * 45;
+        document.getElementById('cart-subtitle').textContent = count + (count === 1 ? ' foto avulsa selecionada' : ' fotos avulsas selecionadas');
+        document.getElementById('cart-total').textContent = 'R$ ' + total + ',00';
+        const mobileBadge = document.getElementById('mobile-cart-count');
+        if (mobileBadge) mobileBadge.textContent = String(count);
+
+        const list = document.getElementById('cart-items-list');
+        list.innerHTML = '';
+        inCartItems.forEach(item => {
+          const li = document.createElement('li');
+          li.className = 'flex items-center justify-between gap-gutter-sm p-2.5 bg-background border border-border rounded-sm';
+          li.innerHTML = '<div class="flex items-center gap-gutter-sm"><img src="' + item.querySelector('img').src + '" alt="" class="w-12 h-12 object-cover rounded-xs"><div><p class="font-label text-label-md text-on-surface tabular-nums">#' + item.getAttribute('data-code') + '</p><p class="font-body text-body-sm text-on-surface-muted">' + item.querySelector('h2').textContent + '</p></div></div><span class="font-label text-label-md text-on-surface tabular-nums">R$ 45,00</span>';
+          list.appendChild(li);
+        });
+      }
+
+      document.querySelectorAll('.add-cart-btn').forEach(btn => {
+        btn.addEventListener('click', function () {
+          const inCart = btn.getAttribute('data-in-cart') === 'true';
+          btn.setAttribute('data-in-cart', inCart ? 'false' : 'true');
+          if (!inCart) {
+            btn.className = 'add-cart-btn px-3 py-1.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-sm';
+            btn.textContent = 'No Carrinho';
+          } else {
+            btn.className = 'add-cart-btn px-3 py-1.5 rounded-sm bg-primary hover:bg-primary-hover text-on-primary font-label text-label-sm';
+            btn.textContent = 'Adicionar';
+          }
+          refreshCart();
+        });
+      });
+
+      const mobileCartToggle = document.getElementById('mobile-cart-toggle');
+      if (mobileCartToggle) {
+        mobileCartToggle.addEventListener('click', () => {
+          document.getElementById('cart-panel').scrollIntoView({ behavior: 'smooth' });
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

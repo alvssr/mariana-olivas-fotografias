@@ -1,0 +1,356 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Galeria de Portfólio — Mariana Olivas Fotografias</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1B3B2B',
+        'primary-hover': '#12291E',
+        'on-primary': '#FFFFFF',
+        'secondary': '#9EA7AD',
+        'on-secondary': '#181C1A',
+        'soft-highlight': '#E8EFEA',
+        'on-soft-highlight': '#1B3B2B',
+        'background': '#F8F9F8',
+        'on-background': '#181C1A',
+        'surface': '#FFFFFF',
+        'on-surface': '#181C1A',
+        'on-surface-muted': '#5C6661',
+        'surface-subtle': '#F1F4F2',
+        'border': '#D8DEE2',
+        'outline': '#9EA7AD',
+        'outline-variant': '#D8DEE2',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'success': '#1B3B2B',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '80px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Cormorant Garamond"', 'sans-serif'],
+        'headline': ['"Cormorant Garamond"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '180ms',
+        'image-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'image-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-[1024px] flex flex-col antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Header (Shell Parity with Home Editorial) -->
+  <header class="sticky top-0 z-30 bg-surface border-b border-border">
+    <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12 h-20 flex items-center justify-between gap-gutter-md">
+      <a href="../home-editorial/HomeEditorial.html" class="font-headline text-headline-sm text-on-surface tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs">
+        <span data-design-text-token="headline-sm">Mariana Olivas Fotografias</span>
+      </a>
+
+      <nav class="hidden lg:flex items-center gap-gutter-xl" aria-label="Navegação principal">
+        <a href="GaleriaPortfolio.html" aria-current="page" class="font-label text-label-lg text-primary border-b border-primary pb-0.5">
+          <span data-design-text-token="label-lg">Portfólio</span>
+        </a>
+        <a href="../home-editorial/HomeEditorial.html#como-funciona" class="font-label text-label-lg text-on-surface-muted hover:text-primary transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Como Funciona</span>
+        </a>
+        <a href="../home-editorial/HomeEditorial.html#depoimentos" class="font-label text-label-lg text-on-surface-muted hover:text-primary transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Depoimentos</span>
+        </a>
+        <a href="../home-editorial/HomeEditorial.html#sobre" class="font-label text-label-lg text-on-surface-muted hover:text-primary transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Sobre</span>
+        </a>
+      </nav>
+
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../fluxo-orcamento/FluxoOrcamento.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="hidden sm:inline-flex items-center justify-center px-gutter-lg py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">Solicitar Orçamento</span>
+        </a>
+
+        <button id="mobile-menu-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Abrir menu de navegação" aria-expanded="false" class="lg:hidden inline-flex items-center justify-center w-10 h-10 bg-surface hover:bg-soft-highlight text-on-surface border border-border rounded-sm transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-on-surface" aria-hidden="true">menu</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-menu" hidden class="lg:hidden bg-surface border-t border-border px-5 py-gutter-lg">
+      <nav class="flex flex-col gap-gutter-md" aria-label="Navegação mobile">
+        <a href="GaleriaPortfolio.html" class="font-label text-label-lg text-primary py-1">Portfólio</a>
+        <a href="../home-editorial/HomeEditorial.html#como-funciona" class="font-label text-label-lg text-on-surface py-1">Como Funciona</a>
+        <a href="../home-editorial/HomeEditorial.html#depoimentos" class="font-label text-label-lg text-on-surface py-1">Depoimentos</a>
+        <a href="../home-editorial/HomeEditorial.html#sobre" class="font-label text-label-lg text-on-surface py-1">Sobre</a>
+        <a href="../fluxo-orcamento/FluxoOrcamento.html" class="mt-2 inline-flex items-center justify-center px-gutter-lg py-3 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg">
+          Solicitar Orçamento
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1">
+    <!-- Category Header & Filter -->
+    <section class="bg-surface border-b border-border py-section-sm">
+      <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12 flex flex-col gap-gutter-lg">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs max-w-2xl">
+            <span class="font-label text-label-md uppercase tracking-widest text-on-surface-muted" data-design-text-token="label-md">
+              Curadoria por Categoria
+            </span>
+            <h1 id="category-title" class="font-display text-display-md-mobile md:text-display-md text-on-surface text-balance" data-design-text-token="display-md">
+              Casamentos Intimistas
+            </h1>
+            <p class="font-body text-body-lg text-on-surface-muted text-pretty" data-design-text-token="body-lg">
+              Recortes de luz natural, arquitetura afetiva e celebrações sem pressa no campo e na cidade.
+            </p>
+          </div>
+          <span class="font-body text-body-sm text-on-surface-muted tabular-nums" data-design-text-token="body-sm">
+            12 fotografias selecionadas
+          </span>
+        </div>
+
+        <!-- Category Tabs -->
+        <div class="flex flex-wrap items-center gap-gutter-sm pt-gutter-sm border-t border-border" role="tablist" aria-label="Filtrar categorias do portfólio">
+          <button type="button" data-filter="casamentos" class="category-tab px-gutter-md py-2 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+            Casamentos Intimistas
+          </button>
+          <button type="button" data-filter="gestantes" class="category-tab px-gutter-md py-2 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md transition-colors duration-state-change">
+            Gestantes
+          </button>
+          <button type="button" data-filter="familia" class="category-tab px-gutter-md py-2 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md transition-colors duration-state-change">
+            Família
+          </button>
+          <button type="button" data-filter="retratos" class="category-tab px-gutter-md py-2 rounded-sm bg-surface border border-border hover:border-primary text-on-surface-muted font-label text-label-md transition-colors duration-state-change">
+            Retratos Autorais
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Responsive Masonry Grid (4 cols desktop, 2 cols tablet, 1 col mobile) -->
+    <section class="py-section-sm lg:py-section-lg max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12">
+      <div class="columns-1 md:columns-2 lg:columns-4 gap-gutter-lg space-y-gutter-lg">
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAfrJhG4xuQHus5M-CXm_wMJhBHTC34kCRdV_7Bft1hjzeRAqRHQMQ4Ifwc4Xwja2NkfGOd6k8uJl-9ujopIuxkSX8450bIXrnfa0qeSh84nE_4cpCSC6CIs7SpOkbUt2A-YpEg7dTiYl9vjlOAx5mQI9u3ICmoPvVbOWduFMG1C3wODGaUNBd0X-JwOAKV6dnYRuVA9_DksUDY89yHmII-OpKgFq7Lbj2yNyqqnjNFGv4lBA" alt="Noiva segurando buquê botânico sob luz da manhã" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Fazenda Vila Rica · Itatiba
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDR1sfsIrVwUHka9nJlWPpRHv7nXm7oYZdDXcb3ocF3EoyOEIePcYMiaeKRZNUTcN_4XOSAnty744U1juO17DRxuYq07sLRbEOqulfTx6vXvRwIB91J5mvpkmw6-OoRVJSFJlQV8Gl6MvBK-moBnVobkmSwDGGftncQma6pRayHNZUzhx7atjlgZ5ildqWWmaO_TtZS7HuklVenHu4ks1zy7f4XXfyebx1YFrnvwEEn91NvDg" alt="Mesa de jantar ao ar livre com ramos de oliveira e linho" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Recepção ao entardecer · Vinhedo
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrpk0zaOtl-6CXJ30wMkcu90YgsHN9psIJH0vDcZaOdlQ95024JsUnxsCaytk96LXYuEQ7ez8R3O_oerisiG2grMvBlMeK343F5-17JgaYbyybGAmfjz7Co9w5WnpzdxJgQVktphL4NL5YCiuWQ2d5w_bPYL7MXwGv1QDJxMbstfTdsrSE5Kfofir-XmIzFg3388IzdQYC2eXjeFgDgpYULDadXbLBVp0yT4XdcGBOARyI" alt="Mãos entrelaçadas com alianças em tecido de linho" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Detalhes da cerimônia · São Paulo
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBa4s6rC7eiDkkkvwjs9gH109ffr4wcFWjeWJUjXCOwoInE7mId9ao0_CmMaNUU-0ffehiETdtCFOSHHEaSvAvfEjIxJkHU0o64PplkVoJBGQ36dn1tP2V0_XHLjlbvqyY8lbd0k1cQgzbudhARyxK3wi_6wYG4wY8WqBB4Z39mU4-tLWBQIG-aOD3wzOvUXSsX9LjZesKo0kF5U9LU5vdb2iHmX7yQ4pZDZ-ijEoj_Crhl" alt="Casal caminhando sob arco de pedra iluminado" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Jardim Europa · São Paulo
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAgmW6R2RE1LeR1cVfyWRuYaXCc2EU9I41bNh_lVuIFFFvIwXoWA156lvH9xbW1Ung9o6uIMUv901Ft1Xc-R_jmgBV95w0gkvYxt51SAds41i18Ftika1bf8AakOUjp6UN9cUMXGaCWF9zLvvkm4I3dDC5VwdL3LJWH0pByCK2xD2_ccLHTc2n7jlRafr4aLeQquO0tPDRJhILvaiOywbylN36nlaPRcsPf_AtfIbBD7mQTGg" alt="Abraço espontâneo em campo aberto durante o pôr do sol" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Serra da Mantiqueira · Campos do Jordão
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAHb3yQAa3o24pXxae6Vhrb2j7RYY3yHqEm-_ZoIi6d-m8KYZvcrHNDGC36pX9np4otJComHgY1Y0L7cR9uy9fC914P8MUq_YOmsWDqxneQ5ycqK8pb3n-0WzpXunE9qwkyMNWnCDM9TU_wKr3Pzs-JlxI2kn4N6QJLAYfJUwzA1cKBgTbJA4EZZMdwS4kfOKjEFQn-54ljECSD-LQUWyad7RwCXB-w8KKU4BMqXhGnwVI7tw" alt="Cerimônia ao ar livre cercada por ciprestes" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Altar no jardim · Bragança Paulista
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrB9Y0S6pZRZI1YrcsZnYHIvF5gEi4e96j70ymggaqDUymdeAgI38fdSKY_F7LcyOkM0gYDo0yWTJn13kFjf219vprxFVhe2B6EnJoFgTQ8M2IFZefP86GadEEMB4ylzB6S1EoVKqLA79BZPU5kVn0PeVmejmT-tP-J8xSXhYgHGxScP8D4VyxS4AC1QQp6c4KJHKvRSflRZTK0Fj4wyetuz9AcI-F-CSt6tMi892BThF6qt-Q" alt="Véu de seda leve ao vento em pátio ensolarado" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Luz da tarde · Higienópolis
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCvgh5wu9EpLYDib-o-KRlNWsaMuOzHo2GI5sP8d6tQyRwvFqeZV8Iw8rniCmbvIPYNQ5LbYGPoeGqpzS6OTpD2gZX21MIvxXx2rH8JEw3dtzCQd0SZ_lGGf4ecoH2SWtbm1Z9LEs-bXMgNev4IO2E8a40Lix2U-qpt6d_eNM5tQghxFxfPooPTtPnDl8vwxCZcUE-z-jw2i8U4rrnJPrhpaSU7XQSG93mL60Ku11tkOEIGdA" alt="Brinde do casal em estufa iluminada por luz natural" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Estufa Botânica · Campinas
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQAQvS50MkHkfESCpD7Kci4BYmecm0VlertibeZnteQZt1nuwkif5pakh4sdmyX1mjFDtkPP0vNKIcTZxx9TxZ9u6zAwcmNAzgczJLraJFkE4rIGryvZtDDlm3aJVelgPTvuisMuVRpWzY1Yd05RDVNdDhEGlbGBWxsYZMqIz6T5k8gPhstbUyFB9eerJN8PHvK1YPVpaeAd69EH_-pjORyurPr_xte9e2gyyErEgBAt0aExOz28gu" alt="Passeio tranquilo pelo jardim após os votos" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Retratos pós-cerimônia · Itu
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCUXZ6PJ9Df7LdXPcPqSCXbtm2kByMrzfCTuzLRJdd1EnzqDn_S565cNu24W3qLtZ6OjoKHu0rhpjFn9xcusghmb82BDe5txp6OrQdBULTZU6O9SzzMEKdpDwc9Jv2uHMLRN1BREPQhQbyyjMNWP8UlGW4uvEyA-rCbRLjx3paap2D-_u6pm6CM98kMsMKB0EVtA1OoGBxg9xGSwi0rOMIr0tiy_Fyat0Cvyqkdg19vZozNzdbiCn4X" alt="Votos sob oliveiras centenárias" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Elopement · Ilhabela
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrA7Q8fsVwBsVfvOcF6BJc93jFnMwRfHdRpraspCa6Iwg30CxeC77ICdhpWB9gY2CHQlkdfoOhqeH-LR7xvZg-xziCQzguxqLwesJdYIxk3YCMVwfEeVQlb53end3bwDpq4pkFTibiKPUyYJOaj8R6krpoQZa0L6TQFoXJpo4dGLnhRj0E_lkbxLFEc21fFXLDaIeyZxAjNczz1qnmzCzXbmqvLLwO9XWh3JcpvoeNQBNFUqSQ5fCyLVEV2n-g" alt="Sorriso espontâneo durante os cumprimentos" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Camila &amp; Henrique · Campos do Jordão
+          </figcaption>
+        </figure>
+
+        <figure class="break-inside-avoid bg-surface border border-border rounded-xs overflow-hidden">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCnC7sum1enp7sxx6waM8_UWwtUO-jx7tks8Z_a9i4KWihyVG9IycIx6rSaeknC4c7R8ivkBMSZeVpPx8gDTplIfZhSZcvzFpfa7n_uI2sJbfk_tg-cygU2c90BNaNX8g4J6CfW5Ar8Ju-DeX_vXK-D4ZnFwwdFv5c2NvisPocEHozIv98NAEjsUPfN1_e0JUHGs8bq9PC4Cm4RNsdm1ovcxpQfbPUcLEjBb2L51hCsM9xM4-Ts" alt="Retrato editorial com luz lateral suave" class="w-full h-auto object-cover">
+          <figcaption class="px-gutter-md py-2.5 font-body text-body-sm text-on-surface-muted border-t border-border">
+            Making of · Pinheiros
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Contextual CTA at Bottom -->
+    <section class="bg-surface border-t border-border py-section-sm lg:py-section-lg">
+      <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12">
+        <div class="bg-soft-highlight border border-border rounded-sm p-gutter-xl md:p-section-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs max-w-2xl">
+            <h2 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-soft-highlight text-balance" data-design-text-token="headline-lg">
+              Gostou desse estilo? Peça um orçamento
+            </h2>
+            <p class="font-body text-body-md text-on-soft-highlight text-pretty" data-design-text-token="body-md">
+              Conte a data e o formato do seu momento para receber uma proposta personalizada com disponibilidade em até 24 horas.
+            </p>
+          </div>
+          <a href="../fluxo-orcamento/FluxoOrcamento.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-3.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 shrink-0">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Solicitar Orçamento</span>
+            <span class="material-symbols-outlined text-on-primary" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer (Shell Parity) -->
+  <footer class="bg-surface border-t border-border py-gutter-xl">
+    <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-lg">
+      <div class="flex flex-col gap-1">
+        <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Mariana Olivas Fotografias</span>
+        <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Estúdio em Pinheiros, São Paulo · contato@marianaolivas.com.br</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-gutter-lg">
+        <a href="GaleriaPortfolio.html" class="font-label text-label-md text-primary">Portfólio</a>
+        <a href="../fluxo-orcamento/FluxoOrcamento.html" class="font-label text-label-md text-on-surface-muted hover:text-primary">Orçamento</a>
+        <a href="../proposta-comercial/PropostaComercial.html" class="font-label text-label-md text-on-surface-muted hover:text-primary">Área do Cliente</a>
+        <span class="font-body text-body-sm text-on-surface-muted">@marianaolivasfoto</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const toggle = document.getElementById('mobile-menu-toggle');
+      const menu = document.getElementById('mobile-menu');
+      if (toggle && menu) {
+        toggle.addEventListener('click', function () {
+          const isHidden = menu.hasAttribute('hidden');
+          if (isHidden) {
+            menu.removeAttribute('hidden');
+            toggle.setAttribute('aria-expanded', 'true');
+          } else {
+            menu.setAttribute('hidden', '');
+            toggle.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+
+      const titles = {
+        casamentos: 'Casamentos Intimistas',
+        gestantes: 'Ensaios de Gestante',
+        familia: 'Documentação em Família',
+        retratos: 'Retratos Autorais'
+      };
+      const titleEl = document.getElementById('category-title');
+      const tabs = document.querySelectorAll('.category-tab');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) {
+            t.classList.remove('bg-soft-highlight', 'border-primary', 'text-on-soft-highlight');
+            t.classList.add('bg-surface', 'border-border', 'text-on-surface-muted');
+          });
+          tab.classList.remove('bg-surface', 'border-border', 'text-on-surface-muted');
+          tab.classList.add('bg-soft-highlight', 'border-primary', 'text-on-soft-highlight');
+          const key = tab.getAttribute('data-filter');
+          if (titleEl && titles[key]) titleEl.textContent = titles[key];
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

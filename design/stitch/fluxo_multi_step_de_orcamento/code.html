@@ -1,0 +1,435 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Solicitar Orçamento — Mariana Olivas Fotografias</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1B3B2B',
+        'primary-hover': '#12291E',
+        'on-primary': '#FFFFFF',
+        'secondary': '#9EA7AD',
+        'on-secondary': '#181C1A',
+        'soft-highlight': '#E8EFEA',
+        'on-soft-highlight': '#1B3B2B',
+        'background': '#F8F9F8',
+        'on-background': '#181C1A',
+        'surface': '#FFFFFF',
+        'on-surface': '#181C1A',
+        'on-surface-muted': '#5C6661',
+        'surface-subtle': '#F1F4F2',
+        'border': '#D8DEE2',
+        'outline': '#9EA7AD',
+        'outline-variant': '#D8DEE2',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'success': '#1B3B2B',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '80px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Cormorant Garamond"', 'sans-serif'],
+        'headline': ['"Cormorant Garamond"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '180ms',
+        'image-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'image-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-[1024px] flex flex-col antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Focused Task-Flow Header -->
+  <header class="bg-surface border-b border-border">
+    <div class="max-w-[1320px] mx-auto px-5 md:px-8 lg:px-12 h-20 flex items-center justify-between gap-gutter-md">
+      <a href="../home-editorial/HomeEditorial.html" class="font-headline text-headline-sm text-on-surface tracking-tight">
+        <span data-design-text-token="headline-sm">Mariana Olivas Fotografias</span>
+      </a>
+      <a href="../home-editorial/HomeEditorial.html" class="inline-flex items-center gap-gutter-xs font-label text-label-md text-on-surface-muted hover:text-primary transition-colors duration-state-change shrink-0">
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+        <span data-design-text-token="label-md">Voltar ao site</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Centered Multi-step Card -->
+  <main class="flex-1 py-section-sm lg:py-section-lg px-5 md:px-8">
+    <div class="max-w-3xl mx-auto">
+      <div class="mb-gutter-xl text-center">
+        <h1 class="font-display text-display-md-mobile md:text-display-md text-on-surface text-balance" data-design-text-token="display-md">
+          Solicite seu Orçamento
+        </h1>
+        <p class="font-body text-body-md text-on-surface-muted mt-2" data-design-text-token="body-md">
+          Preencha as 4 etapas abaixo para receber sua proposta comercial personalizada.
+        </p>
+      </div>
+
+      <section class="bg-surface border border-border rounded-sm p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-xl">
+        <!-- 4-Step Progress Bar -->
+        <div aria-label="Progresso do orçamento" class="flex flex-col gap-gutter-md pb-gutter-lg border-b border-border">
+          <div class="grid grid-cols-4 gap-gutter-sm">
+            <button type="button" data-step-jump="1" class="step-pill text-left flex flex-col gap-1.5 group focus-visible:outline-none">
+              <div class="step-bar h-1.5 w-full rounded-full bg-primary transition-colors duration-state-change"></div>
+              <span class="step-label font-label text-label-sm text-primary">1. Tipo de ensaio</span>
+            </button>
+            <button type="button" data-step-jump="2" class="step-pill text-left flex flex-col gap-1.5 group focus-visible:outline-none">
+              <div class="step-bar h-1.5 w-full rounded-full bg-border transition-colors duration-state-change"></div>
+              <span class="step-label font-label text-label-sm text-on-surface-muted">2. Data e local</span>
+            </button>
+            <button type="button" data-step-jump="3" class="step-pill text-left flex flex-col gap-1.5 group focus-visible:outline-none">
+              <div class="step-bar h-1.5 w-full rounded-full bg-border transition-colors duration-state-change"></div>
+              <span class="step-label font-label text-label-sm text-on-surface-muted">3. Pacote</span>
+            </button>
+            <button type="button" data-step-jump="4" class="step-pill text-left flex flex-col gap-1.5 group focus-visible:outline-none">
+              <div class="step-bar h-1.5 w-full rounded-full bg-border transition-colors duration-state-change"></div>
+              <span class="step-label font-label text-label-sm text-on-surface-muted">4. Resumo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 1: Tipo de Ensaio -->
+        <div id="step-1" class="step-panel flex flex-col gap-gutter-lg">
+          <div>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Qual história vamos fotografar?</h2>
+            <p class="font-body text-body-md text-on-surface-muted mt-1" data-design-text-token="body-md">Escolha a categoria que melhor descreve o seu momento.</p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <button type="button" data-essay-type="Casamento Intimista" class="essay-card text-left p-gutter-lg rounded-sm bg-soft-highlight border border-primary transition-colors duration-state-change flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-headline-sm text-on-soft-highlight" data-design-text-token="headline-sm">Casamento Intimista</span>
+                <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+              </div>
+              <span class="font-body text-body-sm text-on-soft-highlight" data-design-text-token="body-sm">Cerimônias no campo, cidade ou elopements.</span>
+            </button>
+
+            <button type="button" data-essay-type="Ensaio Gestante" class="essay-card text-left p-gutter-lg rounded-sm bg-surface border border-border hover:border-primary transition-colors duration-state-change flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Ensaio Gestante</span>
+                <span class="material-symbols-outlined text-on-surface-muted" aria-hidden="true">radio_button_unchecked</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Em casa ou em locação externa com luz natural.</span>
+            </button>
+
+            <button type="button" data-essay-type="Família" class="essay-card text-left p-gutter-lg rounded-sm bg-surface border border-border hover:border-primary transition-colors duration-state-change flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Família</span>
+                <span class="material-symbols-outlined text-on-surface-muted" aria-hidden="true">radio_button_unchecked</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Registros documentais e afetivos sem poses rígidas.</span>
+            </button>
+
+            <button type="button" data-essay-type="Retrato Autoral" class="essay-card text-left p-gutter-lg rounded-sm bg-surface border border-border hover:border-primary transition-colors duration-state-change flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Retrato Autoral</span>
+                <span class="material-symbols-outlined text-on-surface-muted" aria-hidden="true">radio_button_unchecked</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Estúdio minimalista ou ambiente profissional.</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 2: Data, Local e Nº de Pessoas -->
+        <div id="step-2" hidden class="step-panel flex flex-col gap-gutter-lg">
+          <div>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Data, local e participantes</h2>
+            <p class="font-body text-body-md text-on-surface-muted mt-1" data-design-text-token="body-md">Essas informações ajudam a verificar disponibilidade e deslocamento.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Data prevista</span>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined absolute left-3 text-on-surface-muted pointer-events-none" aria-hidden="true">calendar_today</span>
+                <input id="input-date" type="date" value="2026-11-14" class="w-full pl-10 pr-gutter-md py-3 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </div>
+            </label>
+
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Nº aproximado de pessoas</span>
+              <input id="input-guests" type="number" min="1" value="45" placeholder="Ex.: 2 ou 50 convidados" class="w-full px-gutter-md py-3 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+            </label>
+          </div>
+
+          <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Cidade e espaço do ensaio ou cerimônia</span>
+            <input id="input-location" type="text" value="Campos do Jordão, SP — Villa Botanica" placeholder="Cidade, bairro ou nome do espaço" class="w-full px-gutter-md py-3 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+            <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Se ainda estiver escolhendo o espaço, informe apenas a cidade.</span>
+          </label>
+        </div>
+
+        <!-- Step 3: Escolha de Pacote (#E8EFEA ao selecionar) + Adicionais -->
+        <div id="step-3" hidden class="step-panel flex flex-col gap-gutter-lg">
+          <div>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Escolha o pacote e adicionais</h2>
+            <p class="font-body text-body-md text-on-surface-muted mt-1" data-design-text-token="body-md">Selecione a cobertura ideal e personalize com itens opcionais.</p>
+          </div>
+
+          <div class="flex flex-col gap-gutter-md">
+            <div role="button" tabindex="0" data-package="Coleção Essencial" data-price="2900" class="package-card p-gutter-lg rounded-sm bg-surface border border-border hover:border-primary cursor-pointer transition-colors duration-state-change flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div class="flex flex-col gap-1">
+                <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Coleção Essencial</span>
+                <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">3 horas de cobertura · 80 fotos tratadas · Galeria online privada</span>
+              </div>
+              <span class="font-title text-title-lg text-on-surface tabular-nums shrink-0" data-design-text-token="title-lg">R$ 2.900</span>
+            </div>
+
+            <div role="button" tabindex="0" data-package="Coleção Editorial" data-price="3800" class="package-card p-gutter-lg rounded-sm bg-soft-highlight border border-primary cursor-pointer transition-colors duration-state-change flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="font-headline text-headline-sm text-on-soft-highlight" data-design-text-token="headline-sm">Coleção Editorial</span>
+                  <span class="px-2 py-0.5 bg-primary text-on-primary rounded-xs font-label text-label-sm">Selecionado</span>
+                </div>
+                <span class="font-body text-body-sm text-on-soft-highlight" data-design-text-token="body-sm">6 horas de cobertura · 180 fotos tratadas · Prévia em 48h · Caixa com 20 impressões Fine Art</span>
+              </div>
+              <span class="font-title text-title-lg text-on-soft-highlight tabular-nums shrink-0" data-design-text-token="title-lg">R$ 3.800</span>
+            </div>
+
+            <div role="button" tabindex="0" data-package="Coleção Completa" data-price="5200" class="package-card p-gutter-lg rounded-sm bg-surface border border-border hover:border-primary cursor-pointer transition-colors duration-state-change flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div class="flex flex-col gap-1">
+                <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Coleção Completa</span>
+                <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">10 horas com 2ª fotógrafa · 350+ fotos · Álbum artesanal em linho 30x30cm</span>
+              </div>
+              <span class="font-title text-title-lg text-on-surface tabular-nums shrink-0" data-design-text-token="title-lg">R$ 5.200</span>
+            </div>
+          </div>
+
+          <div class="pt-gutter-md border-t border-border flex flex-col gap-gutter-sm">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Adicionais opcionais</span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+              <label class="flex items-center justify-between gap-gutter-sm p-3 bg-surface border border-border rounded-sm cursor-pointer hover:border-primary">
+                <span class="flex items-center gap-2 font-body text-body-md text-on-surface">
+                  <input type="checkbox" class="addon-check rounded-xs border-border text-primary focus:ring-primary" data-addon="Álbum em Linho (30 lâminas)" data-price="950" checked>
+                  Álbum em Linho
+                </span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums">+ R$ 950</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-3 bg-surface border border-border rounded-sm cursor-pointer hover:border-primary">
+                <span class="flex items-center gap-2 font-body text-body-md text-on-surface">
+                  <input type="checkbox" class="addon-check rounded-xs border-border text-primary focus:ring-primary" data-addon="Ensaio Pré-Wedding" data-price="850">
+                  Ensaio Pré-Wedding
+                </span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums">+ R$ 850</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-3 bg-surface border border-border rounded-sm cursor-pointer hover:border-primary">
+                <span class="flex items-center gap-2 font-body text-body-md text-on-surface">
+                  <input type="checkbox" class="addon-check rounded-xs border-border text-primary focus:ring-primary" data-addon="Filme Super 8 (3 min)" data-price="1200">
+                  Filme Super 8
+                </span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums">+ R$ 1.200</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-3 bg-surface border border-border rounded-sm cursor-pointer hover:border-primary">
+                <span class="flex items-center gap-2 font-body text-body-md text-on-surface">
+                  <input type="checkbox" class="addon-check rounded-xs border-border text-primary focus:ring-primary" data-addon="Entrega Expressa (5 dias)" data-price="450">
+                  Entrega Expressa
+                </span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums">+ R$ 450</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 4: Resumo e Envio -->
+        <div id="step-4" hidden class="step-panel flex flex-col gap-gutter-lg">
+          <div>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Resumo e dados de contato</h2>
+            <p class="font-body text-body-md text-on-surface-muted mt-1" data-design-text-token="body-md">Revise sua seleção e informe onde devemos enviar sua proposta exclusiva.</p>
+          </div>
+
+          <div class="bg-soft-highlight border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-sm">
+            <div class="flex items-baseline justify-between gap-gutter-md">
+              <span class="font-label text-label-md text-on-soft-highlight" id="summary-essay">Casamento Intimista · 14/11/2026</span>
+              <span class="font-title text-title-lg text-on-soft-highlight tabular-nums" id="summary-total">R$ 4.750</span>
+            </div>
+            <p class="font-body text-body-sm text-on-soft-highlight" id="summary-details">
+              Campos do Jordão, SP — Villa Botanica · 45 pessoas · Coleção Editorial + Álbum em Linho
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface">Seu nome completo</span>
+              <input type="text" placeholder="Ex.: Camila Ferreira" class="w-full px-gutter-md py-3 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+            </label>
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface">WhatsApp</span>
+              <input type="tel" inputmode="numeric" placeholder="(11) 99999-9999" class="w-full px-gutter-md py-3 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+            </label>
+          </div>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">E-mail para recebimento da proposta</span>
+            <input type="email" inputmode="email" placeholder="camila@exemplo.com.br" class="w-full px-gutter-md py-3 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+          </label>
+        </div>
+
+        <!-- Step Navigation Footer -->
+        <div class="pt-gutter-lg border-t border-border flex items-center justify-between gap-gutter-md">
+          <button id="btn-prev" type="button" hidden data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" class="inline-flex items-center justify-center gap-1 px-gutter-md py-3 bg-transparent hover:bg-soft-highlight text-on-surface rounded-sm font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+            <span>Voltar</span>
+          </button>
+
+          <div class="ml-auto flex items-center gap-gutter-md">
+            <button id="btn-next" type="button" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+              <span id="btn-next-label">Continuar para Data e Local</span>
+              <span class="material-symbols-outlined text-on-primary" aria-hidden="true">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      let currentStep = 1;
+      const nextLabels = {
+        1: 'Continuar para Data e Local',
+        2: 'Continuar para Pacotes',
+        3: 'Revisar Resumo',
+        4: 'Enviar Solicitação'
+      };
+
+      const panels = [1, 2, 3, 4].map(n => document.getElementById('step-' + n));
+      const pills = document.querySelectorAll('.step-pill');
+      const btnPrev = document.getElementById('btn-prev');
+      const btnNext = document.getElementById('btn-next');
+      const btnNextLabel = document.getElementById('btn-next-label');
+
+      function renderStep(step) {
+        currentStep = step;
+        panels.forEach((p, idx) => {
+          if (idx + 1 === step) p.removeAttribute('hidden');
+          else p.setAttribute('hidden', '');
+        });
+        pills.forEach((pill, idx) => {
+          const bar = pill.querySelector('.step-bar');
+          const label = pill.querySelector('.step-label');
+          if (idx + 1 <= step) {
+            bar.classList.remove('bg-border');
+            bar.classList.add('bg-primary');
+            label.classList.remove('text-on-surface-muted');
+            label.classList.add('text-primary');
+          } else {
+            bar.classList.remove('bg-primary');
+            bar.classList.add('bg-border');
+            label.classList.remove('text-primary');
+            label.classList.add('text-on-surface-muted');
+          }
+        });
+        if (step === 1) btnPrev.setAttribute('hidden', '');
+        else btnPrev.removeAttribute('hidden');
+        btnNextLabel.textContent = nextLabels[step];
+      }
+
+      pills.forEach(pill => {
+        pill.addEventListener('click', function () {
+          renderStep(Number(pill.getAttribute('data-step-jump')));
+        });
+      });
+
+      btnPrev.addEventListener('click', function () {
+        if (currentStep > 1) renderStep(currentStep - 1);
+      });
+
+      btnNext.addEventListener('click', function () {
+        if (currentStep < 4) renderStep(currentStep + 1);
+        else window.location.href = '../proposta-comercial/PropostaComercial.html';
+      });
+
+      // Essay type selection
+      document.querySelectorAll('.essay-card').forEach(card => {
+        card.addEventListener('click', function () {
+          document.querySelectorAll('.essay-card').forEach(c => {
+            c.classList.remove('bg-soft-highlight', 'border-primary');
+            c.classList.add('bg-surface', 'border-border');
+            c.querySelector('.material-symbols-outlined').textContent = 'radio_button_unchecked';
+          });
+          card.classList.remove('bg-surface', 'border-border');
+          card.classList.add('bg-soft-highlight', 'border-primary');
+          card.querySelector('.material-symbols-outlined').textContent = 'check_circle';
+        });
+      });
+
+      // Package selection
+      document.querySelectorAll('.package-card').forEach(card => {
+        card.addEventListener('click', function () {
+          document.querySelectorAll('.package-card').forEach(c => {
+            c.classList.remove('bg-soft-highlight', 'border-primary');
+            c.classList.add('bg-surface', 'border-border');
+          });
+          card.classList.remove('bg-surface', 'border-border');
+          card.classList.add('bg-soft-highlight', 'border-primary');
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

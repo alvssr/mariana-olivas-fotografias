@@ -1,0 +1,350 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CRM de Orçamentos — Mariana Olivas Fotografias</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1B3B2B',
+        'primary-hover': '#12291E',
+        'on-primary': '#FFFFFF',
+        'secondary': '#9EA7AD',
+        'on-secondary': '#181C1A',
+        'soft-highlight': '#E8EFEA',
+        'on-soft-highlight': '#1B3B2B',
+        'background': '#F8F9F8',
+        'on-background': '#181C1A',
+        'surface': '#FFFFFF',
+        'on-surface': '#181C1A',
+        'on-surface-muted': '#5C6661',
+        'surface-subtle': '#F1F4F2',
+        'border': '#D8DEE2',
+        'outline': '#9EA7AD',
+        'outline-variant': '#D8DEE2',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'success': '#1B3B2B',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '80px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Cormorant Garamond"', 'sans-serif'],
+        'headline': ['"Cormorant Garamond"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '180ms',
+        'image-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'image-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-[1024px] flex antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Collapsible Sidebar (Shell Parity) -->
+  <aside id="admin-sidebar" class="hidden lg:flex flex-col justify-between w-64 shrink-0 min-h-[1024px] bg-surface border-r border-border p-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="flex flex-col gap-gutter-xl">
+      <div class="flex items-center justify-between gap-2 pb-gutter-md border-b border-border">
+        <a href="../home-editorial/HomeEditorial.html" class="sidebar-brand font-headline text-headline-sm text-on-surface tracking-tight truncate">
+          <span data-design-text-token="headline-sm">Mariana Olivas</span>
+        </a>
+        <button id="collapse-sidebar-btn" type="button" aria-label="Recolher menu lateral" class="w-8 h-8 inline-flex items-center justify-center rounded-sm border border-border hover:bg-soft-highlight text-on-surface-muted shrink-0">
+          <span class="material-symbols-outlined" aria-hidden="true">dock_to_right</span>
+        </button>
+      </div>
+
+      <nav class="flex flex-col gap-1.5" aria-label="Menu administrativo">
+        <a href="../admin-dashboard-financeiro/AdminDashboardFinanceiro.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">account_balance_wallet</span>
+          <span class="sidebar-text">Dashboard Financeiro</span>
+        </a>
+        <a href="AdminCrmOrcamentos.html" aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-md">
+          <span class="material-symbols-outlined text-primary shrink-0" aria-hidden="true">view_kanban</span>
+          <span class="sidebar-text">CRM de Orçamentos</span>
+        </a>
+        <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">photo_library</span>
+          <span class="sidebar-text">Gestão de Galerias</span>
+        </a>
+        <a href="../loja-albuns-publicos/LojaAlbunsPublicos.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">storefront</span>
+          <span class="sidebar-text">Álbuns Públicos</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="pt-gutter-md border-t border-border flex items-center gap-3">
+      <div class="w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center font-label text-label-md shrink-0">MO</div>
+      <div class="sidebar-text overflow-hidden">
+        <p class="font-label text-label-md text-on-surface truncate">Mariana Olivas</p>
+        <p class="font-body text-body-sm text-on-surface-muted truncate">Estúdio · Admin</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <header class="bg-surface border-b border-border px-5 md:px-8 py-4 flex flex-wrap items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-3">
+        <button id="mobile-nav-btn" type="button" aria-label="Abrir menu" class="lg:hidden w-10 h-10 inline-flex items-center justify-center border border-border rounded-sm hover:bg-soft-highlight">
+          <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        </button>
+        <div>
+          <h1 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+            CRM de Orçamentos
+          </h1>
+          <p class="font-body text-body-sm text-on-surface-muted tabular-nums" data-design-text-token="body-sm">
+            11 leads ativos · R$ 39.850,00 em pipeline
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-surface hover:bg-soft-highlight text-primary border border-border hover:border-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-primary" aria-hidden="true">cloud_upload</span>
+          <span>Upload de Galeria</span>
+        </a>
+        <a href="../fluxo-orcamento/FluxoOrcamento.html" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-on-primary" aria-hidden="true">add</span>
+          <span>Novo Lead</span>
+        </a>
+      </div>
+    </header>
+
+    <div id="mobile-nav-drawer" hidden class="lg:hidden bg-surface border-b border-border px-5 py-gutter-md">
+      <nav class="flex flex-col gap-2" aria-label="Menu mobile">
+        <a href="../admin-dashboard-financeiro/AdminDashboardFinanceiro.html" class="px-3 py-2 rounded-sm text-on-surface font-label text-label-md">Dashboard Financeiro</a>
+        <a href="AdminCrmOrcamentos.html" class="px-3 py-2 rounded-sm bg-soft-highlight text-on-soft-highlight font-label text-label-md">CRM de Orçamentos</a>
+        <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="px-3 py-2 rounded-sm text-on-surface font-label text-label-md">Gestão de Galerias</a>
+      </nav>
+    </div>
+
+    <!-- Horizontal 5-Column Kanban Board -->
+    <main class="flex-1 p-5 md:p-8 overflow-x-auto">
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-gutter-md min-w-0 xl:min-w-[1120px] items-start">
+
+        <!-- Column 1: Novo Orçamento -->
+        <section class="bg-surface-subtle border border-border rounded-sm p-3 flex flex-col gap-3">
+          <header class="flex items-center justify-between px-1 pb-2 border-b border-border">
+            <h2 class="font-title text-title-md text-on-surface">Novo Orçamento</h2>
+            <span class="px-2 py-0.5 rounded-xs bg-surface border border-border font-label text-label-sm text-on-surface-muted tabular-nums">3</span>
+          </header>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Casamento Intimista</span>
+            <h3 class="font-title text-title-md text-on-surface">Helena &amp; Pedro</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">22/05/2027 · Itatiba, SP</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 4.750</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Há 2h</span>
+            </div>
+          </article>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Ensaio Gestante</span>
+            <h3 class="font-title text-title-md text-on-surface">Juliana Vasconcelos</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">18/01/2027 · Pinheiros, SP</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 1.850</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Ontem</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- Column 2: Proposta Enviada -->
+        <section class="bg-surface-subtle border border-border rounded-sm p-3 flex flex-col gap-3">
+          <header class="flex items-center justify-between px-1 pb-2 border-b border-border">
+            <h2 class="font-title text-title-md text-on-surface">Proposta Enviada</h2>
+            <span class="px-2 py-0.5 rounded-xs bg-surface border border-border font-label text-label-sm text-on-surface-muted tabular-nums">2</span>
+          </header>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Casamento Intimista</span>
+            <h3 class="font-title text-title-md text-on-surface">Amanda &amp; Thiago</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">09/03/2027 · Ilhabela, SP</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 5.200</span>
+              <a href="../proposta-comercial/PropostaComercial.html" class="font-label text-label-sm text-primary hover:underline">Ver link</a>
+            </div>
+          </article>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Retrato Autoral</span>
+            <h3 class="font-title text-title-md text-on-surface">Dra. Clara Mendes</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">28/12/2026 · Estúdio</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface tabular-nums">R$ 1.600</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Visualizada</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- Column 3: Sinal Pago -->
+        <section class="bg-soft-highlight border border-primary rounded-sm p-3 flex flex-col gap-3">
+          <header class="flex items-center justify-between px-1 pb-2 border-b border-primary/20">
+            <h2 class="font-title text-title-md text-on-soft-highlight">Sinal Pago</h2>
+            <span class="px-2 py-0.5 rounded-xs bg-primary text-on-primary font-label text-label-sm tabular-nums">2</span>
+          </header>
+          <article class="bg-surface border border-primary rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Casamento Intimista</span>
+            <h3 class="font-title text-title-md text-on-surface">Camila &amp; Henrique</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">14/11/2026 · Campos do Jordão</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-primary tabular-nums">Sinal R$ 1.353</span>
+              <span class="px-2 py-0.5 rounded-xs bg-soft-highlight text-on-soft-highlight font-label text-label-sm">Pix</span>
+            </div>
+          </article>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Família</span>
+            <h3 class="font-title text-title-md text-on-surface">Família Alencar</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">20/12/2026 · Parque Ibirapuera</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-primary tabular-nums">Sinal R$ 650</span>
+              <span class="px-2 py-0.5 rounded-xs bg-soft-highlight text-on-soft-highlight font-label text-label-sm">Cartão</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- Column 4: Em Edição -->
+        <section class="bg-surface-subtle border border-border rounded-sm p-3 flex flex-col gap-3">
+          <header class="flex items-center justify-between px-1 pb-2 border-b border-border">
+            <h2 class="font-title text-title-md text-on-surface">Em Edição</h2>
+            <span class="px-2 py-0.5 rounded-xs bg-surface border border-border font-label text-label-sm text-on-surface-muted tabular-nums">2</span>
+          </header>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Gestante</span>
+            <h3 class="font-title text-title-md text-on-surface">Beatriz Nogueira</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">Prazo: 16/12/2026</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-body text-body-sm text-on-surface-muted">75% tratadas</span>
+              <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="font-label text-label-sm text-primary hover:underline">Subir fotos</a>
+            </div>
+          </article>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-primary">Casamento</span>
+            <h3 class="font-title text-title-md text-on-surface">Lucas &amp; Sofia</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">Prazo: 21/12/2026</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-body text-body-sm text-on-surface-muted">Prévia enviada</span>
+              <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="font-label text-label-sm text-primary hover:underline">Gerenciar</a>
+            </div>
+          </article>
+        </section>
+
+        <!-- Column 5: Entregue -->
+        <section class="bg-surface-subtle border border-border rounded-sm p-3 flex flex-col gap-3">
+          <header class="flex items-center justify-between px-1 pb-2 border-b border-border">
+            <h2 class="font-title text-title-md text-on-surface">Entregue</h2>
+            <span class="px-2 py-0.5 rounded-xs bg-surface border border-border font-label text-label-sm text-on-surface-muted tabular-nums">2</span>
+          </header>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-on-surface-muted">Casamento</span>
+            <h3 class="font-title text-title-md text-on-surface">Marina &amp; Rafael</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">+3 fotos extras vendidas</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-primary tabular-nums">R$ 3.890</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Concluído</span>
+            </div>
+          </article>
+          <article class="bg-surface border border-border rounded-sm p-3.5 flex flex-col gap-2">
+            <span class="font-label text-label-sm text-on-surface-muted">Retrato Autoral</span>
+            <h3 class="font-title text-title-md text-on-surface">Estúdio Arq. Lima</h3>
+            <p class="font-body text-body-sm text-on-surface-muted tabular-nums">Galeria baixada</p>
+            <div class="pt-2 border-t border-border flex items-center justify-between">
+              <span class="font-label text-label-md text-primary tabular-nums">R$ 2.100</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Concluído</span>
+            </div>
+          </article>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('admin-sidebar');
+      const collapseBtn = document.getElementById('collapse-sidebar-btn');
+      if (collapseBtn && sidebar) {
+        collapseBtn.addEventListener('click', function () {
+          const isCollapsed = sidebar.classList.contains('w-20');
+          if (isCollapsed) {
+            sidebar.classList.remove('w-20');
+            sidebar.classList.add('w-64');
+            sidebar.querySelectorAll('.sidebar-text, .sidebar-brand').forEach(el => el.removeAttribute('hidden'));
+          } else {
+            sidebar.classList.remove('w-64');
+            sidebar.classList.add('w-20');
+            sidebar.querySelectorAll('.sidebar-text, .sidebar-brand').forEach(el => el.setAttribute('hidden', ''));
+          }
+        });
+      }
+      const mobileBtn = document.getElementById('mobile-nav-btn');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+      if (mobileBtn && mobileDrawer) {
+        mobileBtn.addEventListener('click', () => {
+          if (mobileDrawer.hasAttribute('hidden')) mobileDrawer.removeAttribute('hidden');
+          else mobileDrawer.setAttribute('hidden', '');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

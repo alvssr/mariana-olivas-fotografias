@@ -1,0 +1,346 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestão de Galerias &amp; Upload — Mariana Olivas Fotografias</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1B3B2B',
+        'primary-hover': '#12291E',
+        'on-primary': '#FFFFFF',
+        'secondary': '#9EA7AD',
+        'on-secondary': '#181C1A',
+        'soft-highlight': '#E8EFEA',
+        'on-soft-highlight': '#1B3B2B',
+        'background': '#F8F9F8',
+        'on-background': '#181C1A',
+        'surface': '#FFFFFF',
+        'on-surface': '#181C1A',
+        'on-surface-muted': '#5C6661',
+        'surface-subtle': '#F1F4F2',
+        'border': '#D8DEE2',
+        'outline': '#9EA7AD',
+        'outline-variant': '#D8DEE2',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'success': '#1B3B2B',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '80px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Cormorant Garamond"', 'sans-serif'],
+        'headline': ['"Cormorant Garamond"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '180ms',
+        'image-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'image-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-[1024px] flex antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Collapsible Sidebar (Shell Parity) -->
+  <aside id="admin-sidebar" class="hidden lg:flex flex-col justify-between w-64 shrink-0 min-h-[1024px] bg-surface border-r border-border p-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="flex flex-col gap-gutter-xl">
+      <div class="flex items-center justify-between gap-2 pb-gutter-md border-b border-border">
+        <a href="../home-editorial/HomeEditorial.html" class="sidebar-brand font-headline text-headline-sm text-on-surface tracking-tight truncate">
+          <span data-design-text-token="headline-sm">Mariana Olivas</span>
+        </a>
+        <button id="collapse-sidebar-btn" type="button" aria-label="Recolher menu lateral" class="w-8 h-8 inline-flex items-center justify-center rounded-sm border border-border hover:bg-soft-highlight text-on-surface-muted shrink-0">
+          <span class="material-symbols-outlined" aria-hidden="true">dock_to_right</span>
+        </button>
+      </div>
+
+      <nav class="flex flex-col gap-1.5" aria-label="Menu administrativo">
+        <a href="../admin-dashboard-financeiro/AdminDashboardFinanceiro.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">account_balance_wallet</span>
+          <span class="sidebar-text">Dashboard Financeiro</span>
+        </a>
+        <a href="../admin-crm-orcamentos/AdminCrmOrcamentos.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">view_kanban</span>
+          <span class="sidebar-text">CRM de Orçamentos</span>
+        </a>
+        <a href="AdminGestaoGalerias.html" aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-md">
+          <span class="material-symbols-outlined text-primary shrink-0" aria-hidden="true">photo_library</span>
+          <span class="sidebar-text">Gestão de Galerias</span>
+        </a>
+        <a href="../loja-albuns-publicos/LojaAlbunsPublicos.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">storefront</span>
+          <span class="sidebar-text">Álbuns Públicos</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="pt-gutter-md border-t border-border flex items-center gap-3">
+      <div class="w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center font-label text-label-md shrink-0">MO</div>
+      <div class="sidebar-text overflow-hidden">
+        <p class="font-label text-label-md text-on-surface truncate">Mariana Olivas</p>
+        <p class="font-body text-body-sm text-on-surface-muted truncate">Estúdio · Admin</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <header class="bg-surface border-b border-border px-5 md:px-8 py-4 flex flex-wrap items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-3">
+        <button id="mobile-nav-btn" type="button" aria-label="Abrir menu" class="lg:hidden w-10 h-10 inline-flex items-center justify-center border border-border rounded-sm hover:bg-soft-highlight">
+          <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        </button>
+        <div>
+          <h1 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+            Gestão de Galerias &amp; Upload
+          </h1>
+          <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">
+            Galeria ativa: Camila &amp; Henrique · PIN MO2026
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../galeria-selecao-upsell/GaleriaSelecaoUpsell.html" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-surface hover:bg-soft-highlight text-primary border border-border hover:border-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-primary" aria-hidden="true">visibility</span>
+          <span>Pré-visualizar Cliente</span>
+        </a>
+        <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-on-primary" aria-hidden="true">send</span>
+          <span>Publicar Galeria</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="mobile-nav-drawer" hidden class="lg:hidden bg-surface border-b border-border px-5 py-gutter-md">
+      <nav class="flex flex-col gap-2" aria-label="Menu mobile">
+        <a href="../admin-dashboard-financeiro/AdminDashboardFinanceiro.html" class="px-3 py-2 rounded-sm text-on-surface font-label text-label-md">Dashboard Financeiro</a>
+        <a href="../admin-crm-orcamentos/AdminCrmOrcamentos.html" class="px-3 py-2 rounded-sm text-on-surface font-label text-label-md">CRM de Orçamentos</a>
+        <a href="AdminGestaoGalerias.html" class="px-3 py-2 rounded-sm bg-soft-highlight text-on-soft-highlight font-label text-label-md">Gestão de Galerias</a>
+      </nav>
+    </div>
+
+    <main class="flex-1 p-5 md:p-8 max-w-[1320px] w-full mx-auto">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+        <!-- Left: Batch Drag-and-Drop Upload + Uploaded Thumbnails -->
+        <section class="lg:col-span-8 flex flex-col gap-gutter-xl">
+          <!-- Drag & Drop Zone -->
+          <div id="dropzone" class="bg-surface border-2 border-dashed border-border hover:border-primary rounded-sm p-gutter-xl flex flex-col items-center justify-center text-center gap-gutter-md transition-colors duration-state-change cursor-pointer">
+            <div class="w-12 h-12 rounded-full bg-soft-highlight text-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-primary" aria-hidden="true">cloud_upload</span>
+            </div>
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+                Arraste e solte as fotografias em alta resolução
+              </h2>
+              <p class="font-body text-body-md text-on-surface-muted mt-1" data-design-text-token="body-md">
+                Envio em lote (.JPG ou .PNG até 25 MB por arquivo) com geração automática de prévia e marca d&#39;água.
+              </p>
+            </div>
+            <label class="inline-flex items-center gap-gutter-xs px-gutter-lg py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-md cursor-pointer transition-colors duration-state-change">
+              <span>Selecionar Arquivos do Computador</span>
+              <input type="file" multiple accept="image/*" class="hidden">
+            </label>
+          </div>
+
+          <!-- Uploaded Files Grid -->
+          <div class="bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between border-b border-border pb-gutter-sm">
+              <h3 class="font-title text-title-md text-on-surface">Arquivos Enviados (6 de 180)</h3>
+              <span class="font-body text-body-sm text-primary">100% processados</span>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-gutter-md">
+              <div class="border border-border rounded-sm overflow-hidden bg-background">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQAQvS50MkHkfESCpD7Kci4BYmecm0VlertibeZnteQZt1nuwkif5pakh4sdmyX1mjFDtkPP0vNKIcTZxx9TxZ9u6zAwcmNAzgczJLraJFkE4rIGryvZtDDlm3aJVelgPTvuisMuVRpWzY1Yd05RDVNdDhEGlbGBWxsYZMqIz6T5k8gPhstbUyFB9eerJN8PHvK1YPVpaeAd69EH_-pjORyurPr_xte9e2gyyErEgBAt0aExOz28gu" alt="MO-001.jpg" class="w-full aspect-[4/3] object-cover">
+                <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
+                  <span class="text-on-surface truncate">MO-001.jpg</span>
+                  <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+                </div>
+              </div>
+              <div class="border border-border rounded-sm overflow-hidden bg-background">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrAfrJhG4xuQHus5M-CXm_wMJhBHTC34kCRdV_7Bft1hjzeRAqRHQMQ4Ifwc4Xwja2NkfGOd6k8uJl-9ujopIuxkSX8450bIXrnfa0qeSh84nE_4cpCSC6CIs7SpOkbUt2A-YpEg7dTiYl9vjlOAx5mQI9u3ICmoPvVbOWduFMG1C3wODGaUNBd0X-JwOAKV6dnYRuVA9_DksUDY89yHmII-OpKgFq7Lbj2yNyqqnjNFGv4lBA" alt="MO-002.jpg" class="w-full aspect-[4/3] object-cover">
+                <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
+                  <span class="text-on-surface truncate">MO-002.jpg</span>
+                  <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+                </div>
+              </div>
+              <div class="border border-border rounded-sm overflow-hidden bg-background">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDR1sfsIrVwUHka9nJlWPpRHv7nXm7oYZdDXcb3ocF3EoyOEIePcYMiaeKRZNUTcN_4XOSAnty744U1juO17DRxuYq07sLRbEOqulfTx6vXvRwIB91J5mvpkmw6-OoRVJSFJlQV8Gl6MvBK-moBnVobkmSwDGGftncQma6pRayHNZUzhx7atjlgZ5ildqWWmaO_TtZS7HuklVenHu4ks1zy7f4XXfyebx1YFrnvwEEn91NvDg" alt="MO-003.jpg" class="w-full aspect-[4/3] object-cover">
+                <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
+                  <span class="text-on-surface truncate">MO-003.jpg</span>
+                  <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+                </div>
+              </div>
+              <div class="border border-border rounded-sm overflow-hidden bg-background">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrpk0zaOtl-6CXJ30wMkcu90YgsHN9psIJH0vDcZaOdlQ95024JsUnxsCaytk96LXYuEQ7ez8R3O_oerisiG2grMvBlMeK343F5-17JgaYbyybGAmfjz7Co9w5WnpzdxJgQVktphL4NL5YCiuWQ2d5w_bPYL7MXwGv1QDJxMbstfTdsrSE5Kfofir-XmIzFg3388IzdQYC2eXjeFgDgpYULDadXbLBVp0yT4XdcGBOARyI" alt="MO-004.jpg" class="w-full aspect-[4/3] object-cover">
+                <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
+                  <span class="text-on-surface truncate">MO-004.jpg</span>
+                  <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+                </div>
+              </div>
+              <div class="border border-border rounded-sm overflow-hidden bg-background">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBa4s6rC7eiDkkkvwjs9gH109ffr4wcFWjeWJUjXCOwoInE7mId9ao0_CmMaNUU-0ffehiETdtCFOSHHEaSvAvfEjIxJkHU0o64PplkVoJBGQ36dn1tP2V0_XHLjlbvqyY8lbd0k1cQgzbudhARyxK3wi_6wYG4wY8WqBB4Z39mU4-tLWBQIG-aOD3wzOvUXSsX9LjZesKo0kF5U9LU5vdb2iHmX7yQ4pZDZ-ijEoj_Crhl" alt="MO-005.jpg" class="w-full aspect-[4/3] object-cover">
+                <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
+                  <span class="text-on-surface truncate">MO-005.jpg</span>
+                  <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+                </div>
+              </div>
+              <div class="border border-border rounded-sm overflow-hidden bg-background">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrAgmW6R2RE1LeR1cVfyWRuYaXCc2EU9I41bNh_lVuIFFFvIwXoWA156lvH9xbW1Ung9o6uIMUv901Ft1Xc-R_jmgBV95w0gkvYxt51SAds41i18Ftika1bf8AakOUjp6UN9cUMXGaCWF9zLvvkm4I3dDC5VwdL3LJWH0pByCK2xD2_ccLHTc2n7jlRafr4aLeQquO0tPDRJhILvaiOywbylN36nlaPRcsPf_AtfIbBD7mQTGg" alt="MO-006.jpg" class="w-full aspect-[4/3] object-cover">
+                <div class="px-2.5 py-2 flex items-center justify-between font-body text-body-sm">
+                  <span class="text-on-surface truncate">MO-006.jpg</span>
+                  <span class="material-symbols-outlined text-primary" aria-hidden="true">check_circle</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: Lateral Gallery Configuration Panel -->
+        <aside class="lg:col-span-4 lg:sticky lg:top-8">
+          <article class="bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-lg">
+            <header class="border-b border-border pb-gutter-md">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Configuração da Galeria</h2>
+              <p class="font-body text-body-sm text-on-surface-muted mt-1">Regras de seleção, upsell e proteção</p>
+            </header>
+
+            <div class="flex flex-col gap-gutter-md">
+              <label class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface">Fotos inclusas no pacote</span>
+                <input type="number" min="1" value="20" class="w-full px-gutter-md py-2.5 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </label>
+
+              <label class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface">Valor da foto extra (R$)</span>
+                <input type="text" value="30,00" class="w-full px-gutter-md py-2.5 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </label>
+
+              <label class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface">PIN de acesso privado</span>
+                <input type="text" value="MO2026" class="w-full px-gutter-md py-2.5 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </label>
+
+              <div class="pt-gutter-sm border-t border-border flex flex-col gap-gutter-sm">
+                <label class="flex items-center justify-between gap-gutter-sm cursor-pointer">
+                  <span class="font-label text-label-md text-on-surface">Aplicar marca d&#39;água na prévia</span>
+                  <input type="checkbox" checked class="rounded-xs border-border text-primary focus:ring-primary">
+                </label>
+
+                <label class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-on-surface-muted">Posição da marca d&#39;água</span>
+                  <select class="w-full px-3 py-2 bg-surface border border-border rounded-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary">
+                    <option>Canto inferior direito</option>
+                    <option>Centro diagonal (discreta)</option>
+                    <option>Rodapé centralizado</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <footer class="pt-gutter-md border-t border-border flex flex-col gap-gutter-sm">
+              <button type="button" class="w-full py-3 px-gutter-lg bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-lg transition-colors duration-state-change">
+                Salvar Configurações
+              </button>
+              <span class="font-body text-body-sm text-on-surface-muted text-center">
+                Alterações refletem imediatamente na área do cliente.
+              </span>
+            </footer>
+          </article>
+        </aside>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('admin-sidebar');
+      const collapseBtn = document.getElementById('collapse-sidebar-btn');
+      if (collapseBtn && sidebar) {
+        collapseBtn.addEventListener('click', function () {
+          const isCollapsed = sidebar.classList.contains('w-20');
+          if (isCollapsed) {
+            sidebar.classList.remove('w-20');
+            sidebar.classList.add('w-64');
+            sidebar.querySelectorAll('.sidebar-text, .sidebar-brand').forEach(el => el.removeAttribute('hidden'));
+          } else {
+            sidebar.classList.remove('w-64');
+            sidebar.classList.add('w-20');
+            sidebar.querySelectorAll('.sidebar-text, .sidebar-brand').forEach(el => el.setAttribute('hidden', ''));
+          }
+        });
+      }
+      const mobileBtn = document.getElementById('mobile-nav-btn');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+      if (mobileBtn && mobileDrawer) {
+        mobileBtn.addEventListener('click', () => {
+          if (mobileDrawer.hasAttribute('hidden')) mobileDrawer.removeAttribute('hidden');
+          else mobileDrawer.setAttribute('hidden', '');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

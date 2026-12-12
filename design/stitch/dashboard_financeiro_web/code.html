@@ -1,0 +1,447 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Financeiro — Mariana Olivas Fotografias</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1B3B2B',
+        'primary-hover': '#12291E',
+        'on-primary': '#FFFFFF',
+        'secondary': '#9EA7AD',
+        'on-secondary': '#181C1A',
+        'soft-highlight': '#E8EFEA',
+        'on-soft-highlight': '#1B3B2B',
+        'background': '#F8F9F8',
+        'on-background': '#181C1A',
+        'surface': '#FFFFFF',
+        'on-surface': '#181C1A',
+        'on-surface-muted': '#5C6661',
+        'surface-subtle': '#F1F4F2',
+        'border': '#D8DEE2',
+        'outline': '#9EA7AD',
+        'outline-variant': '#D8DEE2',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'success': '#1B3B2B',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '80px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Cormorant Garamond"', 'sans-serif'],
+        'headline': ['"Cormorant Garamond"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '180ms',
+        'image-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'image-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-[1024px] flex antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Collapsible Sidebar (Desktop) -->
+  <aside id="admin-sidebar" class="hidden lg:flex flex-col justify-between w-64 shrink-0 min-h-[1024px] bg-surface border-r border-border p-gutter-lg transition-colors duration-state-change" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="flex flex-col gap-gutter-xl">
+      <div class="flex items-center justify-between gap-2 pb-gutter-md border-b border-border">
+        <a href="../home-editorial/HomeEditorial.html" class="sidebar-brand font-headline text-headline-sm text-on-surface tracking-tight truncate">
+          <span data-design-text-token="headline-sm">Mariana Olivas</span>
+        </a>
+        <button id="collapse-sidebar-btn" type="button" aria-label="Recolher menu lateral" class="w-8 h-8 inline-flex items-center justify-center rounded-sm border border-border hover:bg-soft-highlight text-on-surface-muted shrink-0">
+          <span class="material-symbols-outlined" aria-hidden="true">dock_to_right</span>
+        </button>
+      </div>
+
+      <nav class="flex flex-col gap-1.5" aria-label="Menu administrativo">
+        <a href="AdminDashboardFinanceiro.html" aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded-sm bg-soft-highlight border border-primary text-on-soft-highlight font-label text-label-md">
+          <span class="material-symbols-outlined text-primary shrink-0" aria-hidden="true">account_balance_wallet</span>
+          <span class="sidebar-text">Dashboard Financeiro</span>
+        </a>
+        <a href="../admin-crm-orcamentos/AdminCrmOrcamentos.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">view_kanban</span>
+          <span class="sidebar-text">CRM de Orçamentos</span>
+        </a>
+        <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">photo_library</span>
+          <span class="sidebar-text">Gestão de Galerias</span>
+        </a>
+        <a href="../loja-albuns-publicos/LojaAlbunsPublicos.html" class="flex items-center gap-3 px-3 py-2.5 rounded-sm text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined shrink-0" aria-hidden="true">storefront</span>
+          <span class="sidebar-text">Álbuns Públicos</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="pt-gutter-md border-t border-border flex items-center gap-3">
+      <div class="w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center font-label text-label-md shrink-0">MO</div>
+      <div class="sidebar-text overflow-hidden">
+        <p class="font-label text-label-md text-on-surface truncate">Mariana Olivas</p>
+        <p class="font-body text-body-sm text-on-surface-muted truncate">Estúdio · Admin</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Top Header -->
+    <header class="bg-surface border-b border-border px-5 md:px-8 py-4 flex flex-wrap items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-3">
+        <button id="mobile-nav-btn" type="button" aria-label="Abrir menu" class="lg:hidden w-10 h-10 inline-flex items-center justify-center border border-border rounded-sm hover:bg-soft-highlight">
+          <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        </button>
+        <div>
+          <h1 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+            Dashboard Financeiro
+          </h1>
+          <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">
+            Competência Dezembro 2026 · Repasses Pix e Cartão
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <button id="btn-export-csv" type="button" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-surface hover:bg-soft-highlight text-primary border border-border hover:border-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-primary" aria-hidden="true">download</span>
+          <span>Exportar CSV</span>
+        </button>
+        <button type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 bg-primary hover:bg-primary-hover text-on-primary rounded-sm font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-on-primary" aria-hidden="true">payments</span>
+          <span>Solicitar Saque Pix</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mobile Nav Drawer -->
+    <div id="mobile-nav-drawer" hidden class="lg:hidden bg-surface border-b border-border px-5 py-gutter-md">
+      <nav class="flex flex-col gap-2" aria-label="Menu mobile">
+        <a href="AdminDashboardFinanceiro.html" class="px-3 py-2 rounded-sm bg-soft-highlight text-on-soft-highlight font-label text-label-md">Dashboard Financeiro</a>
+        <a href="../admin-crm-orcamentos/AdminCrmOrcamentos.html" class="px-3 py-2 rounded-sm text-on-surface font-label text-label-md">CRM de Orçamentos</a>
+        <a href="../admin-gestao-galerias/AdminGestaoGalerias.html" class="px-3 py-2 rounded-sm text-on-surface font-label text-label-md">Gestão de Galerias</a>
+      </nav>
+    </div>
+
+    <main class="flex-1 p-5 md:p-8 flex flex-col gap-gutter-xl max-w-[1320px] w-full mx-auto">
+      <!-- 4 KPI Cards Side-by-Side -->
+      <section aria-label="Indicadores financeiros" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-lg">
+        <article class="bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Faturamento Líquido no Mês</span>
+          <p class="font-title text-headline-md text-on-surface tabular-nums">R$ 28.450,00</p>
+          <span class="font-body text-body-sm text-primary tabular-nums">+14,2% vs. mês anterior</span>
+        </article>
+
+        <article class="bg-soft-highlight border border-primary rounded-sm p-gutter-lg flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-md text-on-soft-highlight" data-design-text-token="label-md">Saldo Disponível</span>
+          <p class="font-title text-headline-md text-on-soft-highlight tabular-nums">R$ 19.320,00</p>
+          <span class="font-body text-body-sm text-on-soft-highlight">Liberado para transferência Pix</span>
+        </article>
+
+        <article class="bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">A Receber no Cartão</span>
+          <p class="font-title text-headline-md text-on-surface tabular-nums">R$ 9.130,00</p>
+          <span class="font-body text-body-sm text-on-surface-muted tabular-nums">Próximo repasse em 18/12/2026</span>
+        </article>
+
+        <article class="bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Ticket Médio</span>
+          <p class="font-title text-headline-md text-on-surface tabular-nums">R$ 3.940,00</p>
+          <span class="font-body text-body-sm text-on-surface-muted tabular-nums">12 contratos fechados no mês</span>
+        </article>
+      </section>
+
+      <!-- 2 Charts Side-by-Side -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+        <!-- Bar/Line Revenue Evolution Chart -->
+        <article class="lg:col-span-7 bg-surface border border-border rounded-sm p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Evolução de Receita</h2>
+              <p class="font-body text-body-sm text-on-surface-muted">Últimos 6 meses · Comparativo líquido</p>
+            </div>
+            <div class="flex items-center gap-gutter-md font-label text-label-sm">
+              <span class="inline-flex items-center gap-1.5 text-on-surface"><span class="w-2.5 h-2.5 rounded-xs bg-primary inline-block"></span>2026</span>
+              <span class="inline-flex items-center gap-1.5 text-on-surface-muted"><span class="w-2.5 h-2.5 rounded-xs bg-secondary inline-block"></span>2025</span>
+            </div>
+          </div>
+
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 600 220" class="w-full h-52" role="img" aria-label="Gráfico de barras de evolução de receita mensal">
+              <!-- Horizontal grid lines -->
+              <line x1="40" y1="20" x2="585" y2="20" stroke="#D8DEE2" stroke-width="1"></line>
+              <line x1="40" y1="70" x2="585" y2="70" stroke="#D8DEE2" stroke-width="1"></line>
+              <line x1="40" y1="120" x2="585" y2="120" stroke="#D8DEE2" stroke-width="1"></line>
+              <line x1="40" y1="170" x2="585" y2="170" stroke="#D8DEE2" stroke-width="1"></line>
+              <!-- Y-axis labels -->
+              <text x="0" y="24" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">30k</text>
+              <text x="0" y="74" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">20k</text>
+              <text x="0" y="124" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">10k</text>
+              <text x="10" y="174" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">0</text>
+              <!-- Jul -->
+              <rect x="65" y="95" width="18" height="75" rx="2" fill="#9EA7AD"></rect>
+              <rect x="87" y="75" width="18" height="95" rx="2" fill="#1B3B2B"></rect>
+              <text x="74" y="195" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">Jul</text>
+              <!-- Ago -->
+              <rect x="155" y="88" width="18" height="82" rx="2" fill="#9EA7AD"></rect>
+              <rect x="177" y="62" width="18" height="108" rx="2" fill="#1B3B2B"></rect>
+              <text x="163" y="195" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">Ago</text>
+              <!-- Set -->
+              <rect x="245" y="80" width="18" height="90" rx="2" fill="#9EA7AD"></rect>
+              <rect x="267" y="55" width="18" height="115" rx="2" fill="#1B3B2B"></rect>
+              <text x="255" y="195" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">Set</text>
+              <!-- Out -->
+              <rect x="335" y="72" width="18" height="98" rx="2" fill="#9EA7AD"></rect>
+              <rect x="357" y="42" width="18" height="128" rx="2" fill="#1B3B2B"></rect>
+              <text x="344" y="195" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">Out</text>
+              <!-- Nov -->
+              <rect x="425" y="68" width="18" height="102" rx="2" fill="#9EA7AD"></rect>
+              <rect x="447" y="46" width="18" height="124" rx="2" fill="#1B3B2B"></rect>
+              <text x="434" y="195" fill="#5C6661" font-size="11" font-family="Plus Jakarta Sans">Nov</text>
+              <!-- Dez -->
+              <rect x="515" y="58" width="18" height="112" rx="2" fill="#9EA7AD"></rect>
+              <rect x="537" y="28" width="18" height="142" rx="2" fill="#1B3B2B"></rect>
+              <text x="525" y="195" fill="#181C1A" font-weight="600" font-size="11" font-family="Plus Jakarta Sans">Dez</text>
+            </svg>
+          </div>
+        </article>
+
+        <!-- Donut Chart: Origin of Revenue -->
+        <article class="lg:col-span-5 bg-surface border border-border rounded-sm p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <div>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Origem da Receita</h2>
+            <p class="font-body text-body-sm text-on-surface-muted">Distribuição por frente de negócio</p>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-center gap-gutter-lg my-auto">
+            <svg viewBox="0 0 160 160" class="w-40 h-40 shrink-0" role="img" aria-label="Gráfico de rosca de origem da receita">
+              <circle cx="80" cy="80" r="56" fill="none" stroke="#E8EFEA" stroke-width="22"></circle>
+              <!-- Pacotes 48% -->
+              <circle cx="80" cy="80" r="56" fill="none" stroke="#1B3B2B" stroke-width="22" stroke-dasharray="168.9 351.8" stroke-dashoffset="0" transform="rotate(-90 80 80)"></circle>
+              <!-- Sinais 26% -->
+              <circle cx="80" cy="80" r="56" fill="none" stroke="#5C6661" stroke-width="22" stroke-dasharray="91.5 351.8" stroke-dashoffset="-168.9" transform="rotate(-90 80 80)"></circle>
+              <!-- Fotos Extras 16% -->
+              <circle cx="80" cy="80" r="56" fill="none" stroke="#9EA7AD" stroke-width="22" stroke-dasharray="56.3 351.8" stroke-dashoffset="-260.4" transform="rotate(-90 80 80)"></circle>
+              <!-- Álbuns Públicos 10% -->
+              <circle cx="80" cy="80" r="56" fill="none" stroke="#D8DEE2" stroke-width="22" stroke-dasharray="35.1 351.8" stroke-dashoffset="-316.7" transform="rotate(-90 80 80)"></circle>
+              <text x="80" y="76" text-anchor="middle" fill="#181C1A" font-size="14" font-weight="600" font-family="Plus Jakarta Sans">R$ 28,4k</text>
+              <text x="80" y="94" text-anchor="middle" fill="#5C6661" font-size="10" font-family="Plus Jakarta Sans">Total Dez</text>
+            </svg>
+
+            <ul class="flex-1 w-full flex flex-col gap-2.5">
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="flex items-center gap-2 text-on-surface"><span class="w-2.5 h-2.5 rounded-xs bg-primary"></span>Pacotes</span>
+                <span class="font-label text-label-md text-on-surface tabular-nums">48%</span>
+              </li>
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="flex items-center gap-2 text-on-surface"><span class="w-2.5 h-2.5 rounded-xs bg-on-surface-muted"></span>Sinais</span>
+                <span class="font-label text-label-md text-on-surface tabular-nums">26%</span>
+              </li>
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="flex items-center gap-2 text-on-surface"><span class="w-2.5 h-2.5 rounded-xs bg-secondary"></span>Fotos Extras</span>
+                <span class="font-label text-label-md text-on-surface tabular-nums">16%</span>
+              </li>
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="flex items-center gap-2 text-on-surface"><span class="w-2.5 h-2.5 rounded-xs bg-border"></span>Álbuns Públicos</span>
+                <span class="font-label text-label-md text-on-surface tabular-nums">10%</span>
+              </li>
+            </ul>
+          </div>
+        </article>
+      </section>
+
+      <!-- Recent Statement Table with Filters -->
+      <section class="bg-surface border border-border rounded-sm overflow-hidden">
+        <div class="p-gutter-lg border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-gutter-md">
+          <div>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Extrato Recente</h2>
+            <p class="font-body text-body-sm text-on-surface-muted">Movimentações financeiras detalhadas com taxa líquida</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <select id="filter-status" aria-label="Filtrar por status" class="px-3 py-2 bg-background border border-border rounded-sm font-label text-label-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary">
+              <option value="all">Status: Todos</option>
+              <option value="Liquidado">Liquidado</option>
+              <option value="A Liberar">A Liberar</option>
+            </select>
+            <select id="filter-method" aria-label="Filtrar por método" class="px-3 py-2 bg-background border border-border rounded-sm font-label text-label-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary">
+              <option value="all">Método: Pix &amp; Cartão</option>
+              <option value="Pix">Pix</option>
+              <option value="Cartão">Cartão</option>
+            </select>
+            <select id="filter-origin" aria-label="Filtrar por origem" class="px-3 py-2 bg-background border border-border rounded-sm font-label text-label-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary">
+              <option value="all">Origem: Todas</option>
+              <option value="Sinais">Sinais</option>
+              <option value="Pacotes">Pacotes</option>
+              <option value="Fotos Extras">Fotos Extras</option>
+              <option value="Álbuns Públicos">Álbuns Públicos</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-border bg-background font-label text-label-sm uppercase text-on-surface-muted">
+                <th class="py-3 px-gutter-lg">Data</th>
+                <th class="py-3 px-gutter-lg">Cliente / Pedido</th>
+                <th class="py-3 px-gutter-lg">Origem</th>
+                <th class="py-3 px-gutter-lg">Método</th>
+                <th class="py-3 px-gutter-lg">Status</th>
+                <th class="py-3 px-gutter-lg text-right">Valor Líquido</th>
+              </tr>
+            </thead>
+            <tbody id="statement-body" class="divide-y divide-border font-body text-body-md">
+              <tr class="tx-row hover:bg-background" data-status="Liquidado" data-method="Pix" data-origin="Sinais">
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted tabular-nums">11/12/2026</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface font-medium">Camila Ferreira &amp; Henrique (#MO-084)</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Sinais</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Pix</td>
+                <td class="py-3.5 px-gutter-lg"><span class="px-2.5 py-1 rounded-xs bg-soft-highlight text-on-soft-highlight font-label text-label-sm">Liquidado</span></td>
+                <td class="py-3.5 px-gutter-lg text-right font-title text-title-md text-on-surface tabular-nums">R$ 1.353,75</td>
+              </tr>
+              <tr class="tx-row hover:bg-background" data-status="Liquidado" data-method="Pix" data-origin="Fotos Extras">
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted tabular-nums">10/12/2026</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface font-medium">Marina &amp; Rafael (+3 fotos extras)</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Fotos Extras</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Pix</td>
+                <td class="py-3.5 px-gutter-lg"><span class="px-2.5 py-1 rounded-xs bg-soft-highlight text-on-soft-highlight font-label text-label-sm">Liquidado</span></td>
+                <td class="py-3.5 px-gutter-lg text-right font-title text-title-md text-on-surface tabular-nums">R$ 90,00</td>
+              </tr>
+              <tr class="tx-row hover:bg-background" data-status="A Liberar" data-method="Cartão" data-origin="Pacotes">
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted tabular-nums">09/12/2026</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface font-medium">Beatriz Nogueira (Gestante Editorial)</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Pacotes</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Cartão</td>
+                <td class="py-3.5 px-gutter-lg"><span class="px-2.5 py-1 rounded-xs bg-surface-subtle border border-border text-on-surface-muted font-label text-label-sm">A Liberar</span></td>
+                <td class="py-3.5 px-gutter-lg text-right font-title text-title-md text-on-surface tabular-nums">R$ 2.740,00</td>
+              </tr>
+              <tr class="tx-row hover:bg-background" data-status="Liquidado" data-method="Pix" data-origin="Álbuns Públicos">
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted tabular-nums">08/12/2026</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface font-medium">Vernissage Pinheiros · 3 fotos avulsas</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Álbuns Públicos</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Pix</td>
+                <td class="py-3.5 px-gutter-lg"><span class="px-2.5 py-1 rounded-xs bg-soft-highlight text-on-soft-highlight font-label text-label-sm">Liquidado</span></td>
+                <td class="py-3.5 px-gutter-lg text-right font-title text-title-md text-on-surface tabular-nums">R$ 135,00</td>
+              </tr>
+              <tr class="tx-row hover:bg-background" data-status="A Liberar" data-method="Cartão" data-origin="Pacotes">
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted tabular-nums">06/12/2026</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface font-medium">Lucas &amp; Sofia (Saldo 70% Casamento)</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Pacotes</td>
+                <td class="py-3.5 px-gutter-lg text-on-surface-muted">Cartão</td>
+                <td class="py-3.5 px-gutter-lg"><span class="px-2.5 py-1 rounded-xs bg-surface-subtle border border-border text-on-surface-muted font-label text-label-sm">A Liberar</span></td>
+                <td class="py-3.5 px-gutter-lg text-right font-title text-title-md text-on-surface tabular-nums">R$ 3.480,00</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('admin-sidebar');
+      const collapseBtn = document.getElementById('collapse-sidebar-btn');
+      if (collapseBtn && sidebar) {
+        collapseBtn.addEventListener('click', function () {
+          const isCollapsed = sidebar.classList.contains('w-20');
+          if (isCollapsed) {
+            sidebar.classList.remove('w-20');
+            sidebar.classList.add('w-64');
+            sidebar.querySelectorAll('.sidebar-text, .sidebar-brand').forEach(el => el.removeAttribute('hidden'));
+          } else {
+            sidebar.classList.remove('w-64');
+            sidebar.classList.add('w-20');
+            sidebar.querySelectorAll('.sidebar-text, .sidebar-brand').forEach(el => el.setAttribute('hidden', ''));
+          }
+        });
+      }
+
+      const mobileBtn = document.getElementById('mobile-nav-btn');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+      if (mobileBtn && mobileDrawer) {
+        mobileBtn.addEventListener('click', () => {
+          if (mobileDrawer.hasAttribute('hidden')) mobileDrawer.removeAttribute('hidden');
+          else mobileDrawer.setAttribute('hidden', '');
+        });
+      }
+
+      const fStatus = document.getElementById('filter-status');
+      const fMethod = document.getElementById('filter-method');
+      const fOrigin = document.getElementById('filter-origin');
+      const rows = document.querySelectorAll('.tx-row');
+
+      function filterRows() {
+        rows.forEach(row => {
+          const s = fStatus.value === 'all' || row.getAttribute('data-status') === fStatus.value;
+          const m = fMethod.value === 'all' || row.getAttribute('data-method') === fMethod.value;
+          const o = fOrigin.value === 'all' || row.getAttribute('data-origin') === fOrigin.value;
+          if (s && m && o) row.removeAttribute('hidden');
+          else row.setAttribute('hidden', '');
+        });
+      }
+      [fStatus, fMethod, fOrigin].forEach(sel => sel && sel.addEventListener('change', filterRows));
+    })();
+  </script>
+
+
+</body></html>
