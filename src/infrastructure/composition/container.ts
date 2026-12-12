@@ -80,7 +80,7 @@ export function createContainer(env: Env): AppContainer {
   const redis = new Redis(env.REDIS_URL, {
     lazyConnect: true,
     maxRetriesPerRequest: 2,
-    enableOfflineQueue: false,
+    enableOfflineQueue: true,
   });
   const storage = new R2StorageAdapter(env);
 
@@ -101,6 +101,7 @@ export function createContainer(env: Env): AppContainer {
     rateLimiter: new RedisRateLimiter(redis),
     logger: new ConsoleLogger(env.NODE_ENV),
     webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
+    webhookMapper: new AsaasWebhookPayloadMapper(),
     adminAuth: new JwtAdminAuthorization(env.JWT_SECRET),
   };
 }

@@ -147,8 +147,6 @@ export function toErrorResponse(
 
   logger.error("http.request.failed", {
     errorName: error instanceof Error ? error.name : "UnknownError",
-    errorMessage:
-      error instanceof Error ? error.message : "Erro não identificado.",
   });
   return build(500, "INTERNAL_ERROR", "Erro interno ao processar a requisição.");
 }

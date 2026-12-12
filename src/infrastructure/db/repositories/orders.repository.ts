@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Order } from "@/domain/entities/order";
 import type { Transaction } from "@/domain/entities/transaction";
 import { Email } from "@/domain/value-objects/email";
@@ -217,6 +217,8 @@ export class DrizzleWebhookEventRepository implements WebhookEventRepository {
   async findByGatewayEventId(
     gatewayEventId: string,
   ): Promise<WebhookEvent | null> {
+    // Serializa reentregas do mesmo evento até o commit da Unit of Work (ADR-0007).
+    await this.db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${gatewayEventId}, 0))`);
     const [row] = await this.db
       .select()
       .from(webhookEvents)

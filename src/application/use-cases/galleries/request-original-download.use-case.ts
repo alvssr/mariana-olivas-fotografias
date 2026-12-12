@@ -47,12 +47,12 @@ export class RequestOriginalDownloadUseCase {
       }
     }
 
-    const orderId = input.orderId ?? photo.orderId ?? null;
+    const orderId = input.orderId ?? (gallery.isPrivate ? photo.orderId : null);
     const order = orderId ? await this.deps.orders.findById(orderId) : null;
-    if (orderId && !order) {
+    if (!order || photo.orderId !== order.id) {
       throw new AccessDeniedError("Recurso de mídia indisponível.");
     }
-    if (order && order.galleryId && order.galleryId !== gallery.id) {
+    if (order.galleryId !== gallery.id) {
       throw new AccessDeniedError("Recurso de mídia indisponível.");
     }
 
@@ -60,9 +60,10 @@ export class RequestOriginalDownloadUseCase {
       galleryType: gallery.type,
       galleryStatus: gallery.status,
       hasValidPin,
-      photoIsPaid: photo.paid,
-      photoBelongsToOrder: Boolean(order && photo.orderId === order.id),
-      orderStatus: order?.status ?? null,
+      // O marcador da foto pode sobreviver a um estorno (OWASP API1).
+      photoIsPaid: false,
+      photoBelongsToOrder: photo.orderId === order.id,
+      orderStatus: order.status,
     });
 
     const signed = await this.deps.storage.createDownloadUrl({
@@ -75,7 +76,7 @@ export class RequestOriginalDownloadUseCase {
       sanitizeLogContext({
         galleryId: gallery.id,
         photoId: photo.id,
-        orderId: order?.id ?? null,
+        orderId: order.id,
       }),
     );
 

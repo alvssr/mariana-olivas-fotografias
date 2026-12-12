@@ -63,7 +63,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     options: PhotoCursorPageOptions,
   ): Promise<PhotoCursorPage> {
     const galleryCondition = eq(galleryPhotos.galleryId, galleryId);
-    let where = galleryCondition;
+    let where: typeof galleryCondition | undefined = galleryCondition;
 
     if (options.cursor) {
       const [cursor] = await this.db
