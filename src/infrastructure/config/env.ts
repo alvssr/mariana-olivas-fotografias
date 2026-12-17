@@ -16,6 +16,8 @@ export const envSchema = z.object({
 
   // Sessão / autenticação
   JWT_SECRET: z.string().min(32, "JWT_SECRET deve ter ao menos 32 caracteres"),
+  ADMIN_EMAIL: z.email().optional(),
+  ADMIN_PASSWORD: z.string().min(8).optional(),
 
   // Redis (rate limiting / sessões)
   REDIS_URL: z.url(),

@@ -1,0 +1,89 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { SignJWT } from "jose";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getEnv } from "@/infrastructure/config/env";
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_MAX_AGE_SECONDS,
+} from "@/presentation/http/admin-session";
+import { UnauthorizedError } from "@/presentation/http/http-error";
+
+const loginInputSchema = z.object({
+  email: z.email(),
+  password: z.string().min(1),
+});
+
+function safeEqual(left: string, right: string): boolean {
+  const leftDigest = createHash("sha256").update(left).digest();
+  const rightDigest = createHash("sha256").update(right).digest();
+  return timingSafeEqual(leftDigest, rightDigest);
+}
+
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "INVALID_JSON", message: "Corpo JSON inválido." },
+      { status: 400 },
+    );
+  }
+
+  const parsed = loginInputSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "VALIDATION_ERROR", message: "Informe e-mail e senha válidos." },
+      { status: 400 },
+    );
+  }
+
+  const env = getEnv();
+  const configuredEmail = env.ADMIN_EMAIL?.trim().toLowerCase();
+  const configuredPassword = env.ADMIN_PASSWORD;
+  if (!configuredEmail || !configuredPassword) {
+    return NextResponse.json(
+      {
+        error: "ADMIN_NOT_CONFIGURED",
+        message: "Acesso administrativo não configurado no servidor.",
+      },
+      { status: 503 },
+    );
+  }
+
+  const emailMatches = safeEqual(
+    parsed.data.email.trim().toLowerCase(),
+    configuredEmail,
+  );
+  const passwordMatches = safeEqual(parsed.data.password, configuredPassword);
+  if (!emailMatches || !passwordMatches) {
+    return NextResponse.json(
+      {
+        error: new UnauthorizedError().code,
+        message: "Credenciais inválidas.",
+      },
+      { status: 401 },
+    );
+  }
+
+  const token = await new SignJWT({ role: "admin" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(configuredEmail)
+    .setIssuedAt()
+    .setExpirationTime(`${ADMIN_SESSION_MAX_AGE_SECONDS}s`)
+    .sign(new TextEncoder().encode(env.JWT_SECRET));
+
+  const response = NextResponse.json({ ok: true });
+  response.headers.set("Cache-Control", "no-store");
+  response.cookies.set({
+    name: ADMIN_SESSION_COOKIE,
+    value: token,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: env.NODE_ENV === "production",
+    path: "/",
+    maxAge: ADMIN_SESSION_MAX_AGE_SECONDS,
+  });
+  return response;
+}
