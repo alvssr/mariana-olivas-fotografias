@@ -18,3 +18,4 @@ export { Footer } from "./footer";
 export { Header } from "./header";
 export { Input, type InputProps } from "./input";
 export { Spinner } from "./spinner";
+export { Textarea, type TextareaProps } from "./textarea";

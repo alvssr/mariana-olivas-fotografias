@@ -1,1 +1,7 @@
-export { dashboard as GET } from "@/presentation/http/handlers";
+import { connection } from "next/server";
+import { dashboard as handler } from "@/presentation/http/handlers";
+
+export async function GET(request: Request) {
+  await connection();
+  return handler(request);
+}

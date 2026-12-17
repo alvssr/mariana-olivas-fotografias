@@ -33,6 +33,35 @@ export const createProposalOutputSchema = z.object({
 
 export type CreateProposalOutput = z.infer<typeof createProposalOutputSchema>;
 
+export const getProposalInputSchema = z.object({
+  id: idSchema,
+});
+
+export type GetProposalInput = z.infer<typeof getProposalInputSchema>;
+
+export const proposalEventContextSchema = z.object({
+  type: z.string(),
+  date: z.iso.datetime(),
+  location: z.string(),
+  notes: z.string().nullable(),
+});
+
+export const getProposalOutputSchema = z.object({
+  id: z.string(),
+  quoteRequestId: z.string(),
+  title: z.string(),
+  status: proposalStatusSchema,
+  totalCents: z.number().int(),
+  depositCents: z.number().int(),
+  expiresAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+  acceptedAt: z.iso.datetime().nullable(),
+  expired: z.boolean(),
+  event: proposalEventContextSchema.nullable(),
+});
+
+export type GetProposalOutput = z.infer<typeof getProposalOutputSchema>;
+
 export const acceptProposalInputSchema = z.object({
   proposalId: idSchema,
   paymentMethod: paymentMethodSchema,

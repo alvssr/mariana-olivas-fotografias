@@ -6,3 +6,7 @@ export {
   AcceptProposalAndCreateDepositUseCase,
   type AcceptProposalDeps,
 } from "./accept-proposal-and-create-deposit.use-case";
+export {
+  GetProposalUseCase,
+  type GetProposalDeps,
+} from "./get-proposal.use-case";

@@ -45,6 +45,18 @@ export const photos = route(async (deps, request) =>
 export const portfolio = route(async (deps, request) =>
   json(await new cases.ListPublishedPortfolioUseCase(deps).execute(query(request))));
 
+export const proposalDetails = route(async (deps, request) => {
+  const segments = new URL(request.url).pathname.split("/").filter(Boolean);
+  const rawId = segments[segments.length - 1] ?? "";
+  let id = rawId;
+  try {
+    id = decodeURIComponent(rawId);
+  } catch {
+    id = rawId;
+  }
+  return json(await new cases.GetProposalUseCase(deps).execute({ id }));
+});
+
 export const dashboard = route(async (deps, request) => {
   const result = await new cases.GetFinancialDashboardUseCase(deps).execute(query(request));
   if (result.format === "json") return json(result.dashboard);

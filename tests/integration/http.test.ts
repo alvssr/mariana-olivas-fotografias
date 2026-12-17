@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import { POST as quote } from "@/app/api/quotes/route";
 import { POST as accept } from "@/app/api/proposals/accept/route";
+import { GET as proposalById } from "@/app/api/proposals/[id]/route";
 import { POST as webhook } from "@/app/api/webhooks/payments/route";
 import { POST as unlock } from "@/app/api/galleries/unlock/route";
 import { POST as download } from "@/app/api/galleries/download/route";
@@ -15,6 +16,9 @@ import {
 } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
+vi.mock("next/server", () => ({
+  connection: vi.fn(async () => undefined),
+}));
 
 const secret = crypto.randomUUID();
 let h: ReturnType<typeof createHarness>;
@@ -61,6 +65,30 @@ it("aceita proposta, gera sinal e confirma uma única vez via Asaas", async () =
       duplicate, processed: !duplicate, orderId: deposit.orderId, orderStatus: "PAID",
     });
   }
+});
+
+it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", async () => {
+  h.repositories.quoteRequests.seed(aQuoteRequest());
+  h.repositories.proposals.seed(
+    aProposal({ status: ProposalStatus.SENT, sentAt: h.now() }),
+  );
+  const response = await proposalById(
+    new Request("https://studio.test/api/proposals/proposal-1"),
+  );
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body).toMatchObject({
+    id: "proposal-1",
+    totalCents: 500000,
+    depositCents: 150000,
+    event: { type: "Casamento", location: "São Paulo" },
+  });
+  expect(JSON.stringify(body)).not.toContain("ana@example.com");
+  expect(JSON.stringify(body)).not.toContain("11912345678");
+  const missing = await proposalById(
+    new Request("https://studio.test/api/proposals/inexistente"),
+  );
+  expect(missing.status).toBe(404);
 });
 
 const credentials = { galleryId: "gallery-1", pin: "123456" };

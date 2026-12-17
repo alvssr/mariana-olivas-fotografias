@@ -5,6 +5,7 @@ import { Money } from "@/domain/value-objects/money";
 import { NotFoundError } from "@/application/errors/application-error";
 import { CreateProposalUseCase } from "@/application/use-cases/proposals/create-proposal.use-case";
 import { AcceptProposalAndCreateDepositUseCase } from "@/application/use-cases/proposals/accept-proposal-and-create-deposit.use-case";
+import { GetProposalUseCase } from "@/application/use-cases/proposals/get-proposal.use-case";
 import {
   aProposal,
   aQuoteRequest,
@@ -78,6 +79,43 @@ describe("CreateProposalUseCase", () => {
         expiresAt: "2026-06-01T12:00:00.000Z",
       }),
     ).rejects.toBeInstanceOf(BusinessRuleError);
+  });
+});
+
+describe("GetProposalUseCase", () => {
+  it("retorna dados contratuais e contexto do evento sem contatos", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest());
+    harness.repositories.proposals.seed(
+      aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }),
+    );
+    const useCase = new GetProposalUseCase({
+      unitOfWork: harness.unitOfWork,
+    });
+
+    const output = await useCase.execute({ id: "proposal-1" });
+
+    expect(output).toMatchObject({
+      id: "proposal-1",
+      title: "Proposta Casamento",
+      status: ProposalStatus.SENT,
+      totalCents: 500000,
+      depositCents: 150000,
+      event: { type: "Casamento", location: "São Paulo" },
+    });
+    expect(JSON.stringify(output)).not.toContain("ana@example.com");
+    expect(JSON.stringify(output)).not.toContain("11912345678");
+  });
+
+  it("lança NotFound quando a proposta não existe", async () => {
+    const harness = createHarness();
+    const useCase = new GetProposalUseCase({
+      unitOfWork: harness.unitOfWork,
+    });
+
+    await expect(useCase.execute({ id: "inexistente" })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
   });
 });
 
