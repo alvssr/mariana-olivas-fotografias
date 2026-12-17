@@ -1,0 +1,702 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
+import {
+  listPublicGalleriesOutputSchema,
+  listPublicGalleryPhotosOutputSchema,
+  purchasePublicPhotosOutputSchema,
+  type PublicGalleryPhoto,
+  type PublicGallerySummary,
+  type PurchasePublicPhotosOutput,
+} from "@/application/dtos/public-store";
+import { Alert } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button, ButtonLink } from "../ui/button";
+import { Card } from "../ui/card";
+import { cn } from "../ui/cn";
+import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
+
+type AlbumsPhase = "loading" | "ready" | "error";
+type PaymentChoice = "PIX" | "CREDIT_CARD";
+
+const emailSchema = z.email("Informe um e-mail válido.");
+const currencyFormatter = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+const PAYMENT_OPTIONS: Array<{ value: PaymentChoice; label: string }> = [
+  { value: "PIX", label: "Pix" },
+  { value: "CREDIT_CARD", label: "Cartão" },
+];
+
+interface ApiErrorBody {
+  error?: string;
+  message?: string;
+}
+
+function toErrorMessage(body: unknown, fallback: string): string {
+  const parsed = (body ?? {}) as ApiErrorBody;
+  return parsed.message ?? fallback;
+}
+
+function formatCurrency(cents: number): string {
+  return currencyFormatter.format(cents / 100);
+}
+
+function createKey(prefix: string): string {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${random}`.slice(0, 200);
+}
+
+export function PublicStore() {
+  const [phase, setPhase] = useState<AlbumsPhase>("loading");
+  const [albums, setAlbums] = useState<PublicGallerySummary[]>([]);
+  const [albumsError, setAlbumsError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [query, setQuery] = useState("");
+
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<PublicGalleryPhoto[]>([]);
+  const [photosTitle, setPhotosTitle] = useState<string | null>(null);
+  const [photosLoading, setPhotosLoading] = useState(false);
+  const [photosError, setPhotosError] = useState<string | null>(null);
+  const [cart, setCart] = useState<Set<string>>(() => new Set());
+
+  const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
+  const [clientEmail, setClientEmail] = useState("");
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutResult, setCheckoutResult] =
+    useState<PurchasePublicPhotosOutput | null>(null);
+
+  const photosRequestRef = useRef(0);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    fetch("/api/store/galleries", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const body: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(
+            toErrorMessage(body, "Não foi possível carregar os álbuns."),
+          );
+        }
+        const parsed = listPublicGalleriesOutputSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new Error("Resposta inesperada ao carregar os álbuns.");
+        }
+        if (!active) return;
+        setAlbums(parsed.data.items);
+        setPhase("ready");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof Error && error.name === "AbortError") return;
+        setAlbumsError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar os álbuns.",
+        );
+        setPhase("error");
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [attempt]);
+
+  async function openAlbum(album: PublicGallerySummary) {
+    const requestId = photosRequestRef.current + 1;
+    photosRequestRef.current = requestId;
+    setSelectedAlbumId(album.galleryId);
+    setPhotos([]);
+    setPhotosTitle(album.title);
+    setPhotosError(null);
+    setPhotosLoading(true);
+    setCart(new Set());
+    setCheckoutResult(null);
+    setCheckoutError(null);
+    idempotencyKeyRef.current = null;
+
+    try {
+      const params = new URLSearchParams({
+        galleryId: album.galleryId,
+        limit: "100",
+      });
+      const response = await fetch(`/api/store/photos?${params.toString()}`, {
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (photosRequestRef.current !== requestId) return;
+      if (!response.ok) {
+        throw new Error(
+          toErrorMessage(body, "Não foi possível carregar as fotos do álbum."),
+        );
+      }
+      const parsed = listPublicGalleryPhotosOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        throw new Error("Resposta inesperada ao carregar as fotos do álbum.");
+      }
+      setPhotos(parsed.data.items);
+      setPhotosTitle(parsed.data.galleryTitle);
+    } catch (error) {
+      if (photosRequestRef.current !== requestId) return;
+      setPhotosError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível carregar as fotos do álbum.",
+      );
+    } finally {
+      if (photosRequestRef.current === requestId) setPhotosLoading(false);
+    }
+  }
+
+  function backToAlbums() {
+    photosRequestRef.current += 1;
+    setSelectedAlbumId(null);
+    setPhotos([]);
+    setPhotosTitle(null);
+    setPhotosError(null);
+    setPhotosLoading(false);
+    setCart(new Set());
+    setCheckoutResult(null);
+    setCheckoutError(null);
+    idempotencyKeyRef.current = null;
+  }
+
+  function toggleCart(photoId: string) {
+    idempotencyKeyRef.current = null;
+    setCheckoutResult(null);
+    setCheckoutError(null);
+    setCart((current) => {
+      const next = new Set(current);
+      if (next.has(photoId)) next.delete(photoId);
+      else next.add(photoId);
+      return next;
+    });
+  }
+
+  const selectedAlbum =
+    albums.find((album) => album.galleryId === selectedAlbumId) ?? null;
+  const unitPriceCents = selectedAlbum?.extraPhotoUnitPriceCents ?? 0;
+  const totalCents = cart.size * unitPriceCents;
+  const cartPhotos = photos.filter((photo) => cart.has(photo.photoId));
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredAlbums = normalizedQuery
+    ? albums.filter(
+        (album) =>
+          album.title.toLowerCase().includes(normalizedQuery) ||
+          album.galleryId.toLowerCase().includes(normalizedQuery),
+      )
+    : albums;
+
+  async function handleCheckout() {
+    if (!selectedAlbum) return;
+    if (cart.size === 0) {
+      setCheckoutError("Selecione ao menos uma foto para continuar.");
+      return;
+    }
+    const email = clientEmail.trim();
+    if (email && !emailSchema.safeParse(email).success) {
+      setCheckoutError("Informe um e-mail válido ou deixe o campo em branco.");
+      return;
+    }
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = createKey(`store-${selectedAlbum.galleryId}`);
+    }
+    setCheckingOut(true);
+    setCheckoutError(null);
+    try {
+      const response = await fetch("/api/store/purchase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          galleryId: selectedAlbum.galleryId,
+          photoIds: Array.from(cart),
+          idempotencyKey: idempotencyKeyRef.current,
+          paymentMethod,
+          ...(email ? { clientEmail: email } : {}),
+        }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setCheckoutError(
+          toErrorMessage(body, "Não foi possível concluir o pedido agora."),
+        );
+        return;
+      }
+      const parsed = purchasePublicPhotosOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        setCheckoutError("Resposta inesperada ao concluir o pedido.");
+        return;
+      }
+      setCheckoutResult(parsed.data);
+      idempotencyKeyRef.current = null;
+      setCart(new Set());
+    } catch {
+      setCheckoutError(
+        "Falha de conexão ao concluir o pedido. Verifique sua internet e tente novamente.",
+      );
+    } finally {
+      setCheckingOut(false);
+    }
+  }
+
+  return (
+    <section className="bg-surface">
+      <div className="border-b border-border py-6">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-5 px-5 md:px-8 lg:px-12">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+            <div>
+              <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
+                Vitrine de eventos
+              </p>
+              <h1 className="font-display text-display-md-mobile text-on-surface md:text-display-md">
+                Loja de álbuns públicos
+              </h1>
+            </div>
+            <div className="w-full md:w-80">
+              <Input
+                aria-label="Buscar álbum por nome ou código"
+                type="search"
+                name="albumSearch"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Buscar evento ou código"
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <p className="font-body text-body-sm text-on-surface-muted">
+              Escolha um álbum para ver as prévias e montar seu pedido de fotos
+              avulsas.
+            </p>
+            <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
+              Download digital em alta resolução sem marca d&apos;água
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-[1320px] px-5 py-8 md:px-8 lg:px-12">
+        {phase === "loading" ? (
+          <Card className="flex items-center gap-2 p-6 font-body text-body-sm text-on-surface-muted">
+            <Spinner />
+            Carregando álbuns públicos...
+          </Card>
+        ) : null}
+
+        {phase === "error" ? (
+          <Alert title="Não foi possível carregar a loja">
+            <p>
+              {albumsError ??
+                "Ocorreu uma instabilidade ao buscar os álbuns disponíveis."}
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-1 self-start"
+              onClick={() => {
+                setPhase("loading");
+                setAlbumsError(null);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Tentar novamente
+            </Button>
+          </Alert>
+        ) : null}
+
+        {phase === "ready" && !selectedAlbumId ? (
+          filteredAlbums.length === 0 ? (
+            <Card className="flex flex-col items-start gap-3 p-6">
+              <p className="font-body text-body-md text-on-surface-muted">
+                {albums.length === 0
+                  ? "Nenhum álbum público está disponível no momento."
+                  : "Nenhum álbum encontrado para essa busca."}
+              </p>
+              {albums.length > 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setQuery("")}
+                >
+                  Limpar busca
+                </Button>
+              ) : null}
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredAlbums.map((album) => (
+                <article
+                  key={album.galleryId}
+                  className="flex flex-col overflow-hidden rounded-sm border border-border bg-surface transition-colors duration-200 hover:border-primary"
+                >
+                  <div className="relative aspect-[4/3] overflow-hidden bg-surface-subtle">
+                    {album.coverPreviewUrl ? (
+                      <Image
+                        src={album.coverPreviewUrl}
+                        alt={`Capa do álbum ${album.title}`}
+                        width={1200}
+                        height={900}
+                        unoptimized
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex size-full items-center justify-center px-4 text-center font-body text-body-sm text-on-surface-muted">
+                        Capa em preparação
+                      </div>
+                    )}
+                    <span className="pointer-events-none absolute bottom-2 right-2 select-none rounded-xs bg-on-surface/65 px-2 py-0.5 font-label text-label-sm text-white">
+                      © Mariana Olivas
+                    </span>
+                    <Badge tone="soft" className="absolute left-2 top-2">
+                      Álbum público
+                    </Badge>
+                  </div>
+                  <div className="flex flex-1 flex-col gap-3 p-5">
+                    <div className="flex flex-col gap-1">
+                      <span className="font-label text-label-sm text-on-surface-muted tabular-nums">
+                        #{album.galleryId}
+                      </span>
+                      <h2 className="font-headline text-headline-sm text-on-surface">
+                        {album.title}
+                      </h2>
+                    </div>
+                    <div className="mt-auto flex items-center justify-between gap-3 border-t border-border pt-3">
+                      <span className="font-title text-title-md text-on-surface tabular-nums">
+                        {formatCurrency(album.extraPhotoUnitPriceCents)}
+                        <span className="font-body text-body-sm text-on-surface-muted">
+                          {" "}
+                          / foto
+                        </span>
+                      </span>
+                      <Button
+                        size="sm"
+                        onClick={() => void openAlbum(album)}
+                      >
+                        Abrir álbum
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )
+        ) : null}
+
+        {selectedAlbum ? (
+          <>
+            <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2 self-start"
+                  onClick={backToAlbums}
+                >
+                  ← Todos os álbuns
+                </Button>
+                <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
+                  {photosTitle ?? selectedAlbum.title}
+                </h2>
+                <p className="font-body text-body-md text-on-surface-muted">
+                  Selecione as fotos que deseja comprar. Cada foto custa{" "}
+                  <span className="font-title text-title-md text-on-surface tabular-nums">
+                    {formatCurrency(unitPriceCents)}
+                  </span>
+                  .
+                </p>
+              </div>
+              <Badge tone="soft" className="self-start">
+                {photos.length} foto(s) no álbum
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-8">
+                {photosLoading ? (
+                  <Card className="flex items-center gap-2 p-6 font-body text-body-sm text-on-surface-muted">
+                    <Spinner />
+                    Carregando prévias do álbum...
+                  </Card>
+                ) : null}
+
+                {photosError ? (
+                  <Alert title="Não foi possível carregar o álbum">
+                    <p>{photosError}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mt-1 self-start"
+                      onClick={() => void openAlbum(selectedAlbum)}
+                    >
+                      Tentar novamente
+                    </Button>
+                  </Alert>
+                ) : null}
+
+                {!photosLoading && !photosError && photos.length === 0 ? (
+                  <Card className="p-6 font-body text-body-md text-on-surface-muted">
+                    Este álbum ainda não possui fotos publicadas.
+                  </Card>
+                ) : null}
+
+                {!photosLoading && !photosError && photos.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                    {photos.map((photo) => {
+                      const inCart = cart.has(photo.photoId);
+                      return (
+                        <article
+                          key={photo.photoId}
+                          className={cn(
+                            "flex flex-col overflow-hidden rounded-sm border bg-surface",
+                            inCart
+                              ? "border-2 border-primary ring-2 ring-soft-highlight"
+                              : "border-border",
+                          )}
+                        >
+                          <div className="relative aspect-[4/3] overflow-hidden bg-surface-subtle">
+                            {photo.previewUrl ? (
+                              <Image
+                                src={photo.previewUrl}
+                                alt={`Prévia de ${photo.fileName}`}
+                                width={photo.width}
+                                height={photo.height}
+                                unoptimized
+                                className="size-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex size-full items-center justify-center px-4 text-center font-body text-body-sm text-on-surface-muted">
+                                Prévia indisponível
+                              </div>
+                            )}
+                            <span className="pointer-events-none absolute bottom-2 right-2 select-none rounded-xs bg-on-surface/65 px-2 py-0.5 font-label text-label-sm text-white">
+                              © Mariana Olivas
+                            </span>
+                          </div>
+                          <div
+                            className={cn(
+                              "flex items-center justify-between gap-2 border-t border-border px-4 py-2.5",
+                              inCart ? "bg-soft-highlight" : "bg-surface",
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "truncate font-label text-label-md tabular-nums",
+                                inCart
+                                  ? "text-on-soft-highlight"
+                                  : "text-on-surface-muted",
+                              )}
+                            >
+                              {photo.fileName}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleCart(photo.photoId)}
+                              aria-pressed={inCart}
+                              className={cn(
+                                "inline-flex min-h-[44px] shrink-0 items-center rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200",
+                                inCart
+                                  ? "bg-primary text-on-primary hover:bg-primary-hover"
+                                  : "border border-border bg-surface text-on-surface hover:border-primary",
+                              )}
+                            >
+                              {inCart ? "No carrinho" : "Adicionar"}
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              <aside className="lg:col-span-4 lg:sticky lg:top-28">
+                <Card className="flex flex-col gap-5 p-5 md:p-6">
+                  <div className="flex items-start justify-between gap-3 border-b border-border pb-4">
+                    <div>
+                      <h2 className="font-headline text-headline-md text-on-surface">
+                        Seu carrinho
+                      </h2>
+                      <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
+                        {cart.size === 0
+                          ? "Nenhuma foto selecionada"
+                          : cart.size === 1
+                            ? "1 foto selecionada"
+                            : `${cart.size} fotos selecionadas`}
+                      </p>
+                    </div>
+                    <Badge tone={cart.size > 0 ? "primary" : "muted"}>
+                      {cart.size}
+                    </Badge>
+                  </div>
+
+                  {cartPhotos.length === 0 ? (
+                    <p className="font-body text-body-sm text-on-surface-muted">
+                      Toque em &quot;Adicionar&quot; nas fotos ao lado para
+                      montar seu pedido.
+                    </p>
+                  ) : (
+                    <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+                      {cartPhotos.map((photo) => (
+                        <li
+                          key={photo.photoId}
+                          className="flex items-center justify-between gap-3 rounded-sm border border-border bg-background p-2.5"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {photo.previewUrl ? (
+                              <Image
+                                src={photo.previewUrl}
+                                alt=""
+                                width={48}
+                                height={48}
+                                unoptimized
+                                className="size-12 shrink-0 rounded-xs object-cover"
+                              />
+                            ) : null}
+                            <div className="min-w-0">
+                              <p className="truncate font-label text-label-md text-on-surface tabular-nums">
+                                {photo.fileName}
+                              </p>
+                              <p className="font-body text-body-sm text-on-surface-muted">
+                                {selectedAlbum.title}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-label text-label-md text-on-surface tabular-nums">
+                            {formatCurrency(unitPriceCents)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-soft-highlight p-4">
+                    <span className="font-title text-title-md text-on-soft-highlight">
+                      Total
+                    </span>
+                    <span className="font-headline text-headline-md text-on-soft-highlight tabular-nums">
+                      {formatCurrency(totalCents)}
+                    </span>
+                  </div>
+
+                  <fieldset className="flex flex-col gap-2">
+                    <legend className="font-label text-label-md text-on-surface">
+                      Forma de pagamento
+                    </legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      {PAYMENT_OPTIONS.map((option) => {
+                        const selected = paymentMethod === option.value;
+                        return (
+                          <label
+                            key={option.value}
+                            className={cn(
+                              "flex min-h-[44px] cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200 focus-within:ring-2 focus-within:ring-primary",
+                              selected
+                                ? "border-primary bg-soft-highlight text-on-soft-highlight"
+                                : "border-border bg-surface text-on-surface-muted hover:border-primary",
+                            )}
+                          >
+                            <input
+                              type="radio"
+                              name="storePaymentMethod"
+                              value={option.value}
+                              checked={selected}
+                              onChange={() => {
+                                setPaymentMethod(option.value);
+                                setCheckoutError(null);
+                              }}
+                              className="size-4 accent-primary"
+                            />
+                            {option.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <Input
+                    label="E-mail para envio dos arquivos (opcional)"
+                    name="storeClientEmail"
+                    type="email"
+                    value={clientEmail}
+                    onChange={(event) => {
+                      setClientEmail(event.target.value);
+                      setCheckoutError(null);
+                    }}
+                    autoComplete="email"
+                    placeholder="seuemail@exemplo.com.br"
+                  />
+
+                  {checkoutError ? (
+                    <Alert tone="error">
+                      <p>{checkoutError}</p>
+                    </Alert>
+                  ) : null}
+
+                  {checkoutResult ? (
+                    <Alert tone="info" title="Pedido criado">
+                      <p>
+                        Pedido {checkoutResult.orderId} para{" "}
+                        {checkoutResult.photoCount} foto(s) no valor de{" "}
+                        {formatCurrency(checkoutResult.amountCents)}. Status:{" "}
+                        {checkoutResult.duplicate
+                          ? "pedido já registrado anteriormente."
+                          : "aguardando pagamento."}
+                      </p>
+                      {checkoutResult.checkoutUrl ? (
+                        <ButtonLink
+                          href={checkoutResult.checkoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          size="sm"
+                          className="mt-1 self-start"
+                        >
+                          Ir para o pagamento
+                        </ButtonLink>
+                      ) : null}
+                      <p className="font-body text-body-sm text-on-surface-muted">
+                        Após a confirmação do pagamento, os arquivos em alta
+                        resolução são liberados sem marca d&apos;água.
+                      </p>
+                    </Alert>
+                  ) : null}
+
+                  <Button
+                    size="lg"
+                    fullWidth
+                    loading={checkingOut}
+                    disabled={cart.size === 0}
+                    onClick={() => void handleCheckout()}
+                  >
+                    {checkingOut
+                      ? "Processando pedido..."
+                      : "Checkout rápido (Pix ou Cartão)"}
+                  </Button>
+                  <p className="text-center font-body text-body-sm text-on-surface-muted">
+                    Liberação automática sem marca d&apos;água após confirmação.
+                  </p>
+                </Card>
+              </aside>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}

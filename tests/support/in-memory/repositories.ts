@@ -5,6 +5,8 @@ import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
 import type { Transaction } from "@/domain/entities/transaction";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import { Email } from "@/domain/value-objects/email";
 import type {
   GalleryRepository,
@@ -130,6 +132,17 @@ export class InMemoryGalleryRepository
 
   async findById(id: string): Promise<Gallery | null> {
     return this.galleries.get(id) ?? null;
+  }
+
+  async listPublic(): Promise<Gallery[]> {
+    return [...this.galleries.values()]
+      .filter(
+        (gallery) =>
+          gallery.type === GalleryType.PUBLIC_EVENT &&
+          (gallery.status === GalleryStatus.READY ||
+            gallery.status === GalleryStatus.DELIVERED),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async findPhotoById(photoId: string): Promise<GalleryPhoto | null> {

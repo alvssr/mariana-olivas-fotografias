@@ -42,6 +42,19 @@ function query(request: Request) {
 export const photos = route(async (deps, request) =>
   json(await new cases.ListPublicGalleryPhotosUseCase(deps).execute(query(request))));
 
+export const galleryDetails = route(async (deps, request) => {
+  const params = query(request);
+  const headerPin = request.headers.get("x-gallery-pin");
+  return json(
+    await new cases.GetGalleryDetailsUseCase(deps).execute(
+      headerPin ? { ...params, pin: headerPin } : params,
+    ),
+  );
+});
+
+export const publicGalleries = route(async (deps) =>
+  json(await new cases.ListPublicGalleriesUseCase(deps).execute()));
+
 export const portfolio = route(async (deps, request) =>
   json(await new cases.ListPublishedPortfolioUseCase(deps).execute(query(request))));
 

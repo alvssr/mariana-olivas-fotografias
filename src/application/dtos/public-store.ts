@@ -70,3 +70,23 @@ export const purchasePublicPhotosOutputSchema = z.object({
 export type PurchasePublicPhotosOutput = z.infer<
   typeof purchasePublicPhotosOutputSchema
 >;
+
+export const publicGallerySummarySchema = z.object({
+  galleryId: z.string(),
+  title: z.string(),
+  status: z.string(),
+  extraPhotoUnitPriceCents: z.number().int().nonnegative(),
+  createdAt: z.iso.datetime(),
+  coverPreviewUrl: z.url().nullable(),
+  coverPreviewExpiresAt: z.iso.datetime().nullable(),
+});
+
+export type PublicGallerySummary = z.infer<typeof publicGallerySummarySchema>;
+
+export const listPublicGalleriesOutputSchema = z.object({
+  items: z.array(publicGallerySummarySchema),
+});
+
+export type ListPublicGalleriesOutput = z.infer<
+  typeof listPublicGalleriesOutputSchema
+>;

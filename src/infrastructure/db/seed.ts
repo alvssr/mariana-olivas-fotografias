@@ -46,6 +46,26 @@ async function seed() {
           width: 4000, height: 3000, selected: true, paid, orderId,
         }).onConflictDoNothing();
       }
+
+      const publicGalleries = [
+        { id: "demo-public", title: "Vernissage Pinheiros" },
+        { id: "demo-public-jantar", title: "Jantar Beneficente" },
+      ];
+      for (const gallery of publicGalleries) {
+        await tx.insert(galleries).values({
+          id: gallery.id, title: gallery.title, type: "PUBLIC_EVENT", status: "READY",
+          includedPhotos: 0, extraPhotoUnitPriceCents: 4500, createdAt,
+        }).onConflictDoNothing();
+        for (const index of [0, 1, 2]) {
+          const id = `${gallery.id}-photo-${index + 1}`;
+          await tx.insert(galleryPhotos).values({
+            id, galleryId: gallery.id, fileName: `${id}.jpg`, displayOrder: index,
+            originalKey: `galleries/${gallery.id}/originals/${id}.jpg`,
+            previewKey: `galleries/${gallery.id}/previews/${id}.jpg`,
+            width: 4000, height: 3000, selected: false, paid: false,
+          }).onConflictDoNothing();
+        }
+      }
     });
   } finally {
     await pool.end();

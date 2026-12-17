@@ -1,14 +1,19 @@
 import { z } from "zod";
 import {
+  cursorSchema,
   idSchema,
   idempotencyKeySchema,
   optionalIdSchema,
 } from "./common";
 import { paymentMethodSchema } from "./proposals";
 
+export const galleryPinSchema = z
+  .string()
+  .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.");
+
 export const unlockGalleryInputSchema = z.object({
   galleryId: idSchema,
-  pin: z.string().regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos."),
+  pin: galleryPinSchema,
   clientKey: z.string().trim().min(1).max(200),
 });
 
@@ -21,6 +26,48 @@ export const unlockGalleryOutputSchema = z.object({
 });
 
 export type UnlockGalleryOutput = z.infer<typeof unlockGalleryOutputSchema>;
+
+export const getGalleryDetailsInputSchema = z.object({
+  galleryId: idSchema,
+  pin: galleryPinSchema.optional(),
+  cursor: cursorSchema,
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+});
+
+export type GetGalleryDetailsInput = z.infer<
+  typeof getGalleryDetailsInputSchema
+>;
+
+export const galleryDetailsPhotoSchema = z.object({
+  photoId: z.string(),
+  fileName: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  displayOrder: z.number().int(),
+  previewUrl: z.url().nullable(),
+  previewExpiresAt: z.iso.datetime().nullable(),
+  selected: z.boolean(),
+  paid: z.boolean(),
+  orderId: z.string().nullable(),
+});
+
+export type GalleryDetailsPhoto = z.infer<typeof galleryDetailsPhotoSchema>;
+
+export const getGalleryDetailsOutputSchema = z.object({
+  galleryId: z.string(),
+  title: z.string(),
+  type: z.string(),
+  status: z.string(),
+  isPrivate: z.boolean(),
+  includedPhotos: z.number().int().nonnegative(),
+  extraPhotoUnitPriceCents: z.number().int().nonnegative(),
+  items: z.array(galleryDetailsPhotoSchema),
+  nextCursor: z.string().nullable(),
+});
+
+export type GetGalleryDetailsOutput = z.infer<
+  typeof getGalleryDetailsOutputSchema
+>;
 
 export const finalizeSelectionCheckoutInputSchema = z.object({
   galleryId: idSchema,
@@ -63,10 +110,7 @@ export const requestOriginalDownloadInputSchema = z.object({
   galleryId: idSchema,
   photoId: idSchema,
   orderId: optionalIdSchema,
-  pin: z
-    .string()
-    .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.")
-    .optional(),
+  pin: galleryPinSchema.optional(),
 });
 
 export type RequestOriginalDownloadInput = z.infer<

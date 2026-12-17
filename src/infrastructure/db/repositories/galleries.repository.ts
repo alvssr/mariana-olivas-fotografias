@@ -1,6 +1,8 @@
-import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
 import type { Gallery } from "@/domain/entities/gallery";
 import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import type {
   GalleryRepository,
   PhotoCursorPage,
@@ -25,6 +27,23 @@ export class DrizzleGalleryRepository implements GalleryRepository {
       .where(eq(galleries.id, id))
       .limit(1);
     return row ? galleryFromRow(row) : null;
+  }
+
+  async listPublic(): Promise<Gallery[]> {
+    const rows = await this.db
+      .select()
+      .from(galleries)
+      .where(
+        and(
+          eq(galleries.type, GalleryType.PUBLIC_EVENT),
+          inArray(galleries.status, [
+            GalleryStatus.READY,
+            GalleryStatus.DELIVERED,
+          ]),
+        ),
+      )
+      .orderBy(desc(galleries.createdAt), asc(galleries.id));
+    return rows.map(galleryFromRow);
   }
 
   async findPhotoById(photoId: string): Promise<GalleryPhoto | null> {

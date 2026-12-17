@@ -1,0 +1,1086 @@
+"use client";
+
+import Image from "next/image";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { z } from "zod";
+import {
+  finalizeSelectionCheckoutOutputSchema,
+  getGalleryDetailsOutputSchema,
+  requestOriginalDownloadOutputSchema,
+  unlockGalleryOutputSchema,
+  type FinalizeSelectionCheckoutOutput,
+  type GalleryDetailsPhoto,
+  type GetGalleryDetailsOutput,
+} from "@/application/dtos/galleries";
+import { Alert } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button, ButtonLink } from "../ui/button";
+import { Card } from "../ui/card";
+import { cn } from "../ui/cn";
+import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
+
+type Phase =
+  | "locked"
+  | "unlocking"
+  | "loading"
+  | "ready"
+  | "not-found"
+  | "error";
+type FilterMode = "all" | "selected";
+type PaymentChoice = "PIX" | "CREDIT_CARD";
+
+const PIN_PATTERN = /^\d{4,6}$/;
+const emailSchema = z.email("Informe um e-mail válido.");
+const currencyFormatter = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+const PAYMENT_OPTIONS: Array<{
+  value: PaymentChoice;
+  label: string;
+  description: string;
+}> = [
+  { value: "PIX", label: "Pix", description: "Confirmação rápida do pagamento." },
+  {
+    value: "CREDIT_CARD",
+    label: "Cartão de crédito",
+    description: "Cobrança na fatura do cartão.",
+  },
+];
+
+interface ApiErrorBody {
+  error?: string;
+  message?: string;
+}
+
+function toErrorMessage(body: unknown, fallback: string): string {
+  const parsed = (body ?? {}) as ApiErrorBody;
+  return parsed.message ?? fallback;
+}
+
+function formatCurrency(cents: number): string {
+  return currencyFormatter.format(cents / 100);
+}
+
+function createKey(prefix: string): string {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${random}`.slice(0, 200);
+}
+
+function HeartIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      className="size-4"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 21s-7.4-4.35-9.5-8.28C.8 9.1 2.66 5.5 6.2 5.5c2 0 3.56 1.02 4.4 2.5.84-1.48 2.4-2.5 4.4-2.5 3.54 0 5.4 3.6 3.7 7.22C19.4 16.65 12 21 12 21Z" />
+    </svg>
+  );
+}
+
+export function PrivateGallery({ galleryId }: { galleryId: string }) {
+  const [phase, setPhase] = useState<Phase>(galleryId ? "locked" : "not-found");
+  const [pin, setPin] = useState("");
+  const [showPin, setShowPin] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [rateLimitSeconds, setRateLimitSeconds] = useState<number | null>(null);
+  const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
+  const [gallery, setGallery] = useState<GetGalleryDetailsOutput | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
+  const [clientEmail, setClientEmail] = useState("");
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutResult, setCheckoutResult] =
+    useState<FinalizeSelectionCheckoutOutput | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const clientKeyRef = useRef<string | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  const loadGallery = useCallback(
+    async (
+      pinToUse: string,
+      options: { keepSelection: boolean; silent?: boolean },
+    ) => {
+      if (!options.silent) {
+        setPhase("loading");
+        setLoadError(null);
+      }
+      try {
+        const url = new URL("/api/galleries/details", window.location.origin);
+        url.searchParams.set("galleryId", galleryId);
+        url.searchParams.set("limit", "100");
+        const response = await fetch(url.toString(), {
+          cache: "no-store",
+          headers: { "x-gallery-pin": pinToUse },
+        });
+        const body: unknown = await response.json().catch(() => null);
+
+        if (response.status === 404) {
+          if (!options.silent) setPhase("not-found");
+          return;
+        }
+        if (!response.ok) {
+          if (response.status === 403 && !options.silent) {
+            setUnlockedPin(null);
+            setPinError(toErrorMessage(body, "PIN inválido."));
+            setPhase("locked");
+            return;
+          }
+          throw new Error(
+            toErrorMessage(body, "Não foi possível carregar a galeria."),
+          );
+        }
+
+        const parsed = getGalleryDetailsOutputSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new Error("Resposta inesperada ao carregar a galeria.");
+        }
+        const data = parsed.data;
+        setGallery(data);
+        setUnlockedPin(pinToUse);
+        setPinError(null);
+        setRateLimitSeconds(null);
+        if (options.keepSelection) {
+          setSelectedIds((current) => {
+            const valid = new Set<string>();
+            for (const item of data.items) {
+              if (!item.paid && current.has(item.photoId)) valid.add(item.photoId);
+            }
+            return valid;
+          });
+        } else {
+          setSelectedIds(
+            new Set(
+              data.items
+                .filter((item) => item.selected && !item.paid)
+                .map((item) => item.photoId),
+            ),
+          );
+        }
+        if (!options.silent) setPhase("ready");
+      } catch (error) {
+        if (options.silent) return;
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar a galeria.",
+        );
+        setPhase("error");
+      }
+    },
+    [galleryId],
+  );
+
+  async function handleUnlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = pin.trim();
+    if (!PIN_PATTERN.test(trimmed)) {
+      setPinError("Digite o PIN de 4 a 6 dígitos enviado pelo estúdio.");
+      return;
+    }
+    setPinError(null);
+    setRateLimitSeconds(null);
+    if (!clientKeyRef.current) {
+      clientKeyRef.current = createKey(`gallery-${galleryId}`);
+    }
+    setPhase("unlocking");
+    try {
+      const response = await fetch("/api/galleries/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          galleryId,
+          pin: trimmed,
+          clientKey: clientKeyRef.current,
+        }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+
+      if (response.status === 429) {
+        const retryHeader = Number(response.headers.get("Retry-After") ?? "60");
+        setRateLimitSeconds(
+          Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 60,
+        );
+        setPhase("locked");
+        return;
+      }
+      if (!response.ok) {
+        setPinError(
+          response.status === 403
+            ? toErrorMessage(
+                body,
+                "PIN inválido. Confira o código enviado pelo estúdio.",
+              )
+            : toErrorMessage(body, "Não foi possível validar o PIN."),
+        );
+        setPhase("locked");
+        return;
+      }
+      const parsed = unlockGalleryOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        setPinError("Resposta inesperada ao validar o PIN.");
+        setPhase("locked");
+        return;
+      }
+      setUnlockedPin(trimmed);
+      await loadGallery(trimmed, { keepSelection: false });
+    } catch {
+      setPinError(
+        "Falha de conexão ao validar o PIN. Verifique sua internet e tente novamente.",
+      );
+      setPhase("locked");
+    }
+  }
+
+  function retryLoad() {
+    if (unlockedPin) {
+      void loadGallery(unlockedPin, { keepSelection: selectedIds.size > 0 });
+    }
+  }
+
+  async function refreshStatus() {
+    if (!unlockedPin) return;
+    setRefreshing(true);
+    await loadGallery(unlockedPin, { keepSelection: true, silent: true });
+    setRefreshing(false);
+  }
+
+  function toggleSelection(photoId: string) {
+    const item = gallery?.items.find((photo) => photo.photoId === photoId);
+    if (!item || item.paid) return;
+    idempotencyKeyRef.current = null;
+    setCheckoutResult(null);
+    setCheckoutError(null);
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(photoId)) next.delete(photoId);
+      else next.add(photoId);
+      return next;
+    });
+  }
+
+  async function handleCheckout() {
+    if (!gallery || !unlockedPin) return;
+    if (selectedIds.size === 0) {
+      setCheckoutError("Selecione ao menos uma foto para finalizar.");
+      return;
+    }
+    const email = clientEmail.trim();
+    if (email && !emailSchema.safeParse(email).success) {
+      setCheckoutError("Informe um e-mail válido ou deixe o campo em branco.");
+      return;
+    }
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = createKey(`gallery-checkout-${galleryId}`);
+    }
+    setCheckingOut(true);
+    setCheckoutError(null);
+    try {
+      const response = await fetch("/api/galleries/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          galleryId,
+          pin: unlockedPin,
+          photoIds: Array.from(selectedIds),
+          idempotencyKey: idempotencyKeyRef.current,
+          paymentMethod,
+          ...(email ? { clientEmail: email } : {}),
+        }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setCheckoutError(
+          toErrorMessage(body, "Não foi possível finalizar a seleção agora."),
+        );
+        return;
+      }
+      const parsed = finalizeSelectionCheckoutOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        setCheckoutError("Resposta inesperada ao finalizar a seleção.");
+        return;
+      }
+      setCheckoutResult(parsed.data);
+      idempotencyKeyRef.current = null;
+      setCheckoutOpen(false);
+      await refreshStatus();
+    } catch {
+      setCheckoutError(
+        "Falha de conexão ao finalizar a seleção. Verifique sua internet e tente novamente.",
+      );
+    } finally {
+      setCheckingOut(false);
+    }
+  }
+
+  async function handleDownload(photo: GalleryDetailsPhoto) {
+    if (!unlockedPin || !photo.orderId) return;
+    setDownloadingId(photo.photoId);
+    setDownloadError(null);
+    try {
+      const response = await fetch("/api/galleries/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          galleryId,
+          photoId: photo.photoId,
+          orderId: photo.orderId,
+          pin: unlockedPin,
+        }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setDownloadError(
+          toErrorMessage(
+            body,
+            "Download indisponível. Confirme se o pagamento foi aprovado.",
+          ),
+        );
+        return;
+      }
+      const parsed = requestOriginalDownloadOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        setDownloadError("Resposta inesperada ao gerar o link de download.");
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = parsed.data.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.click();
+    } catch {
+      setDownloadError("Falha de conexão ao solicitar o download.");
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  const items = gallery?.items ?? [];
+  const lightboxPhoto =
+    lightboxIndex !== null ? (items[lightboxIndex] ?? null) : null;
+
+  function stepLightbox(delta: number) {
+    if (items.length === 0) return;
+    setLightboxIndex((current) =>
+      current === null ? null : (current + delta + items.length) % items.length,
+    );
+  }
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setLightboxIndex(null);
+      if (event.key === "ArrowLeft") {
+        setLightboxIndex((current) =>
+          current === null
+            ? null
+            : (current - 1 + items.length) % items.length,
+        );
+      }
+      if (event.key === "ArrowRight") {
+        setLightboxIndex((current) =>
+          current === null ? null : (current + 1) % items.length,
+        );
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxIndex, items.length]);
+
+  if (phase === "locked" || phase === "unlocking") {
+    return (
+      <section className="grid min-h-[calc(100vh-80px)] grid-cols-1 lg:grid-cols-12">
+        <div className="relative flex flex-col justify-end overflow-hidden bg-primary p-6 text-on-primary md:p-12 lg:col-span-7">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-soft-highlight/10 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-32 right-0 size-96 rounded-full border border-secondary/30"
+          />
+          <div className="relative z-10 max-w-md rounded-sm border border-white/15 bg-primary-hover/80 p-6 backdrop-blur-sm">
+            <p className="font-label text-label-sm uppercase tracking-[0.2em] text-secondary">
+              Galeria privada
+            </p>
+            <h1 className="mt-2 font-display text-display-md-mobile text-on-primary md:text-display-md">
+              Suas fotos, com acesso protegido
+            </h1>
+            <p className="mt-3 font-body text-body-md text-on-primary/80">
+              Cada ensaio tem um PIN exclusivo enviado pelo estúdio. Aqui você
+              visualiza as prévias, seleciona suas favoritas e libera o download
+              em alta resolução.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-center bg-surface px-5 py-12 md:px-12 lg:col-span-5 lg:px-14">
+          <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+            <div className="flex flex-col gap-2">
+              <span className="font-label text-label-md uppercase tracking-[0.2em] text-primary">
+                Área do cliente
+              </span>
+              <h2 className="font-display text-display-md-mobile text-on-surface md:text-display-md">
+                Acesse sua galeria
+              </h2>
+              <p className="font-body text-body-md text-on-surface-muted">
+                Insira o PIN recebido por e-mail para visualizar, selecionar suas
+                fotografias favoritas e liberar o download em alta resolução.
+              </p>
+            </div>
+
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={handleUnlock}
+              noValidate
+            >
+              <Input
+                label="PIN de acesso"
+                name="pin"
+                type={showPin ? "text" : "password"}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={pin}
+                onChange={(event) => {
+                  setPin(event.target.value.replace(/\D/g, ""));
+                  setPinError(null);
+                }}
+                placeholder="••••••"
+                error={pinError ?? undefined}
+                hint="O PIN de 4 a 6 dígitos está no e-mail de entrega enviado pelo estúdio."
+              />
+
+              {rateLimitSeconds ? (
+                <Alert tone="error" title="Muitas tentativas de PIN">
+                  <p>
+                    Por segurança, aguarde{" "}
+                    {Math.ceil(rateLimitSeconds / 60)} minuto(s) antes de tentar
+                    novamente.
+                  </p>
+                </Alert>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() => setShowPin((value) => !value)}
+                className="self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {showPin ? "Ocultar PIN" : "Mostrar PIN"}
+              </button>
+
+              <Button
+                type="submit"
+                size="lg"
+                fullWidth
+                loading={phase === "unlocking"}
+              >
+                {phase === "unlocking" ? "Validando PIN..." : "Entrar na galeria"}
+              </Button>
+            </form>
+
+            <p className="border-t border-border pt-4 font-body text-body-sm text-on-surface-muted">
+              Precisa recuperar seu PIN? Fale com o estúdio em{" "}
+              <a
+                href="mailto:contato@marianaolivas.com.br"
+                className="font-label text-label-md text-primary underline underline-offset-4"
+              >
+                contato@marianaolivas.com.br
+              </a>
+              .
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (phase === "loading") {
+    return (
+      <section className="mx-auto max-w-[1320px] px-5 py-16 md:px-8 lg:px-12">
+        <Card className="flex items-center gap-2 p-6 font-body text-body-sm text-on-surface-muted">
+          <Spinner />
+          Carregando galeria privada...
+        </Card>
+      </section>
+    );
+  }
+
+  if (phase === "not-found") {
+    return (
+      <section className="mx-auto max-w-[1320px] px-5 py-16 md:px-8 lg:px-12">
+        <Card className="flex max-w-2xl flex-col items-start gap-4 p-6 md:p-8">
+          <Badge tone="error">Não encontrada</Badge>
+          <h1 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
+            Galeria não encontrada
+          </h1>
+          <p className="font-body text-body-md text-on-surface-muted">
+            O link pode estar incompleto ou a galeria não está mais disponível.
+            Confira o endereço recebido por e-mail ou fale com o estúdio.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <ButtonLink href="/galeria">Tentar outro código</ButtonLink>
+            <ButtonLink href="/loja" variant="secondary">
+              Ver loja de álbuns
+            </ButtonLink>
+          </div>
+        </Card>
+      </section>
+    );
+  }
+
+  if (phase === "error" || !gallery) {
+    return (
+      <section className="mx-auto max-w-[1320px] px-5 py-16 md:px-8 lg:px-12">
+        <Alert title="Não foi possível carregar a galeria">
+          <p>
+            {loadError ??
+              "Ocorreu uma instabilidade ao buscar as prévias da galeria."}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-1 self-start"
+            onClick={retryLoad}
+          >
+            Tentar novamente
+          </Button>
+        </Alert>
+      </section>
+    );
+  }
+
+  const selectedCount = selectedIds.size;
+  const includedPhotos = gallery.includedPhotos;
+  const extraPhotos = Math.max(0, selectedCount - includedPhotos);
+  const extraAmountCents = extraPhotos * gallery.extraPhotoUnitPriceCents;
+  const progressPct =
+    includedPhotos > 0
+      ? Math.min(100, Math.round((selectedCount / includedPhotos) * 100))
+      : selectedCount > 0
+        ? 100
+        : 0;
+  const progressLabel =
+    includedPhotos > 0
+      ? selectedCount > includedPhotos
+        ? `${includedPhotos} inclusas + ${extraPhotos} extras`
+        : `${selectedCount} de ${includedPhotos} fotos inclusas`
+      : `${selectedCount} fotos selecionadas`;
+  const paidPhotos = items.filter((item) => item.paid && item.orderId);
+  const filteredItems =
+    filterMode === "selected"
+      ? items.filter(
+          (item) => selectedIds.has(item.photoId) || item.paid,
+        )
+      : items;
+
+  function openLightbox(photoId: string) {
+    const index = items.findIndex((item) => item.photoId === photoId);
+    if (index >= 0) setLightboxIndex(index);
+  }
+
+  return (
+    <>
+      <header className="sticky top-20 z-20 border-b border-border bg-surface">
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-5 py-3.5 md:px-8 lg:flex-row lg:items-center lg:justify-between lg:px-12">
+          <div className="flex flex-col">
+            <span className="font-headline text-headline-sm text-on-surface">
+              Mariana Olivas Fotografias
+            </span>
+            <span className="font-body text-body-sm text-on-surface-muted">
+              {gallery.title}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex min-w-[200px] flex-1 flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-on-surface tabular-nums">
+                  {progressLabel}
+                </span>
+                <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
+                  {progressPct}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full border border-border bg-surface-subtle">
+                <div
+                  className="h-full bg-primary transition-colors duration-200"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className={cn(
+                "flex items-center gap-1.5 rounded-sm border px-3 py-2 font-label text-label-md tabular-nums",
+                extraPhotos > 0
+                  ? "border-primary bg-soft-highlight text-on-soft-highlight"
+                  : "border-border bg-surface-subtle text-on-surface-muted",
+              )}
+            >
+              {extraPhotos > 0
+                ? `+${extraPhotos} fotos extras = ${formatCurrency(extraAmountCents)}`
+                : "Sem fotos extras"}
+            </div>
+
+            <Button
+              onClick={() => setCheckoutOpen(true)}
+              disabled={selectedCount === 0}
+              className="max-lg:w-full"
+            >
+              Finalizar seleção
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1440px] px-5 py-8 md:px-8 lg:px-12">
+        <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
+              Curadoria da galeria
+            </h1>
+            <p className="mt-1 font-body text-body-md text-on-surface-muted">
+              Toque no coração para selecionar suas favoritas.{" "}
+              {gallery.extraPhotoUnitPriceCents > 0
+                ? `Cada foto adicional além das ${includedPhotos} inclusas custa ${formatCurrency(gallery.extraPhotoUnitPriceCents)}.`
+                : "Consulte o estúdio sobre fotos adicionais."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFilterMode("all")}
+              className={cn(
+                "min-h-[44px] rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200",
+                filterMode === "all"
+                  ? "border-primary bg-soft-highlight text-on-soft-highlight"
+                  : "border-border bg-surface text-on-surface-muted hover:border-primary",
+              )}
+            >
+              Todas ({items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode("selected")}
+              className={cn(
+                "min-h-[44px] rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200",
+                filterMode === "selected"
+                  ? "border-primary bg-soft-highlight text-on-soft-highlight"
+                  : "border-border bg-surface text-on-surface-muted hover:border-primary",
+              )}
+            >
+              Selecionadas ({selectedCount + paidPhotos.length})
+            </button>
+          </div>
+        </div>
+
+        {checkoutResult ? (
+          checkoutResult.requiresPayment ? (
+            <Card className="mb-6 flex flex-col gap-3 border-primary/30 bg-soft-highlight p-5">
+              <div className="flex flex-wrap items-center gap-3">
+                <Badge tone={paidPhotos.length > 0 ? "primary" : "muted"}>
+                  {paidPhotos.length > 0
+                    ? "Pagamento confirmado"
+                    : "Pagamento pendente"}
+                </Badge>
+                <span className="font-body text-body-sm text-on-surface-muted">
+                  Pedido {checkoutResult.orderId}
+                </span>
+                <span className="font-title text-title-md text-on-surface tabular-nums">
+                  {formatCurrency(checkoutResult.amountCents)}
+                </span>
+              </div>
+              <p className="font-body text-body-sm text-on-surface-muted">
+                {paidPhotos.length > 0
+                  ? "O download em alta resolução está liberado para as fotos confirmadas."
+                  : "O download em alta resolução será liberado somente após a confirmação do pagamento. Use o botão abaixo para atualizar o status."}
+              </p>
+              <div className="flex flex-wrap gap-3">
+                {checkoutResult.checkoutUrl ? (
+                  <ButtonLink
+                    href={checkoutResult.checkoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    size="sm"
+                  >
+                    Ir para o pagamento
+                  </ButtonLink>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={refreshing}
+                  onClick={() => void refreshStatus()}
+                >
+                  Atualizar status
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <Alert tone="info" title="Seleção registrada" className="mb-6">
+              <p>
+                Sua seleção de {checkoutResult.selectedPhotos} foto(s) está
+                dentro do pacote contratado. Nenhuma cobrança adicional foi
+                gerada.
+              </p>
+            </Alert>
+          )
+        ) : null}
+
+        {downloadError ? (
+          <Alert tone="error" className="mb-6">
+            <p>{downloadError}</p>
+          </Alert>
+        ) : null}
+
+        {filteredItems.length === 0 ? (
+          <Card className="flex flex-col items-start gap-3 p-6">
+            <p className="font-body text-body-md text-on-surface-muted">
+              {filterMode === "selected"
+                ? "Você ainda não selecionou nenhuma foto."
+                : "Esta galeria ainda não possui prévias disponíveis."}
+            </p>
+            {filterMode === "selected" ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setFilterMode("all")}
+              >
+                Ver todas as fotos
+              </Button>
+            ) : null}
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            {filteredItems.map((photo) => {
+              const selected = selectedIds.has(photo.photoId);
+              return (
+                <article
+                  key={photo.photoId}
+                  className={cn(
+                    "flex flex-col overflow-hidden rounded-sm border bg-surface",
+                    selected
+                      ? "border-2 border-primary ring-2 ring-soft-highlight"
+                      : "border-border",
+                  )}
+                >
+                  <div className="relative aspect-[4/3] overflow-hidden bg-surface-subtle">
+                    {photo.previewUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => openLightbox(photo.photoId)}
+                        aria-label={`Ampliar foto ${photo.fileName}`}
+                        className="block size-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                      >
+                        <Image
+                          src={photo.previewUrl}
+                          alt={`Prévia de ${photo.fileName}`}
+                          width={photo.width}
+                          height={photo.height}
+                          unoptimized
+                          className="size-full object-cover"
+                        />
+                      </button>
+                    ) : (
+                      <div className="flex size-full items-center justify-center px-4 text-center font-body text-body-sm text-on-surface-muted">
+                        Prévia indisponível
+                      </div>
+                    )}
+                    <span className="pointer-events-none absolute bottom-2 right-2 select-none rounded-xs bg-on-surface/65 px-2 py-0.5 font-label text-label-sm text-white">
+                      © Mariana Olivas
+                    </span>
+                    {photo.paid ? (
+                      <Badge tone="primary" className="absolute left-2 top-2">
+                        Pago
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div
+                    className={cn(
+                      "flex items-center justify-between gap-2 border-t border-border px-4 py-2.5",
+                      selected ? "bg-soft-highlight" : "bg-surface",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "truncate font-label text-label-md tabular-nums",
+                        selected
+                          ? "text-on-soft-highlight"
+                          : "text-on-surface-muted",
+                      )}
+                    >
+                      {photo.fileName}
+                    </span>
+                    {photo.paid ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownload(photo)}
+                        disabled={
+                          downloadingId === photo.photoId || !photo.orderId
+                        }
+                        className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-sm bg-primary px-2.5 py-1 font-label text-label-sm text-on-primary transition-colors duration-200 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {downloadingId === photo.photoId
+                          ? "Baixando..."
+                          : "Baixar"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleSelection(photo.photoId)}
+                        aria-pressed={selected}
+                        className={cn(
+                          "inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200",
+                          selected
+                            ? "bg-primary text-on-primary hover:bg-primary-hover"
+                            : "border border-border bg-surface text-on-surface hover:border-primary",
+                        )}
+                      >
+                        <HeartIcon filled={selected} />
+                        {selected ? "Selecionada" : "Selecionar"}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {checkoutOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Finalizar seleção"
+        >
+          <Card className="flex max-h-[90vh] w-full max-w-lg flex-col gap-5 overflow-y-auto p-6 md:p-8">
+            <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
+              <div>
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Finalizar seleção
+                </h2>
+                <p className="mt-1 font-body text-body-sm text-on-surface-muted">
+                  Confirme as fotos escolhidas e libere o download em alta
+                  resolução.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(false)}
+                aria-label="Fechar janela de finalização"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm border border-border text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2 rounded-sm border border-border bg-soft-highlight p-4">
+              <div className="flex items-center justify-between gap-3 font-body text-body-sm text-on-soft-highlight">
+                <span>{includedPhotos} fotos inclusas no pacote</span>
+                <span className="font-label text-label-md">Incluso</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border pt-2 font-title text-title-md text-on-soft-highlight">
+                <span>
+                  {extraPhotos > 0
+                    ? `+${extraPhotos} fotos extras`
+                    : "Sem fotos extras"}
+                </span>
+                <span className="tabular-nums">
+                  {formatCurrency(extraAmountCents)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border pt-2 font-body text-body-sm text-on-soft-highlight">
+                <span>Total selecionado</span>
+                <span className="tabular-nums">{selectedCount} foto(s)</span>
+              </div>
+            </div>
+
+            {extraPhotos > 0 ? (
+              <>
+                <fieldset className="flex flex-col gap-3">
+                  <legend className="font-title text-title-md text-on-surface">
+                    Forma de pagamento
+                  </legend>
+                  <div className="flex flex-col gap-2">
+                    {PAYMENT_OPTIONS.map((option) => {
+                      const selected = paymentMethod === option.value;
+                      return (
+                        <label
+                          key={option.value}
+                          className={cn(
+                            "flex min-h-[44px] cursor-pointer items-start gap-3 rounded-sm border p-3 transition-colors duration-200 focus-within:ring-2 focus-within:ring-primary",
+                            selected
+                              ? "border-primary bg-soft-highlight"
+                              : "border-border bg-surface hover:border-primary",
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="galleryPaymentMethod"
+                            value={option.value}
+                            checked={selected}
+                            onChange={() => {
+                              setPaymentMethod(option.value);
+                              setCheckoutError(null);
+                            }}
+                            className="mt-0.5 size-4 accent-primary"
+                          />
+                          <span className="flex flex-col">
+                            <span className="font-title text-title-md text-on-surface">
+                              {option.label}
+                            </span>
+                            <span className="font-body text-body-sm text-on-surface-muted">
+                              {option.description}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <Input
+                  label="E-mail para recibo (opcional)"
+                  name="galleryClientEmail"
+                  type="email"
+                  value={clientEmail}
+                  onChange={(event) => {
+                    setClientEmail(event.target.value);
+                    setCheckoutError(null);
+                  }}
+                  autoComplete="email"
+                  placeholder="voce@email.com"
+                  hint="Usado apenas para enviar o comprovante do pedido."
+                />
+              </>
+            ) : null}
+
+            {checkoutError ? (
+              <Alert tone="error">
+                <p>{checkoutError}</p>
+              </Alert>
+            ) : null}
+
+            <Button
+              size="lg"
+              fullWidth
+              loading={checkingOut}
+              onClick={() => void handleCheckout()}
+            >
+              {checkingOut
+                ? "Processando..."
+                : extraPhotos > 0
+                  ? `Pagar ${formatCurrency(extraAmountCents)} e liberar download`
+                  : "Confirmar seleção"}
+            </Button>
+            <p className="font-body text-body-sm text-on-surface-muted">
+              {extraPhotos > 0
+                ? "O download em alta resolução é liberado somente após a confirmação do pagamento."
+                : "Sua seleção está dentro do pacote contratado. Nenhuma cobrança adicional será gerada."}
+            </p>
+          </Card>
+        </div>
+      ) : null}
+
+      {lightboxPhoto ? (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-on-surface/95 p-4 md:p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Visualização ampliada da fotografia"
+        >
+          <div className="flex items-center justify-between gap-4 text-white">
+            <span className="font-label text-label-lg tabular-nums">
+              {lightboxPhoto.fileName}
+            </span>
+            <div className="flex items-center gap-2">
+              {!lightboxPhoto.paid ? (
+                <button
+                  type="button"
+                  onClick={() => toggleSelection(lightboxPhoto.photoId)}
+                  className={cn(
+                    "inline-flex min-h-[44px] items-center gap-1.5 rounded-sm px-3 py-1.5 font-label text-label-md transition-colors duration-200",
+                    selectedIds.has(lightboxPhoto.photoId)
+                      ? "bg-primary text-on-primary hover:bg-primary-hover"
+                      : "border border-white/30 bg-surface text-on-surface hover:bg-soft-highlight",
+                  )}
+                >
+                  <HeartIcon filled={selectedIds.has(lightboxPhoto.photoId)} />
+                  {selectedIds.has(lightboxPhoto.photoId)
+                    ? "Selecionada"
+                    : "Selecionar"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setLightboxIndex(null)}
+                aria-label="Fechar visualização"
+                className="inline-flex size-11 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div className="my-4 flex min-h-0 flex-1 items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => stepLightbox(-1)}
+              aria-label="Foto anterior"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+            >
+              ‹
+            </button>
+            {lightboxPhoto.previewUrl ? (
+              <Image
+                src={lightboxPhoto.previewUrl}
+                alt={`Visualização ampliada de ${lightboxPhoto.fileName}`}
+                width={lightboxPhoto.width}
+                height={lightboxPhoto.height}
+                unoptimized
+                className="max-h-[75vh] w-auto rounded-xs object-contain"
+              />
+            ) : (
+              <p className="font-body text-body-md text-white">
+                Prévia indisponível.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => stepLightbox(1)}
+              aria-label="Próxima foto"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+            >
+              ›
+            </button>
+          </div>
+
+          <p className="text-center font-body text-body-sm text-white/80">
+            Use as setas do teclado para navegar ou Esc para fechar.
+          </p>
+        </div>
+      ) : null}
+    </>
+  );
+}

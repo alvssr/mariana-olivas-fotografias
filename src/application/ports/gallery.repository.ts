@@ -13,6 +13,7 @@ export interface PhotoCursorPage {
 
 export interface GalleryRepository {
   findById(id: string): Promise<Gallery | null>;
+  listPublic(): Promise<Gallery[]>;
   findPhotoById(photoId: string): Promise<GalleryPhoto | null>;
   findPhotosByGalleryId(
     galleryId: string,

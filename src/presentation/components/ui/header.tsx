@@ -11,7 +11,8 @@ const NAV_ITEMS = [
   { label: "Como funciona", href: "/#como-funciona" },
   { label: "Depoimentos", href: "/#depoimentos" },
   { label: "Sobre", href: "/#sobre" },
-  { label: "Galeria privada", href: "/galeria-privada" },
+  { label: "Loja", href: "/loja" },
+  { label: "Galeria privada", href: "/galeria" },
 ] as const;
 
 function MenuIcon() {
@@ -51,7 +52,9 @@ export function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const isActive = (href: string) =>
-    href === "/portfolio" && pathname.startsWith("/portfolio");
+    (href === "/portfolio" && pathname.startsWith("/portfolio")) ||
+    (href === "/loja" && pathname.startsWith("/loja")) ||
+    (href === "/galeria" && pathname.startsWith("/galeria"));
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface">

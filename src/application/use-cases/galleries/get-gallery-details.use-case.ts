@@ -1,0 +1,118 @@
+import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { AccessDeniedError } from "@/domain/errors/domain-error";
+import {
+  getGalleryDetailsInputSchema,
+  getGalleryDetailsOutputSchema,
+  type GetGalleryDetailsOutput,
+} from "@/application/dtos/galleries";
+import {
+  NotFoundError,
+  RateLimitExceededError,
+} from "@/application/errors/application-error";
+import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import type { HasherPort } from "@/application/ports/hasher.port";
+import type { LoggerPort } from "@/application/ports/logger.port";
+import { sanitizeLogContext } from "@/application/ports/logger.port";
+import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
+import type { StoragePort } from "@/application/ports/storage.port";
+
+const PIN_RATE_LIMIT = 5;
+const PIN_RATE_WINDOW_SECONDS = 300;
+const PREVIEW_TTL_SECONDS = 300;
+const VISIBLE_STATUSES: readonly GalleryStatus[] = [
+  GalleryStatus.READY,
+  GalleryStatus.DELIVERED,
+];
+
+export interface GetGalleryDetailsDeps {
+  galleries: GalleryRepository;
+  storage: StoragePort;
+  hasher: HasherPort;
+  rateLimiter: RateLimiterPort;
+  logger: LoggerPort;
+}
+
+/**
+ * Entrega metadados e prévias assinadas de uma galeria. Galerias privadas
+ * exigem PIN válido; tentativas incorretas compartilham o mesmo limite do
+ * desbloqueio para evitar força bruta (OWASP ASVS 2.2).
+ */
+export class GetGalleryDetailsUseCase {
+  constructor(private readonly deps: GetGalleryDetailsDeps) {}
+
+  async execute(rawInput: unknown): Promise<GetGalleryDetailsOutput> {
+    const input = getGalleryDetailsInputSchema.parse(rawInput);
+
+    const gallery = await this.deps.galleries.findById(input.galleryId);
+    if (!gallery) {
+      throw new NotFoundError("Galeria");
+    }
+    if (!VISIBLE_STATUSES.includes(gallery.status)) {
+      throw new AccessDeniedError("Galeria indisponível.");
+    }
+
+    if (gallery.isPrivate) {
+      const rateKey = `gallery-pin:${gallery.id}:http`;
+      let valid = false;
+      if (input.pin && gallery.pinHash) {
+        valid = await this.deps.hasher.verify(input.pin, gallery.pinHash);
+      }
+      if (!valid) {
+        const limit = await this.deps.rateLimiter.consume({
+          key: rateKey,
+          limit: PIN_RATE_LIMIT,
+          windowSeconds: PIN_RATE_WINDOW_SECONDS,
+        });
+        this.deps.logger.warn(
+          "gallery.details.pin_invalid",
+          sanitizeLogContext({ galleryId: gallery.id }),
+        );
+        if (!limit.allowed) {
+          throw new RateLimitExceededError(limit.retryAfterSeconds);
+        }
+        throw new AccessDeniedError("PIN inválido.");
+      }
+      await this.deps.rateLimiter.reset(rateKey);
+    }
+
+    const page = await this.deps.galleries.listPhotos(gallery.id, {
+      cursor: input.cursor ?? null,
+      limit: input.limit,
+    });
+
+    const items = await Promise.all(
+      page.items.map(async (photo) => {
+        const signed = photo.previewKey
+          ? await this.deps.storage.createDownloadUrl({
+              key: photo.previewKey,
+              expiresInSeconds: PREVIEW_TTL_SECONDS,
+            })
+          : null;
+        return {
+          photoId: photo.id,
+          fileName: photo.fileName,
+          width: photo.width,
+          height: photo.height,
+          displayOrder: photo.displayOrder,
+          previewUrl: signed?.url ?? null,
+          previewExpiresAt: signed ? signed.expiresAt.toISOString() : null,
+          selected: photo.selected,
+          paid: photo.paid,
+          orderId: photo.orderId,
+        };
+      }),
+    );
+
+    return getGalleryDetailsOutputSchema.parse({
+      galleryId: gallery.id,
+      title: gallery.title,
+      type: gallery.type,
+      status: gallery.status,
+      isPrivate: gallery.isPrivate,
+      includedPhotos: gallery.includedPhotos,
+      extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+      items,
+      nextCursor: page.nextCursor,
+    });
+  }
+}

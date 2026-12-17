@@ -3,7 +3,8 @@ import Link from "next/link";
 const FOOTER_LINKS = [
   { label: "Portfólio", href: "/portfolio" },
   { label: "Orçamento", href: "/orcamento" },
-  { label: "Área do cliente", href: "/galeria-privada" },
+  { label: "Loja de álbuns", href: "/loja" },
+  { label: "Área do cliente", href: "/galeria" },
   { label: "Proposta comercial", href: "/proposta" },
   { label: "Acesso do estúdio", href: "/admin" },
 ] as const;
