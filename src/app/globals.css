@@ -3,24 +3,124 @@
 /*
  * Tokens do Design System — Mariana Olivas Fotografias
  * Fonte: design/stitch/mariana_olivas_fotografias_design_system.md
- * Nomenclatura alinhada ao AGENTS.md §2.3.
+ * Nomenclatura alinhada ao AGENTS.md §2.3 e aos arquivos do Stitch.
  */
 @theme {
   --color-primary: #1b3b2b;
   --color-primary-hover: #12291e;
+  --color-on-primary: #ffffff;
   --color-secondary: #9ea7ad;
+  --color-on-secondary: #181c1a;
   --color-border: #d8dee2;
+  --color-outline: #9ea7ad;
+  --color-outline-variant: #d8dee2;
   --color-soft-highlight: #e8efea;
+  --color-on-soft-highlight: #1b3b2b;
   --color-background: #f8f9f8;
+  --color-on-background: #181c1a;
   --color-surface: #ffffff;
+  --color-surface-subtle: #f1f4f2;
+  --color-on-surface: #181c1a;
+  --color-on-surface-muted: #5c6661;
   --color-text-primary: #181c1a;
   --color-text-muted: #5c6661;
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+  --color-success: #1b3b2b;
+  --color-on-success: #ffffff;
+
+  --text-display-lg: 56px;
+  --text-display-lg--line-height: 62px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 400;
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.3px;
+  --text-display-lg-mobile--font-weight: 400;
+  --text-display-md: 44px;
+  --text-display-md--line-height: 50px;
+  --text-display-md--letter-spacing: -0.3px;
+  --text-display-md--font-weight: 400;
+  --text-display-md-mobile: 28px;
+  --text-display-md-mobile--line-height: 34px;
+  --text-display-md-mobile--letter-spacing: -0.2px;
+  --text-display-md-mobile--font-weight: 400;
+  --text-headline-lg: 36px;
+  --text-headline-lg--line-height: 42px;
+  --text-headline-lg--letter-spacing: -0.2px;
+  --text-headline-lg--font-weight: 500;
+  --text-headline-lg-mobile: 26px;
+  --text-headline-lg-mobile--line-height: 32px;
+  --text-headline-lg-mobile--letter-spacing: -0.1px;
+  --text-headline-lg-mobile--font-weight: 500;
+  --text-headline-md: 28px;
+  --text-headline-md--line-height: 34px;
+  --text-headline-md--letter-spacing: -0.1px;
+  --text-headline-md--font-weight: 500;
+  --text-headline-sm: 22px;
+  --text-headline-sm--line-height: 28px;
+  --text-headline-sm--letter-spacing: 0px;
+  --text-headline-sm--font-weight: 500;
+  --text-title-lg: 18px;
+  --text-title-lg--line-height: 26px;
+  --text-title-lg--letter-spacing: 0px;
+  --text-title-lg--font-weight: 600;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--letter-spacing: 0px;
+  --text-title-md--font-weight: 600;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 26px;
+  --text-body-lg--letter-spacing: 0px;
+  --text-body-lg--font-weight: 400;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--letter-spacing: 0.1px;
+  --text-body-md--font-weight: 400;
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 18px;
+  --text-body-sm--letter-spacing: 0.2px;
+  --text-body-sm--font-weight: 400;
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0.2px;
+  --text-label-lg--font-weight: 500;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--letter-spacing: 0.4px;
+  --text-label-md--font-weight: 500;
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--letter-spacing: 0.8px;
+  --text-label-sm--font-weight: 600;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section-sm: 48px;
+  --spacing-section-lg: 80px;
+  --spacing-page-margin: 24px;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --ease-state-change: cubic-bezier(0.2, 0, 0, 1);
+  --ease-image-reveal: cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* Fontes carregadas via next/font em src/app/layout.tsx */
 @theme inline {
   --font-serif: var(--font-cormorant), ui-serif, Georgia, serif;
+  --font-display: var(--font-cormorant), ui-serif, Georgia, serif;
+  --font-headline: var(--font-cormorant), ui-serif, Georgia, serif;
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-title: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-label: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 }
 
 :root {
@@ -31,6 +131,11 @@ body {
   background-color: var(--color-background);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
+}
+
+::selection {
+  background-color: var(--color-soft-highlight);
+  color: var(--color-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {

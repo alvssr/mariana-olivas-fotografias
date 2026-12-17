@@ -42,6 +42,9 @@ function query(request: Request) {
 export const photos = route(async (deps, request) =>
   json(await new cases.ListPublicGalleryPhotosUseCase(deps).execute(query(request))));
 
+export const portfolio = route(async (deps, request) =>
+  json(await new cases.ListPublishedPortfolioUseCase(deps).execute(query(request))));
+
 export const dashboard = route(async (deps, request) => {
   const result = await new cases.GetFinancialDashboardUseCase(deps).execute(query(request));
   if (result.format === "json") return json(result.dashboard);

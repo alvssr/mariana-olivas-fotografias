@@ -17,9 +17,19 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Mariana Olivas Fotografias",
+  title: {
+    default: "Mariana Olivas Fotografias",
+    template: "%s · Mariana Olivas Fotografias",
+  },
   description:
-    "Estúdio de fotografia editorial — portfólio autoral, orçamento personalizado e galerias privadas.",
+    "Estúdio de fotografia editorial em São Paulo — casamentos intimistas, gestantes, famílias e retratos autorais. Portfólio, orçamento personalizado e galerias privadas.",
+  openGraph: {
+    title: "Mariana Olivas Fotografias",
+    description:
+      "Fotografia autoral para histórias que merecem permanecer em silêncio e luz.",
+    locale: "pt_BR",
+    type: "website",
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
