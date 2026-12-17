@@ -1,6 +1,9 @@
 import { z } from "zod";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { dateInputSchema, idSchema } from "./common";
+import { quoteRequestStatusSchema } from "./quotes";
 
 export const financialDashboardInputSchema = z
   .object({
@@ -142,4 +145,86 @@ export const anonymizeCustomerDataOutputSchema = z.object({
 
 export type AnonymizeCustomerDataOutput = z.infer<
   typeof anonymizeCustomerDataOutputSchema
+>;
+
+export const adminQuoteRequestSchema = z.object({
+  id: z.string(),
+  clientName: z.string(),
+  email: z.email(),
+  phone: z.string(),
+  eventType: z.string(),
+  eventDate: z.iso.datetime(),
+  location: z.string(),
+  message: z.string(),
+  status: quoteRequestStatusSchema,
+  linkedProposalId: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export type AdminQuoteRequest = z.infer<typeof adminQuoteRequestSchema>;
+
+export const listQuoteRequestsOutputSchema = z.object({
+  items: z.array(adminQuoteRequestSchema),
+});
+
+export type ListQuoteRequestsOutput = z.infer<
+  typeof listQuoteRequestsOutputSchema
+>;
+
+export const createGalleryInputSchema = z
+  .object({
+    title: z.string().trim().min(2, "Título muito curto.").max(120),
+    type: z.enum(GalleryType),
+    includedPhotos: z.coerce.number().int().min(0).max(10000),
+    extraPhotoUnitPriceCents: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(100_000_000),
+    pin: z
+      .string()
+      .trim()
+      .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.")
+      .optional(),
+  })
+  .refine(
+    (value) => value.type !== GalleryType.PRIVATE || Boolean(value.pin),
+    { message: "Galeria privada exige PIN de 4 a 6 dígitos.", path: ["pin"] },
+  );
+
+export type CreateGalleryInput = z.infer<typeof createGalleryInputSchema>;
+
+export const createGalleryOutputSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  type: z.enum(GalleryType),
+  status: z.enum(GalleryStatus),
+  isPrivate: z.boolean(),
+  includedPhotos: z.number().int().nonnegative(),
+  extraPhotoUnitPriceCents: z.number().int().nonnegative(),
+  createdAt: z.iso.datetime(),
+});
+
+export type CreateGalleryOutput = z.infer<typeof createGalleryOutputSchema>;
+
+export const adminGallerySummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  type: z.enum(GalleryType),
+  status: z.enum(GalleryStatus),
+  isPrivate: z.boolean(),
+  includedPhotos: z.number().int().nonnegative(),
+  extraPhotoUnitPriceCents: z.number().int().nonnegative(),
+  photoCount: z.number().int().nonnegative(),
+  createdAt: z.iso.datetime(),
+});
+
+export type AdminGallerySummary = z.infer<typeof adminGallerySummarySchema>;
+
+export const listAdminGalleriesOutputSchema = z.object({
+  items: z.array(adminGallerySummarySchema),
+});
+
+export type ListAdminGalleriesOutput = z.infer<
+  typeof listAdminGalleriesOutputSchema
 >;

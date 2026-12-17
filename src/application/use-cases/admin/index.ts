@@ -14,3 +14,15 @@ export {
   AnonymizeCustomerDataUseCase,
   type AnonymizeCustomerDataDeps,
 } from "./anonymize-customer-data.use-case";
+export {
+  ListQuoteRequestsUseCase,
+  type ListQuoteRequestsDeps,
+} from "./list-quote-requests.use-case";
+export {
+  CreateGalleryUseCase,
+  type CreateGalleryDeps,
+} from "./create-gallery.use-case";
+export {
+  ListAdminGalleriesUseCase,
+  type ListAdminGalleriesDeps,
+} from "./list-admin-galleries.use-case";

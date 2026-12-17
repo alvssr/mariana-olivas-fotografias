@@ -1,16 +1,38 @@
 import * as cases from "@/application/use-cases";
 import { requestOriginalDownloadInputSchema, unlockGalleryInputSchema } from "@/application/dtos";
 import { getContainer, type AppContainer } from "@/infrastructure/composition/container";
+import { ADMIN_SESSION_COOKIE } from "./admin-session";
 import { InvalidJsonError, UnauthorizedError } from "./http-error";
 import { handle, json, readJson } from "./responses";
 
 type Action = (deps: AppContainer, request: Request) => Promise<Response>;
 
+function adminCredential(request: Request): string | null {
+  const header = request.headers.get("authorization");
+  if (header) return header;
+  const cookieHeader = request.headers.get("cookie");
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === ADMIN_SESSION_COOKIE) {
+      const raw = rest.join("=");
+      let token = raw;
+      try {
+        token = decodeURIComponent(raw);
+      } catch {
+        token = raw;
+      }
+      return token ? `Bearer ${token}` : null;
+    }
+  }
+  return null;
+}
+
 function route(action: Action, admin = false) {
   return async (request: Request) => {
     const deps = getContainer();
     return handle(async () => {
-      if (admin && !(await deps.adminAuth.isAuthorized(request.headers.get("authorization")))) {
+      if (admin && !(await deps.adminAuth.isAuthorized(adminCredential(request)))) {
         throw new UnauthorizedError();
       }
       return action(deps, request);
@@ -34,6 +56,13 @@ export const purchase = command(cases.PurchasePublicPhotosUseCase);
 export const uploads = command(cases.RequestPhotoUploadBatchUseCase, true);
 export const derivatives = command(cases.ProcessPhotoDerivativesUseCase, true);
 export const anonymize = command(cases.AnonymizeCustomerDataUseCase, true);
+export const createGallery = command(cases.CreateGalleryUseCase, true, 201);
+
+export const listQuotes = route(async (deps) =>
+  json(await new cases.ListQuoteRequestsUseCase(deps).execute()), true);
+
+export const adminGalleries = route(async (deps) =>
+  json(await new cases.ListAdminGalleriesUseCase(deps).execute()), true);
 
 function query(request: Request) {
   return Object.fromEntries(new URL(request.url).searchParams);

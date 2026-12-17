@@ -1,0 +1,412 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { AdminQuoteRequest } from "@/application/dtos/admin";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { Alert } from "../ui/alert";
+import { Badge, type BadgeTone } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { cn } from "../ui/cn";
+import { Spinner } from "../ui/spinner";
+
+interface ColumnDefinition {
+  status: QuoteRequestStatus;
+  label: string;
+  next: Array<{ status: QuoteRequestStatus; label: string }>;
+  highlight?: boolean;
+}
+
+const COLUMNS: ColumnDefinition[] = [
+  {
+    status: QuoteRequestStatus.NEW,
+    label: "Novo Orçamento",
+    next: [
+      { status: QuoteRequestStatus.IN_REVIEW, label: "Iniciar análise" },
+      { status: QuoteRequestStatus.LOST, label: "Perder" },
+    ],
+  },
+  {
+    status: QuoteRequestStatus.IN_REVIEW,
+    label: "Em Análise",
+    next: [
+      { status: QuoteRequestStatus.PROPOSAL_SENT, label: "Proposta enviada" },
+      { status: QuoteRequestStatus.LOST, label: "Perder" },
+    ],
+  },
+  {
+    status: QuoteRequestStatus.PROPOSAL_SENT,
+    label: "Proposta Enviada",
+    next: [
+      { status: QuoteRequestStatus.WON, label: "Marcar ganho" },
+      { status: QuoteRequestStatus.LOST, label: "Perder" },
+    ],
+    highlight: true,
+  },
+  {
+    status: QuoteRequestStatus.WON,
+    label: "Ganho",
+    next: [],
+  },
+  {
+    status: QuoteRequestStatus.LOST,
+    label: "Perdido",
+    next: [],
+  },
+];
+
+const STATUS_TONE: Record<QuoteRequestStatus, BadgeTone> = {
+  [QuoteRequestStatus.NEW]: "soft",
+  [QuoteRequestStatus.IN_REVIEW]: "soft",
+  [QuoteRequestStatus.PROPOSAL_SENT]: "primary",
+  [QuoteRequestStatus.WON]: "primary",
+  [QuoteRequestStatus.LOST]: "muted",
+};
+
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+function formatDate(value: string): string {
+  return dateFormatter.format(new Date(value));
+}
+
+function relativeCreated(value: string): string {
+  const created = new Date(value).getTime();
+  const diffMs = Date.now() - created;
+  if (Number.isNaN(diffMs)) return "";
+  const hours = Math.floor(diffMs / 3_600_000);
+  if (hours < 1) return "Agora";
+  if (hours < 24) return `Há ${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "Ontem";
+  if (days < 30) return `Há ${days} dias`;
+  return formatDate(value);
+}
+
+async function errorMessage(response: Response, fallback: string) {
+  const payload = (await response.json().catch(() => null)) as {
+    message?: string;
+  } | null;
+  return payload?.message ?? fallback;
+}
+
+export function CrmKanban() {
+  const router = useRouter();
+  const [quotes, setQuotes] = useState<AdminQuoteRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const loadQuotes = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/quotes", { cache: "no-store" });
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          await errorMessage(
+            response,
+            "Não foi possível carregar as solicitações de orçamento.",
+          ),
+        );
+        return;
+      }
+      const payload = (await response.json()) as {
+        items: AdminQuoteRequest[];
+      };
+      setQuotes(payload.items);
+    } catch {
+      setError("Falha de conexão ao carregar o CRM.");
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadInitial() {
+      try {
+        const response = await fetch("/api/admin/quotes", {
+          cache: "no-store",
+        });
+        if (!active) return;
+        if (response.status === 401) {
+          router.replace("/admin/login");
+          router.refresh();
+          return;
+        }
+        if (!response.ok) {
+          const message = await errorMessage(
+            response,
+            "Não foi possível carregar as solicitações de orçamento.",
+          );
+          if (active) {
+            setError(message);
+            setLoading(false);
+          }
+          return;
+        }
+        const payload = (await response.json()) as {
+          items: AdminQuoteRequest[];
+        };
+        if (active) {
+          setQuotes(payload.items);
+          setLoading(false);
+        }
+      } catch {
+        if (active) {
+          setError("Falha de conexão ao carregar o CRM.");
+          setLoading(false);
+        }
+      }
+    }
+    void loadInitial();
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<QuoteRequestStatus, AdminQuoteRequest[]>();
+    for (const column of COLUMNS) map.set(column.status, []);
+    for (const quote of quotes) {
+      map.get(quote.status)?.push(quote);
+    }
+    for (const column of COLUMNS) {
+      map.get(column.status)?.sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+    }
+    return map;
+  }, [quotes]);
+
+  const activeCount = quotes.filter(
+    (quote) =>
+      quote.status !== QuoteRequestStatus.WON &&
+      quote.status !== QuoteRequestStatus.LOST,
+  ).length;
+
+  async function moveQuote(id: string, status: QuoteRequestStatus) {
+    setBusyId(id);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/quotes/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quoteRequestId: id, status }),
+      });
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          await errorMessage(
+            response,
+            "Não foi possível movimentar a solicitação.",
+          ),
+        );
+        return;
+      }
+      const updated = (await response.json()) as {
+        id: string;
+        status: QuoteRequestStatus;
+      };
+      setQuotes((current) =>
+        current.map((quote) =>
+          quote.id === updated.id ? { ...quote, status: updated.status } : quote,
+        ),
+      );
+    } catch {
+      setError("Falha de conexão ao movimentar a solicitação.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-gutter-md p-5 md:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+        <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
+          {activeCount} lead(s) ativo(s) · {quotes.length} no total
+        </p>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          loading={loading}
+          onClick={() => void loadQuotes()}
+        >
+          Atualizar
+        </Button>
+      </div>
+
+      {error ? <Alert tone="error">{error}</Alert> : null}
+
+      {loading && quotes.length === 0 ? (
+        <Card className="flex items-center justify-center gap-3 p-8 font-body text-body-md text-on-surface-muted">
+          <Spinner />
+          Carregando CRM...
+        </Card>
+      ) : quotes.length === 0 ? (
+        <Card className="p-6 font-body text-body-md text-on-surface-muted">
+          Nenhuma solicitação de orçamento registrada ainda. Os leads enviados
+          pelo formulário público aparecerão aqui.
+        </Card>
+      ) : (
+        <div className="overflow-x-auto pb-2">
+          <div className="grid grid-cols-1 items-start gap-gutter-md md:grid-cols-2 xl:min-w-[1120px] xl:grid-cols-5">
+            {COLUMNS.map((column) => {
+              const items = grouped.get(column.status) ?? [];
+              return (
+                <section
+                  key={column.status}
+                  aria-label={column.label}
+                  className={cn(
+                    "flex flex-col gap-3 rounded-sm border p-3",
+                    column.highlight
+                      ? "border-primary bg-soft-highlight"
+                      : "border-border bg-surface-subtle",
+                  )}
+                >
+                  <header
+                    className={cn(
+                      "flex items-center justify-between gap-2 border-b px-1 pb-2",
+                      column.highlight
+                        ? "border-primary/20"
+                        : "border-border",
+                    )}
+                  >
+                    <h2
+                      className={cn(
+                        "font-title text-title-md",
+                        column.highlight
+                          ? "text-on-soft-highlight"
+                          : "text-on-surface",
+                      )}
+                    >
+                      {column.label}
+                    </h2>
+                    <span
+                      className={cn(
+                        "rounded-xs border px-2 py-0.5 font-label text-label-sm tabular-nums",
+                        column.highlight
+                          ? "border-primary bg-primary text-on-primary"
+                          : "border-border bg-surface text-on-surface-muted",
+                      )}
+                    >
+                      {items.length}
+                    </span>
+                  </header>
+
+                  {items.length === 0 ? (
+                    <p className="px-1 py-3 font-body text-body-sm text-on-surface-muted">
+                      Nenhum lead nesta etapa.
+                    </p>
+                  ) : (
+                    items.map((quote) => {
+                      const busy = busyId === quote.id;
+                      return (
+                        <article
+                          key={quote.id}
+                          className={cn(
+                            "flex flex-col gap-2 rounded-sm border bg-surface p-3.5",
+                            column.highlight
+                              ? "border-primary/40"
+                              : "border-border",
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-label text-label-sm uppercase tracking-wider text-primary">
+                              {quote.eventType}
+                            </span>
+                            <Badge tone={STATUS_TONE[quote.status]}>
+                              {column.label}
+                            </Badge>
+                          </div>
+                          <h3 className="font-title text-title-md text-on-surface">
+                            {quote.clientName}
+                          </h3>
+                          <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
+                            {formatDate(quote.eventDate)} · {quote.location}
+                          </p>
+                          {quote.message ? (
+                            <p className="line-clamp-2 font-body text-body-sm text-on-surface-muted">
+                              {quote.message}
+                            </p>
+                          ) : null}
+
+                          <div className="flex flex-col gap-1 border-t border-border pt-2 font-body text-body-sm text-on-surface-muted">
+                            <a
+                              href={`mailto:${quote.email}`}
+                              className="truncate hover:text-primary hover:underline"
+                            >
+                              {quote.email}
+                            </a>
+                            <span className="tabular-nums">{quote.phone}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                            <span className="font-body text-body-sm text-on-surface-muted">
+                              {relativeCreated(quote.createdAt)}
+                            </span>
+                            {quote.linkedProposalId ? (
+                              <a
+                                href={`/proposta/${encodeURIComponent(quote.linkedProposalId)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-label text-label-sm text-primary hover:underline"
+                              >
+                                Ver proposta
+                              </a>
+                            ) : null}
+                          </div>
+
+                          {column.next.length > 0 ? (
+                            <div className="flex flex-col gap-2 border-t border-border pt-2">
+                              {column.next.map((transition) => (
+                                <Button
+                                  key={transition.status}
+                                  type="button"
+                                  size="sm"
+                                  variant={
+                                    transition.status ===
+                                    QuoteRequestStatus.LOST
+                                      ? "ghost"
+                                      : "secondary"
+                                  }
+                                  className="min-h-11 w-full"
+                                  loading={busy}
+                                  disabled={busyId !== null && !busy}
+                                  onClick={() =>
+                                    void moveQuote(quote.id, transition.status)
+                                  }
+                                >
+                                  {transition.label}
+                                </Button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

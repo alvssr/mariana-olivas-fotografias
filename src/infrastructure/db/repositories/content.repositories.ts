@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt } from "drizzle-orm";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
@@ -40,6 +40,14 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
       .from(quoteRequests)
       .where(eq(quoteRequests.email, normalized))
       .orderBy(asc(quoteRequests.createdAt));
+    return rows.map(quoteRequestFromRow);
+  }
+
+  async listAll(): Promise<QuoteRequest[]> {
+    const rows = await this.db
+      .select()
+      .from(quoteRequests)
+      .orderBy(desc(quoteRequests.createdAt), asc(quoteRequests.id));
     return rows.map(quoteRequestFromRow);
   }
 

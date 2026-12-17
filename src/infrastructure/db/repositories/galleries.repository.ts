@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, or } from "drizzle-orm";
 import type { Gallery } from "@/domain/entities/gallery";
 import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -44,6 +44,22 @@ export class DrizzleGalleryRepository implements GalleryRepository {
       )
       .orderBy(desc(galleries.createdAt), asc(galleries.id));
     return rows.map(galleryFromRow);
+  }
+
+  async listAll(): Promise<Gallery[]> {
+    const rows = await this.db
+      .select()
+      .from(galleries)
+      .orderBy(desc(galleries.createdAt), asc(galleries.id));
+    return rows.map(galleryFromRow);
+  }
+
+  async countPhotos(galleryId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(galleryPhotos)
+      .where(eq(galleryPhotos.galleryId, galleryId));
+    return row?.total ?? 0;
   }
 
   async findPhotoById(photoId: string): Promise<GalleryPhoto | null> {

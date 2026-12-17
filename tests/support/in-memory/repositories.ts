@@ -63,6 +63,14 @@ export class InMemoryQuoteRequestRepository
     );
   }
 
+  async listAll(): Promise<QuoteRequest[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
   async save(quoteRequest: QuoteRequest): Promise<void> {
     this.items.set(quoteRequest.id, quoteRequest);
   }
@@ -143,6 +151,20 @@ export class InMemoryGalleryRepository
             gallery.status === GalleryStatus.DELIVERED),
       )
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async listAll(): Promise<Gallery[]> {
+    return [...this.galleries.values()].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  async countPhotos(galleryId: string): Promise<number> {
+    return [...this.photos.values()].filter(
+      (photo) => photo.galleryId === galleryId,
+    ).length;
   }
 
   async findPhotoById(photoId: string): Promise<GalleryPhoto | null> {

@@ -1,0 +1,63 @@
+import { Gallery } from "@/domain/entities/gallery";
+import { GalleryType } from "@/domain/enums/gallery-type";
+import { Money } from "@/domain/value-objects/money";
+import {
+  createGalleryInputSchema,
+  createGalleryOutputSchema,
+  type CreateGalleryOutput,
+} from "@/application/dtos/admin";
+import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import type { HasherPort } from "@/application/ports/hasher.port";
+import type { LoggerPort } from "@/application/ports/logger.port";
+import { sanitizeLogContext } from "@/application/ports/logger.port";
+import { generateId } from "@/application/shared/id";
+
+export interface CreateGalleryDeps {
+  galleries: GalleryRepository;
+  hasher: HasherPort;
+  logger: LoggerPort;
+  idFactory?: () => string;
+}
+
+export class CreateGalleryUseCase {
+  constructor(private readonly deps: CreateGalleryDeps) {}
+
+  async execute(rawInput: unknown): Promise<CreateGalleryOutput> {
+    const input = createGalleryInputSchema.parse(rawInput);
+    const idFactory = this.deps.idFactory ?? generateId;
+    const pinHash =
+      input.type === GalleryType.PRIVATE && input.pin
+        ? await this.deps.hasher.hash(input.pin)
+        : undefined;
+
+    const gallery = Gallery.create({
+      id: idFactory("gallery"),
+      type: input.type,
+      title: input.title,
+      pinHash,
+      includedPhotos: input.includedPhotos,
+      extraPhotoUnitPrice: Money.fromCents(input.extraPhotoUnitPriceCents),
+    });
+
+    await this.deps.galleries.save(gallery);
+
+    this.deps.logger.info(
+      "admin.gallery.created",
+      sanitizeLogContext({
+        galleryId: gallery.id,
+        type: gallery.type,
+      }),
+    );
+
+    return createGalleryOutputSchema.parse({
+      id: gallery.id,
+      title: gallery.title,
+      type: gallery.type,
+      status: gallery.status,
+      isPrivate: gallery.isPrivate,
+      includedPhotos: gallery.includedPhotos,
+      extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+      createdAt: gallery.createdAt.toISOString(),
+    });
+  }
+}

@@ -1,6 +1,7 @@
 import type { FinancialDashboard } from "@/application/dtos/admin";
 import { AdminLogoutButton } from "./admin-logout-button";
 import { Badge } from "../ui/badge";
+import { ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 
@@ -76,7 +77,13 @@ export function FinancialDashboardView({
               Dashboard financeiro
             </h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <ButtonLink href="/admin/crm" variant="secondary" size="sm">
+              CRM
+            </ButtonLink>
+            <ButtonLink href="/admin/galerias" variant="secondary" size="sm">
+              Galerias
+            </ButtonLink>
             <Badge tone="soft">Acesso administrativo</Badge>
             <AdminLogoutButton />
           </div>

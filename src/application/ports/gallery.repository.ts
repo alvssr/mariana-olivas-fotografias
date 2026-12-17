@@ -14,6 +14,8 @@ export interface PhotoCursorPage {
 export interface GalleryRepository {
   findById(id: string): Promise<Gallery | null>;
   listPublic(): Promise<Gallery[]>;
+  listAll(): Promise<Gallery[]>;
+  countPhotos(galleryId: string): Promise<number>;
   findPhotoById(photoId: string): Promise<GalleryPhoto | null>;
   findPhotosByGalleryId(
     galleryId: string,
