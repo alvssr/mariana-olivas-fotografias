@@ -24,6 +24,30 @@ describe("parseEnv", () => {
     expect(env.APP_URL).toBe("http://localhost:3000");
   });
 
+  it("aceita endpoint customizado e rediss sem exigir conta R2", () => {
+    const env = parseEnv({
+      ...validEnv,
+      R2_ACCOUNT_ID: undefined,
+      REDIS_URL: "rediss://redis.example.test:6379",
+      S3_ENDPOINT: "https://project.storage.supabase.co/storage/v1/s3",
+      S3_REGION: "us-east-1",
+      S3_FORCE_PATH_STYLE: "true",
+    });
+    expect(env).toMatchObject({
+      S3_ENDPOINT: "https://project.storage.supabase.co/storage/v1/s3",
+      S3_REGION: "us-east-1",
+      S3_FORCE_PATH_STYLE: true,
+    });
+    expect(env.R2_ACCOUNT_ID).toBeUndefined();
+    expect(parseEnv({ ...validEnv, S3_FORCE_PATH_STYLE: "false" }).S3_FORCE_PATH_STYLE).toBe(false);
+  });
+
+  it("exige conta R2 quando não há endpoint e rejeita opções inválidas", () => {
+    expect(() => parseEnv({ ...validEnv, R2_ACCOUNT_ID: undefined })).toThrow(/R2_ACCOUNT_ID/);
+    expect(() => parseEnv({ ...validEnv, S3_ENDPOINT: "ftp://storage.example.test" })).toThrow(/S3_ENDPOINT/);
+    expect(() => parseEnv({ ...validEnv, S3_FORCE_PATH_STYLE: "yes" })).toThrow(/S3_FORCE_PATH_STYLE/);
+  });
+
   it("rejeita JWT_SECRET curto", () => {
     expect(() => parseEnv({ ...validEnv, JWT_SECRET: "curto" })).toThrow(
       /JWT_SECRET/,

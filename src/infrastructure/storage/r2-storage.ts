@@ -25,7 +25,7 @@ function clampTtl(seconds: number | undefined, fallback: number): number {
 }
 
 /**
- * Cloudflare R2 (API compatível com S3). Originais permanecem em bucket
+ * Storage S3-compatível com Cloudflare R2 como padrão. Originais permanecem em bucket
  * privado; o acesso ocorre apenas por URLs assinadas de curta duração
  * (OWASP API1 — IDOR; ADR-0006).
  */
@@ -35,14 +35,20 @@ export class R2StorageAdapter implements StoragePort {
 
   constructor(env: Env) {
     this.bucket = env.R2_BUCKET;
+    const customEndpoint = env.S3_ENDPOINT;
     this.client = new S3Client({
-      region: "auto",
-      endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      region: env.S3_REGION ?? (customEndpoint ? "us-east-1" : "auto"),
+      endpoint: customEndpoint ?? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
       credentials: {
         accessKeyId: env.R2_ACCESS_KEY_ID,
         secretAccessKey: env.R2_SECRET_ACCESS_KEY,
       },
-      forcePathStyle: true,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
+      // Alguns provedores S3-compatíveis não implementam os checksums opcionais do SDK.
+      ...(customEndpoint && {
+        requestChecksumCalculation: "WHEN_REQUIRED",
+        responseChecksumValidation: "WHEN_REQUIRED",
+      }),
     });
   }
 

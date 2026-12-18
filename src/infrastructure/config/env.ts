@@ -23,8 +23,11 @@ export const envSchema = z.object({
   // Redis (rate limiting / sessões)
   REDIS_URL: z.url(),
 
-  // Cloudflare R2 (bucket privado de originais)
-  R2_ACCOUNT_ID: z.string().min(1),
+  // Storage S3-compatível (bucket privado de originais)
+  S3_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
+  S3_REGION: z.string().trim().min(1).optional(),
+  S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  R2_ACCOUNT_ID: z.string().trim().min(1).optional(),
   R2_ACCESS_KEY_ID: z.string().min(1),
   R2_SECRET_ACCESS_KEY: z.string().min(1),
   R2_BUCKET: z.string().min(1),
@@ -35,6 +38,11 @@ export const envSchema = z.object({
   ASAAS_BASE_URL: z.url().default("https://api-sandbox.asaas.com/v3"),
 });
 
+const runtimeEnvSchema = envSchema.refine((env) => env.S3_ENDPOINT || env.R2_ACCOUNT_ID, {
+  path: ["R2_ACCOUNT_ID"],
+  message: "Informe R2_ACCOUNT_ID quando S3_ENDPOINT não estiver configurado.",
+});
+
 export type Env = z.infer<typeof envSchema>;
 
 /**
@@ -42,7 +50,7 @@ export type Env = z.infer<typeof envSchema>;
  * problemas encontrados em uma única mensagem (sem expor valores).
  */
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const result = envSchema.safeParse(source);
+  const result = runtimeEnvSchema.safeParse(source);
   if (!result.success) {
     const issues = result.error.issues
       .map((issue) => `${issue.path.join(".")}: ${issue.message}`)

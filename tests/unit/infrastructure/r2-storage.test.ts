@@ -13,7 +13,7 @@ const originals = "galleries/gallery-1/originals/minha foto.jpg";
 const previews = "galleries/gallery-1/previews/minha foto.jpg";
 const now = new Date("2026-05-01T12:00:00.000Z");
 
-function setup() {
+function setup(overrides: Partial<Env> = {}) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   return new R2StorageAdapter({
@@ -21,6 +21,7 @@ function setup() {
     R2_BUCKET: "test-bucket",
     R2_ACCESS_KEY_ID: "test-access-key",
     R2_SECRET_ACCESS_KEY: "test-signing-secret",
+    ...overrides,
   } as Env);
 }
 
@@ -55,6 +56,7 @@ describe("R2StorageAdapter", () => {
       expect(decodeURIComponent(url.pathname)).toBe(`/test-bucket/${key}`);
       expect(url.searchParams.get("X-Amz-Algorithm")).toBe("AWS4-HMAC-SHA256");
       expect(url.searchParams.get("X-Amz-Expires")).toBe("120");
+      expect(url.searchParams.get("X-Amz-Credential")).toContain("/auto/s3/aws4_request");
       const signature = url.searchParams.get("X-Amz-Signature");
       expect(signature).toMatch(/^[a-f0-9]{64}$/);
       signatures.add(signature!);
@@ -62,6 +64,23 @@ describe("R2StorageAdapter", () => {
       expect(result.url).not.toContain("test-signing-secret");
     }
     expect(signatures.size).toBe(3);
+  });
+
+  it.each([
+    [undefined, "storage.example.test", "/storage/v1/s3/test-bucket"],
+    [false, "test-bucket.storage.example.test", "/storage/v1/s3"],
+  ])("resolve o endpoint customizado com forcePathStyle=%s", async (forcePathStyle, host, path) => {
+    const adapter = setup({
+      R2_ACCOUNT_ID: undefined,
+      S3_ENDPOINT: "https://storage.example.test/storage/v1/s3",
+      S3_REGION: "sa-east-1",
+      S3_FORCE_PATH_STYLE: forcePathStyle,
+    });
+
+    const url = new URL((await adapter.createDownloadUrl({ key: previews })).url);
+    expect(url.hostname).toBe(host);
+    expect(decodeURIComponent(url.pathname)).toBe(`${path}/${previews}`);
+    expect(url.searchParams.get("X-Amz-Credential")).toContain("/sa-east-1/s3/aws4_request");
   });
 
   it("aplica os prazos padrão e limita a validade solicitada", async () => {
