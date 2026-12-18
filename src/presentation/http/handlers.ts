@@ -117,12 +117,10 @@ export const photos = route(async (deps, request) =>
   json(await new cases.ListPublicGalleryPhotosUseCase(deps).execute(query(request))));
 
 export const galleryDetails = route(async (deps, request) => {
-  const params = query(request);
-  const headerPin = request.headers.get("x-gallery-pin");
+  const { galleryId, cursor, limit } = query(request);
+  const pin = request.headers.get("x-gallery-pin") ?? undefined;
   return json(
-    await new cases.GetGalleryDetailsUseCase(deps).execute(
-      headerPin ? { ...params, pin: headerPin } : params,
-    ),
+    await new cases.GetGalleryDetailsUseCase(deps).execute({ galleryId, cursor, limit, pin }),
   );
 });
 
@@ -165,8 +163,13 @@ function verifyPin(deps: AppContainer, body: unknown) {
   return new cases.UnlockGalleryByPinUseCase(deps).execute({ ...credentials, clientKey: "http" });
 }
 
-export const unlock = route(async (deps, request) =>
-  json(await verifyPin(deps, await readJson(request))));
+export const unlock = route(async (deps, request) => {
+  const body = await readJson(request);
+  if (typeof body === "object" && body !== null && "eventName" in body) {
+    return json(await new cases.UnlockGalleryByPinUseCase(deps).executeByEventName(body));
+  }
+  return json(await verifyPin(deps, body));
+});
 
 export const checkout = route(async (deps, request) => {
   const body = await readJson(request);

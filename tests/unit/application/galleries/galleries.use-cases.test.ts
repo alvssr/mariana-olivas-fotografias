@@ -3,6 +3,7 @@ import {
   AccessDeniedError,
   BusinessRuleError,
 } from "@/domain/errors/domain-error";
+import { galleryPinSchema } from "@/application/dtos/galleries";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { NotFoundError, RateLimitExceededError } from "@/application/errors/application-error";
@@ -16,7 +17,51 @@ import {
   createHarness,
 } from "../../../support/in-memory";
 
+describe("Formato do PIN de álbum", () => {
+  it.each(["0194", "01948", "019482"])("aceita %s preservando zeros à esquerda", (pin) => {
+    expect(galleryPinSchema.parse(pin)).toBe(pin);
+  });
+
+  it.each(["123", "1234567", "12a4", "12-4", "12 4", " 1234", "1234 ", "1234\n", "１２３４", 1234])(
+    "rejeita %j no cliente e no servidor",
+    async (pin) => {
+      expect(galleryPinSchema.safeParse(pin).success).toBe(false);
+      const harness = createHarness();
+      const useCase = new UnlockGalleryByPinUseCase({
+        galleries: harness.repositories.galleries,
+        hasher: harness.hasher,
+        rateLimiter: harness.rateLimiter,
+        logger: harness.logger,
+      });
+      await expect(useCase.execute({ galleryId: "gallery-1", pin, clientKey: "http" }))
+        .rejects.toMatchObject({ name: "ZodError" });
+      await expect(useCase.executeByEventName({ eventName: "Evento", pin }))
+        .rejects.toMatchObject({ name: "ZodError" });
+    },
+  );
+});
+
 describe("UnlockGalleryByPinUseCase", () => {
+  it("abre álbum privado pelo nome do evento somente com o PIN correspondente", async () => {
+    const harness = createHarness();
+    harness.repositories.galleries.seedGallery(aDeliveredGallery({ title: "Formatura de João" }));
+    const useCase = new UnlockGalleryByPinUseCase({
+      galleries: harness.repositories.galleries,
+      hasher: harness.hasher,
+      rateLimiter: harness.rateLimiter,
+      logger: harness.logger,
+    });
+
+    const eventName = "  FORMATURA DE JOAO ";
+    const missingAlbum = useCase.executeByEventName({ eventName: "Outro evento", pin: "123456" });
+    await expect(missingAlbum).rejects.toBeInstanceOf(AccessDeniedError);
+    const missingAlbumError = await missingAlbum.catch((error: unknown) => error);
+    await expect(useCase.executeByEventName({ eventName, pin: "014826" }))
+      .rejects.toEqual(missingAlbumError);
+    await expect(useCase.executeByEventName({ eventName, pin: "123456" }))
+      .resolves.toMatchObject({ galleryId: "gallery-1", unlocked: true });
+  });
+
   it("libera galeria com PIN correto", async () => {
     const harness = createHarness();
     harness.repositories.galleries.seedGallery(aDeliveredGallery());

@@ -13,6 +13,9 @@ import {
   type PublicGallerySummary,
   type PurchasePublicPhotosOutput,
 } from "@/application/dtos/public-store";
+import { searchAlbumsByEventName } from "@/application/use-cases/galleries/search-albums";
+import { GalleryLookup } from "../gallery/gallery-lookup";
+import { PrivateGallery } from "../gallery/private-gallery";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button, ButtonLink } from "../ui/button";
@@ -55,6 +58,7 @@ export function PublicStore() {
   const [albumsError, setAlbumsError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
+  const [privateAlbum, setPrivateAlbum] = useState<"closed" | "locked" | "open">("closed");
 
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PublicGalleryPhoto[]>([]);
@@ -239,14 +243,7 @@ export function PublicStore() {
   const totalCents = cart.size * unitPriceCents;
   const cartPhotos = photos.filter((photo) => cart.has(photo.photoId));
   const canRequestDownload = downloadTokenSchema.safeParse(downloadCode.trim()).success;
-  const normalizedQuery = query.trim().toLowerCase();
-  const filteredAlbums = normalizedQuery
-    ? albums.filter(
-        (album) =>
-          album.title.toLowerCase().includes(normalizedQuery) ||
-          album.galleryId.toLowerCase().includes(normalizedQuery),
-      )
-    : albums;
+  const filteredAlbums = searchAlbumsByEventName(albums, query);
 
   async function handleCheckout() {
     if (!selectedAlbum) return;
@@ -335,38 +332,32 @@ export function PublicStore() {
     }
   }
 
-  return (
-    <section className="bg-surface">
+  const discovery = (
+    <section className="bg-surface" hidden={privateAlbum === "open"}>
       <div className="border-b border-border py-6">
         <div className="mx-auto flex max-w-[1320px] flex-col gap-5 px-5 md:px-8 lg:px-12">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div>
-              <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
-                Vitrine de eventos
-              </p>
               <h1 className="font-display text-display-md-mobile text-on-surface md:text-display-md">
-                Loja de álbuns públicos
+                Álbuns de eventos
               </h1>
             </div>
             <div className="w-full md:w-80">
               <Input
-                aria-label="Buscar álbum por nome ou código"
+                aria-label="Buscar pelo nome do evento"
                 type="search"
                 name="albumSearch"
                 value={query}
+                maxLength={128}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Buscar evento ou código"
+                placeholder="Buscar pelo nome do evento"
               />
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <p className="font-body text-body-sm text-on-surface-muted">
-              Escolha um álbum para ver as prévias e montar seu pedido de fotos
-              avulsas.
+              Veja as prévias dos eventos públicos ou abra seu álbum privado com PIN.
             </p>
-            <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
-              Download digital em alta resolução sem marca d&apos;água
-            </span>
           </div>
         </div>
       </div>
@@ -380,7 +371,7 @@ export function PublicStore() {
         ) : null}
 
         {phase === "error" ? (
-          <Alert title="Não foi possível carregar a loja">
+          <Alert title="Não foi possível carregar os álbuns">
             <p>
               {albumsError ??
                 "Ocorreu uma instabilidade ao buscar os álbuns disponíveis."}
@@ -400,27 +391,28 @@ export function PublicStore() {
           </Alert>
         ) : null}
 
-        {phase === "ready" && !selectedAlbumId ? (
-          filteredAlbums.length === 0 ? (
-            <Card className="flex flex-col items-start gap-3 p-6">
-              <p className="font-body text-body-md text-on-surface-muted">
-                {albums.length === 0
-                  ? "Nenhum álbum público está disponível no momento."
-                  : "Nenhum álbum encontrado para essa busca."}
-              </p>
-              {albums.length > 0 ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setQuery("")}
-                >
-                  Limpar busca
-                </Button>
-              ) : null}
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredAlbums.map((album) => (
+        {!selectedAlbumId ? (
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <GalleryLookup onOpen={() => setPrivateAlbum("locked")} />
+            {phase === "ready" && filteredAlbums.length === 0 ? (
+              <Card className="flex flex-col items-start gap-3 p-6">
+                <p className="font-body text-body-md text-on-surface-muted">
+                  {albums.length === 0
+                    ? "Nenhum álbum público está disponível no momento."
+                    : "Nenhum álbum público encontrado para essa busca."}
+                </p>
+                {albums.length > 0 ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setQuery("")}
+                  >
+                    Limpar busca
+                  </Button>
+                ) : null}
+              </Card>
+            ) : null}
+            {filteredAlbums.map((album) => (
                 <article
                   key={album.galleryId}
                   className="flex flex-col overflow-hidden rounded-sm border border-border bg-surface transition-colors duration-200 hover:border-primary"
@@ -473,9 +465,8 @@ export function PublicStore() {
                     </div>
                   </div>
                 </article>
-              ))}
-            </div>
-          )
+            ))}
+          </div>
         ) : null}
 
         {selectedAlbum ? (
@@ -873,5 +864,27 @@ export function PublicStore() {
         </div>
       ) : null}
     </section>
+  );
+
+  return (
+    <>
+      {discovery}
+      {privateAlbum !== "closed" ? (
+        <>
+          {privateAlbum === "open" ? (
+            <div className="mx-auto max-w-[1440px] px-5 py-4 md:px-8 lg:px-12">
+              <Button variant="secondary" onClick={() => setPrivateAlbum("closed")}>
+                Voltar aos álbuns
+              </Button>
+            </div>
+          ) : null}
+          <PrivateGallery
+            initialEventName={query}
+            onClose={() => setPrivateAlbum("closed")}
+            onOpened={() => setPrivateAlbum("open")}
+          />
+        </>
+      ) : null}
+    </>
   );
 }

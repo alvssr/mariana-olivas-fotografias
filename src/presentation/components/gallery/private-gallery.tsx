@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import {
   finalizeSelectionCheckoutOutputSchema,
+  galleryPinSchema,
   getGalleryDetailsOutputSchema,
   requestOriginalDownloadOutputSchema,
   unlockGalleryOutputSchema,
@@ -30,7 +32,6 @@ type Phase =
 type FilterMode = "all" | "selected";
 type PaymentChoice = "PIX" | "CREDIT_CARD";
 
-const PIN_PATTERN = /^\d{4,6}$/;
 const emailSchema = z.email("Informe um e-mail válido.");
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -89,8 +90,21 @@ function HeartIcon({ filled }: { filled: boolean }) {
   );
 }
 
-export function PrivateGallery({ galleryId }: { galleryId: string }) {
-  const [phase, setPhase] = useState<Phase>(galleryId ? "locked" : "not-found");
+export function PrivateGallery({
+  galleryId: initialGalleryId,
+  initialEventName,
+  onClose,
+  onOpened,
+}: {
+  galleryId?: string;
+  initialEventName?: string;
+  onClose?: () => void;
+  onOpened?: () => void;
+}) {
+  const router = useRouter();
+  const [galleryId, setGalleryId] = useState(initialGalleryId ?? "");
+  const [eventName, setEventName] = useState(initialEventName ?? "");
+  const [phase, setPhase] = useState<Phase>("locked");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
@@ -111,13 +125,26 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const clientKeyRef = useRef<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
+
+  const showAccessDialog = phase === "locked" || phase === "unlocking";
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (showAccessDialog && dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  }, [showAccessDialog]);
+
+  function closeAccessDialog() {
+    if (onClose) onClose();
+    else router.replace("/galeria");
+  }
 
   const loadGallery = useCallback(
     async (
       pinToUse: string,
-      options: { keepSelection: boolean; silent?: boolean },
+      options: { keepSelection: boolean; silent?: boolean; openedGalleryId?: string },
     ) => {
       if (!options.silent) {
         setPhase("loading");
@@ -125,7 +152,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
       }
       try {
         const url = new URL("/api/galleries/details", window.location.origin);
-        url.searchParams.set("galleryId", galleryId);
+        url.searchParams.set("galleryId", options.openedGalleryId ?? galleryId);
         url.searchParams.set("limit", "100");
         const response = await fetch(url.toString(), {
           cache: "no-store",
@@ -191,25 +218,22 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = pin.trim();
-    if (!PIN_PATTERN.test(trimmed)) {
-      setPinError("Digite o PIN de 4 a 6 dígitos enviado pelo estúdio.");
+    const parsedPin = galleryPinSchema.safeParse(pin);
+    if (!parsedPin.success) {
+      setPinError(parsedPin.error.issues[0]?.message ?? "PIN inválido.");
       return;
     }
     setPinError(null);
     setRateLimitSeconds(null);
-    if (!clientKeyRef.current) {
-      clientKeyRef.current = createKey(`gallery-${galleryId}`);
-    }
+    const target = initialGalleryId ? { galleryId: initialGalleryId } : { eventName };
     setPhase("unlocking");
     try {
       const response = await fetch("/api/galleries/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          galleryId,
-          pin: trimmed,
-          clientKey: clientKeyRef.current,
+          ...target,
+          pin: parsedPin.data,
         }),
       });
       const body: unknown = await response.json().catch(() => null);
@@ -240,8 +264,12 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
         setPhase("locked");
         return;
       }
-      setUnlockedPin(trimmed);
-      await loadGallery(trimmed, { keepSelection: false });
+      const openedGalleryId = parsed.data.galleryId;
+      setGalleryId(openedGalleryId);
+      setUnlockedPin(parsedPin.data);
+      setPin("");
+      onOpened?.();
+      await loadGallery(parsedPin.data, { keepSelection: false, openedGalleryId });
     } catch {
       setPinError(
         "Falha de conexão ao validar o PIN. Verifique sua internet e tente novamente.",
@@ -404,111 +432,67 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [lightboxIndex, items.length]);
 
-  if (phase === "locked" || phase === "unlocking") {
+  if (showAccessDialog) {
     return (
-      <section className="grid min-h-[calc(100vh-80px)] grid-cols-1 lg:grid-cols-12">
-        <div className="relative flex flex-col justify-end overflow-hidden bg-primary p-6 text-on-primary md:p-12 lg:col-span-7">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-soft-highlight/10 blur-3xl"
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="gallery-pin-title"
+        className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-sm border border-border bg-surface p-6 text-on-surface backdrop:bg-on-surface/60 md:p-8"
+        onCancel={(event) => {
+          event.preventDefault();
+          closeAccessDialog();
+        }}
+      >
+        <h1 id="gallery-pin-title" className="font-headline text-headline-md">
+          Abrir álbum privado
+        </h1>
+        <form className="mt-4 flex flex-col gap-4" onSubmit={handleUnlock}>
+          {!initialGalleryId ? (
+            <Input
+              label="Nome completo do evento ou código da galeria"
+              name="eventName"
+              value={eventName}
+              onChange={(event) => setEventName(event.target.value)}
+              maxLength={128}
+              required
+            />
+          ) : null}
+          <Input
+            label="PIN de acesso"
+            name="pin"
+            type={showPin ? "text" : "password"}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={pin}
+            onChange={(event) => {
+              setPin(event.target.value);
+              setPinError(null);
+            }}
+            error={pinError ?? undefined}
+            hint="Digite os 4 a 6 dígitos enviados pelo estúdio."
           />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-32 right-0 size-96 rounded-full border border-secondary/30"
-          />
-          <div className="relative z-10 max-w-md rounded-sm border border-white/15 bg-primary-hover/80 p-6 backdrop-blur-sm">
-            <p className="font-label text-label-sm uppercase tracking-[0.2em] text-secondary">
-              Galeria privada
-            </p>
-            <h1 className="mt-2 font-display text-display-md-mobile text-on-primary md:text-display-md">
-              Suas fotos, com acesso protegido
-            </h1>
-            <p className="mt-3 font-body text-body-md text-on-primary/80">
-              Cada ensaio tem um PIN exclusivo enviado pelo estúdio. Aqui você
-              visualiza as prévias, seleciona suas favoritas e libera o download
-              em alta resolução.
-            </p>
+          {rateLimitSeconds ? (
+            <Alert tone="error" title="Muitas tentativas de PIN">
+              <p>Aguarde {Math.ceil(rateLimitSeconds / 60)} minuto(s) e tente novamente.</p>
+            </Alert>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setShowPin((value) => !value)}
+            className="min-h-11 self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {showPin ? "Ocultar PIN" : "Mostrar PIN"}
+          </button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={closeAccessDialog}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={phase === "unlocking"}>
+              Entrar no álbum
+            </Button>
           </div>
-        </div>
-
-        <div className="flex flex-col justify-center bg-surface px-5 py-12 md:px-12 lg:col-span-5 lg:px-14">
-          <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-            <div className="flex flex-col gap-2">
-              <span className="font-label text-label-md uppercase tracking-[0.2em] text-primary">
-                Área do cliente
-              </span>
-              <h2 className="font-display text-display-md-mobile text-on-surface md:text-display-md">
-                Acesse sua galeria
-              </h2>
-              <p className="font-body text-body-md text-on-surface-muted">
-                Insira o PIN recebido por e-mail para visualizar, selecionar suas
-                fotografias favoritas e liberar o download em alta resolução.
-              </p>
-            </div>
-
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={handleUnlock}
-              noValidate
-            >
-              <Input
-                label="PIN de acesso"
-                name="pin"
-                type={showPin ? "text" : "password"}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={pin}
-                onChange={(event) => {
-                  setPin(event.target.value.replace(/\D/g, ""));
-                  setPinError(null);
-                }}
-                placeholder="••••••"
-                error={pinError ?? undefined}
-                hint="O PIN de 4 a 6 dígitos está no e-mail de entrega enviado pelo estúdio."
-              />
-
-              {rateLimitSeconds ? (
-                <Alert tone="error" title="Muitas tentativas de PIN">
-                  <p>
-                    Por segurança, aguarde{" "}
-                    {Math.ceil(rateLimitSeconds / 60)} minuto(s) antes de tentar
-                    novamente.
-                  </p>
-                </Alert>
-              ) : null}
-
-              <button
-                type="button"
-                onClick={() => setShowPin((value) => !value)}
-                className="self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {showPin ? "Ocultar PIN" : "Mostrar PIN"}
-              </button>
-
-              <Button
-                type="submit"
-                size="lg"
-                fullWidth
-                loading={phase === "unlocking"}
-              >
-                {phase === "unlocking" ? "Validando PIN..." : "Entrar na galeria"}
-              </Button>
-            </form>
-
-            <p className="border-t border-border pt-4 font-body text-body-sm text-on-surface-muted">
-              Precisa recuperar seu PIN? Fale com o estúdio em{" "}
-              <a
-                href="mailto:contato@marianaolivas.com.br"
-                className="font-label text-label-md text-primary underline underline-offset-4"
-              >
-                contato@marianaolivas.com.br
-              </a>
-              .
-            </p>
-          </div>
-        </div>
-      </section>
+        </form>
+      </dialog>
     );
   }
 

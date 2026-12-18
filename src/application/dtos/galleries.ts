@@ -10,13 +10,17 @@ import { paymentMethodSchema } from "./proposals";
 
 export const galleryPinSchema = z
   .string()
-  .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos numéricos.");
+  .regex(/^[0-9]{4,6}$/, "PIN deve conter de 4 a 6 dígitos numéricos.");
 
 export const unlockGalleryInputSchema = z.object({
   galleryId: idSchema,
   pin: galleryPinSchema,
   clientKey: z.string().trim().min(1).max(200),
 });
+
+export const unlockGalleryByEventInputSchema = unlockGalleryInputSchema
+  .omit({ galleryId: true, clientKey: true })
+  .extend({ eventName: idSchema });
 
 export type UnlockGalleryInput = z.infer<typeof unlockGalleryInputSchema>;
 
