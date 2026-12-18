@@ -1,18 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
+import { redirectToAdmin, requestAdminLogin } from "./admin-login-client";
 
 export function AdminLoginForm() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -22,30 +21,17 @@ export function AdminLoginForm() {
     }
     submittingRef.current = true;
     setError(null);
-    setLoading(true);
+    setIsSubmitting(true);
     try {
-      const response = await fetch("/api/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as {
-          message?: string;
-        } | null;
-        setError(payload?.message ?? "Não foi possível autenticar.");
-        submittingRef.current = false;
-        setLoading(false);
+      const result = await requestAdminLogin({ email, password });
+      if (!result.ok) {
+        setError(result.message);
         return;
       }
-      await response.json().catch(() => null);
-      router.replace("/admin");
-      router.refresh();
-    } catch {
+      redirectToAdmin();
+    } finally {
       submittingRef.current = false;
-      setLoading(false);
-      setError("Falha de conexão. Tente novamente.");
+      setIsSubmitting(false);
     }
   }
 
@@ -93,7 +79,7 @@ export function AdminLoginForm() {
           autoComplete="current-password"
           required
         />
-        <Button type="submit" fullWidth loading={loading}>
+        <Button type="submit" fullWidth loading={isSubmitting}>
           Entrar no painel
         </Button>
       </form>
