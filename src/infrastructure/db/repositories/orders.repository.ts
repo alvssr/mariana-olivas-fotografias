@@ -2,8 +2,12 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Order } from "@/domain/entities/order";
 import type { Transaction } from "@/domain/entities/transaction";
+import { OrderStatus } from "@/domain/enums/order-status";
+import type { OrderType } from "@/domain/enums/order-type";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Email } from "@/domain/value-objects/email";
 import type {
+  OrderDashboardTotals,
   OrderListFilter,
   OrderRepository,
 } from "@/application/ports/order.repository";
@@ -115,6 +119,51 @@ export class DrizzleOrderRepository implements OrderRepository {
     return this.attachItems(rows);
   }
 
+  async summarizeForDashboard(filter?: OrderListFilter): Promise<OrderDashboardTotals> {
+    // Uma linha por pedido antes da contagem evita contar cada item como uma venda.
+    const perOrder = this.db
+      .select({
+        origin: orders.type,
+        status: orders.status,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
+        cents: sql`coalesce(sum(${orderItems.unitPriceCents}::numeric * ${orderItems.quantity}), 0)`.as("cents"),
+      })
+      .from(orders)
+      .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
+      .where(and(...dateRange(orders.createdAt, filter)))
+      .groupBy(orders.id)
+      .as("per_order");
+
+    const paid = sql`${perOrder.paidAt} is not null`;
+    const receivable = inArray(perOrder.status, [OrderStatus.PENDING, OrderStatus.AWAITING_PAYMENT]);
+    const rows = await this.db
+      .select({
+        origin: perOrder.origin,
+        paidOrders: sql`count(*) filter (where ${paid})`.mapWith(Number),
+        grossCents: sql`coalesce(sum(${perOrder.cents}) filter (where ${paid}), 0)`.mapWith(Number),
+        receivableCents: sql`coalesce(sum(${perOrder.cents}) filter (where ${receivable}), 0)`.mapWith(Number),
+      })
+      .from(perOrder)
+      .groupBy(perOrder.origin)
+      .orderBy(sql`min(${perOrder.createdAt}) filter (where ${paid})`, asc(perOrder.origin));
+
+    const totals: OrderDashboardTotals = { grossCents: 0, receivableCents: 0, paidOrders: 0, revenueByOrigin: [] };
+    for (const row of rows) {
+      totals.grossCents += row.grossCents;
+      totals.receivableCents += row.receivableCents;
+      totals.paidOrders += row.paidOrders;
+      if (row.paidOrders > 0) {
+        totals.revenueByOrigin.push({
+          origin: row.origin as OrderType,
+          orders: row.paidOrders,
+          grossCents: row.grossCents,
+        });
+      }
+    }
+    return totals;
+  }
+
   async save(order: Order): Promise<void> {
     const row = orderToRow(order);
     await this.db
@@ -214,6 +263,14 @@ export class DrizzleTransactionRepository implements TransactionRepository {
           .from(transactions)
           .orderBy(asc(transactions.createdAt));
     return rows.map(transactionFromRow);
+  }
+
+  async sumRefundedCents(filter?: TransactionListFilter): Promise<number> {
+    const [row] = await this.db
+      .select({ cents: sql`coalesce(sum(${transactions.amountCents}), 0)`.mapWith(Number) })
+      .from(transactions)
+      .where(and(eq(transactions.status, TransactionStatus.REFUNDED), ...dateRange(transactions.createdAt, filter)));
+    return row?.cents ?? 0;
   }
 
   async save(transaction: Transaction): Promise<void> {

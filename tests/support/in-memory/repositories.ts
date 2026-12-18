@@ -7,6 +7,9 @@ import type { QuoteRequest } from "@/domain/entities/quote-request";
 import type { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { OrderStatus } from "@/domain/enums/order-status";
+import type { OrderType } from "@/domain/enums/order-type";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Email } from "@/domain/value-objects/email";
 import type {
   GalleryRepository,
@@ -14,6 +17,7 @@ import type {
   PhotoCursorPageOptions,
 } from "@/application/ports/gallery.repository";
 import type {
+  OrderDashboardTotals,
   OrderListFilter,
   OrderRepository,
 } from "@/application/ports/order.repository";
@@ -366,6 +370,31 @@ export class InMemoryOrderRepository
     );
   }
 
+  async summarizeForDashboard(filter?: OrderListFilter): Promise<OrderDashboardTotals> {
+    const totals: OrderDashboardTotals = { grossCents: 0, receivableCents: 0, paidOrders: 0, revenueByOrigin: [] };
+    const byOrigin = new Map<OrderType, OrderDashboardTotals["revenueByOrigin"][number]>();
+    const orders = [...this.items.values()]
+      .filter((order) => inRange(order.createdAt, filter))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.type.localeCompare(b.type));
+
+    for (const order of orders) {
+      const cents = order.total.toCents();
+      if (order.status === OrderStatus.PENDING || order.status === OrderStatus.AWAITING_PAYMENT) {
+        totals.receivableCents += cents;
+      }
+      if (!order.paidAt) continue;
+      totals.grossCents += cents;
+      totals.paidOrders++;
+      const origin = byOrigin.get(order.type) ?? { origin: order.type, orders: 0, grossCents: 0 };
+      origin.orders++;
+      origin.grossCents += cents;
+      byOrigin.set(order.type, origin);
+    }
+
+    totals.revenueByOrigin = [...byOrigin.values()];
+    return totals;
+  }
+
   async save(order: Order): Promise<void> {
     this.items.set(order.id, order);
   }
@@ -420,6 +449,12 @@ export class InMemoryTransactionRepository
     return [...this.items.values()].filter((transaction) =>
       inRange(transaction.createdAt, filter),
     );
+  }
+
+  async sumRefundedCents(filter?: TransactionListFilter): Promise<number> {
+    return [...this.items.values()]
+      .filter((transaction) => transaction.status === TransactionStatus.REFUNDED && inRange(transaction.createdAt, filter))
+      .reduce((total, transaction) => total + transaction.amount.toCents(), 0);
   }
 
   async save(transaction: Transaction): Promise<void> {

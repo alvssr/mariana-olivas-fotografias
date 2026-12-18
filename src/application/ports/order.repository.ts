@@ -1,8 +1,16 @@
 import type { Order } from "@/domain/entities/order";
+import type { OrderType } from "@/domain/enums/order-type";
 
 export interface OrderListFilter {
   from?: Date;
   to?: Date;
+}
+
+export interface OrderDashboardTotals {
+  grossCents: number;
+  receivableCents: number;
+  paidOrders: number;
+  revenueByOrigin: Array<{ origin: OrderType; orders: number; grossCents: number }>;
 }
 
 export interface OrderRepository {
@@ -12,5 +20,6 @@ export interface OrderRepository {
   setDownloadToken(orderId: string, token: string): Promise<void>;
   findByClientEmail(email: string): Promise<Order[]>;
   list(filter?: OrderListFilter): Promise<Order[]>;
+  summarizeForDashboard(filter?: OrderListFilter): Promise<OrderDashboardTotals>;
   save(order: Order): Promise<void>;
 }

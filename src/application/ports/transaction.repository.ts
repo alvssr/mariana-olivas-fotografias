@@ -10,5 +10,6 @@ export interface TransactionRepository {
   findByExternalId(externalId: string): Promise<Transaction | null>;
   findByOrderId(orderId: string): Promise<Transaction[]>;
   list(filter?: TransactionListFilter): Promise<Transaction[]>;
+  sumRefundedCents(filter?: TransactionListFilter): Promise<number>;
   save(transaction: Transaction): Promise<void>;
 }

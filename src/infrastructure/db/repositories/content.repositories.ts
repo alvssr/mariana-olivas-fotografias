@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
@@ -142,13 +142,18 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
     }
     if (options.cursor) {
       const [cursor] = await this.db
-        .select({ id: portfolioItems.id, createdAt: portfolioItems.createdAt })
+        .select({ id: portfolioItems.id, createdAt: sql<string>`${portfolioItems.createdAt}::text` })
         .from(portfolioItems)
         .where(eq(portfolioItems.id, options.cursor))
         .limit(1);
       if (cursor) {
+        // Preserva a precisão do PostgreSQL no cursor, inclusive submilissegundos.
+        const cursorCreatedAt = sql`${cursor.createdAt}::timestamptz`;
         conditions.push(
-          gt(portfolioItems.createdAt, cursor.createdAt),
+          or(
+            gt(portfolioItems.createdAt, cursorCreatedAt),
+            and(eq(portfolioItems.createdAt, cursorCreatedAt), gt(portfolioItems.id, cursor.id)),
+          )!,
         );
       }
     }

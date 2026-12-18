@@ -177,24 +177,36 @@ export class DrizzleGalleryRepository implements GalleryRepository {
   }
 
   async savePhotos(photos: readonly GalleryPhoto[]): Promise<void> {
+    if (!photos.length) return;
+    const rowsById = new Map<string, ReturnType<typeof galleryPhotoToRow>>();
     for (const photo of photos) {
       const row = galleryPhotoToRow(photo);
-      await this.db
-        .insert(galleryPhotos)
-        .values(row)
-        .onConflictDoUpdate({
-          target: galleryPhotos.id,
-          set: {
-            galleryId: row.galleryId,
-            fileName: row.fileName,
-            originalKey: row.originalKey,
-            previewKey: row.previewKey,
-            width: row.width,
-            height: row.height,
-            displayOrder: row.displayOrder,
-          },
-        });
+      const first = rowsById.get(row.id);
+      // IDs repetidos mantêm o estado da primeira inserção e os metadados mais recentes.
+      rowsById.set(row.id, first ? {
+        ...row,
+        selected: first.selected,
+        paid: first.paid,
+        includedInPackage: first.includedInPackage,
+        orderId: first.orderId,
+      } : row);
     }
+
+    await this.db
+      .insert(galleryPhotos)
+      .values([...rowsById.values()])
+      .onConflictDoUpdate({
+        target: galleryPhotos.id,
+        set: {
+          galleryId: sql`excluded.gallery_id`,
+          fileName: sql`excluded.file_name`,
+          originalKey: sql`excluded.original_key`,
+          previewKey: sql`excluded.preview_key`,
+          width: sql`excluded.width`,
+          height: sql`excluded.height`,
+          displayOrder: sql`excluded.display_order`,
+        },
+      });
   }
 
   async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {

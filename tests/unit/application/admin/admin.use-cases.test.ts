@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -61,9 +61,13 @@ describe("GetFinancialDashboardUseCase", () => {
   }
 
   it("calcula KPIs brutos, líquidos, saldo e ticket médio", async () => {
-    const { useCase } = setup();
+    const { harness, useCase } = setup();
+    const listOrders = vi.spyOn(harness.repositories.orders, "list");
+    const listTransactions = vi.spyOn(harness.repositories.transactions, "list");
 
     const output = await useCase.execute({ format: "json" });
+    expect(listOrders).not.toHaveBeenCalled();
+    expect(listTransactions).not.toHaveBeenCalled();
     if (output.format !== "json") throw new Error("formato inesperado");
 
     expect(output.dashboard.grossRevenueCents).toBe(5000);
@@ -79,9 +83,13 @@ describe("GetFinancialDashboardUseCase", () => {
   });
 
   it("exporta extrato CSV", async () => {
-    const { useCase } = setup();
+    const { harness, useCase } = setup();
+    const summarize = vi.spyOn(harness.repositories.orders, "summarizeForDashboard");
+    const sumRefunded = vi.spyOn(harness.repositories.transactions, "sumRefundedCents");
 
     const output = await useCase.execute({ format: "csv" });
+    expect(summarize).not.toHaveBeenCalled();
+    expect(sumRefunded).not.toHaveBeenCalled();
     if (output.format !== "csv") throw new Error("formato inesperado");
 
     expect(output.csv.split("\n")[0]).toBe(
