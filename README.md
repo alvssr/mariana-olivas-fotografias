@@ -2,24 +2,29 @@
 
 ## Resumo executivo
 
-Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, descoberta unificada de álbuns, área do cliente para álbuns privados, loja de fotos de eventos públicos e painel administrativo.
+Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, área do cliente para álbuns privados, loja de fotos de eventos públicos e painel administrativo. A descoberta unificada de álbuns em `/galeria` está prevista no ADR-0008 e ainda pendente de implementação.
 
 ## Principais funcionalidades
 
-- Cadastro de pedidos de orçamento com consentimento de privacidade e atualização de status.
-- Criação e aceite de propostas, com geração de cobrança do sinal.
-- Propostas comerciais acessadas por link único e opaco (`/proposta/[token]`), protegidas por PIN alfanumérico enviado separadamente, com validade de 7 dias, revogação/regeneração, versionamento (`v1`, `v2`...) e auditoria de visualização/resposta integrada ao Kanban.
+### Implementadas
+
+- Cadastro de pedidos de orçamento com consentimento de privacidade, validação de e-mail/telefone e atualização de status.
+- Criação, envio e aceite de propostas por identificador (`/proposta/[id]`), com geração de cobrança do sinal.
 - Acesso a álbuns privados com PIN exclusivamente numérico e limitação de tentativas.
 - Álbuns privados no modelo cota + excedente: seleção livre além da cota, cálculo automático da diferença e checkout idempotente.
-- Descoberta unificada de álbuns em página única com busca por nome do evento, separando públicos (títulos claros de evento) e privados (desbloqueio por modal de PIN).
 - Álbuns públicos de eventos com venda por valor unitário por foto; todas as imagens públicas e prévias ampliadas (lightbox) exibem marca d’água.
-- Feedback pós-download exclusivo de álbuns privados, com link único sem login e moderação obrigatória no painel administrativo.
 - Upload em lote, geração de prévias com marca d’água e emissão de links temporários para originais.
 - Integração com webhooks de pagamento Asaas, verificação de autenticidade e processamento idempotente.
-- Dashboard financeiro em JSON ou CSV e anonimização de dados de clientes.
+- Dashboard financeiro em JSON ou CSV, com evolução da receita líquida dos últimos 6 meses, extrato filtrável por status, método e origem e exportação CSV da consulta filtrada; anonimização de dados de clientes.
 - Autorização JWT para operações administrativas.
 
-As regras normativas de álbuns, propostas/CRM, feedback, privacidade e fidelidade visual estão consolidadas em [`docs/RULES.md`](docs/RULES.md). Itens de evolução aprovada podem estar em implementação; em caso de dúvida, o ADR específico prevalece.
+### Planejadas / pendentes (decisões normativas)
+
+- **Propostas por link opaco e versionamento (ADR-0009):** acesso por `/proposta/[token]` com token opaco, PIN alfanumérico separado, validade de 7 dias, revogação/regeneração, versionamento (`v1`, `v2`...) e auditoria de visualização/resposta integrada ao Kanban. O código atual ainda expõe a proposta por ID e não implementa esses fluxos.
+- **Descoberta unificada de álbuns (ADR-0008):** página única `/galeria` com busca por nome do evento, listando álbuns públicos e privados (estes com desbloqueio por modal de PIN) e tornando `/loja` alias/redirecionamento. Hoje `/galeria` atende apenas a área da galeria privada e `/loja` mantém a loja pública.
+- **Feedback pós-download e prova social (ADR-0010):** gatilho exclusivo de álbum privado após download, link único sem login em `/feedback/[token]` e moderação obrigatória no painel administrativo. Ainda não implementado.
+
+As regras normativas de álbuns, propostas/CRM, feedback, privacidade e fidelidade visual estão consolidadas em [`docs/RULES.md`](docs/RULES.md). Itens aprovados ainda não implementados estão marcados como pendentes; em caso de dúvida, o ADR específico prevalece.
 
 ## Stack tecnológica
 
@@ -167,7 +172,7 @@ Envie JSON nas requisições POST e PATCH. Use parâmetros de consulta nas requi
 | `POST` | `/api/webhooks/payments` | Processar webhook Asaas autenticado. |
 | `POST` | `/api/admin/login` | Iniciar sessão administrativa. |
 | `POST` | `/api/admin/logout` | Apagar o cookie da sessão administrativa. |
-| `GET` | `/api/admin/dashboard` | Consultar dashboard ou exportar CSV (admin). |
+| `GET` | `/api/admin/dashboard` | Consultar dashboard (evolução mensal e extrato filtrável por `status`, `method` e `origin`) ou exportar CSV da consulta filtrada (admin). |
 | `GET` / `POST` | `/api/admin/galleries` | Listar ou criar galerias (admin). |
 | `POST` | `/api/admin/uploads` | Emitir URLs assinadas para upload em lote (admin). |
 | `POST` | `/api/admin/derivatives` | Gerar prévias com marca d’água (admin). |

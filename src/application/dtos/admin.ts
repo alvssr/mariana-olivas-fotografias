@@ -3,6 +3,8 @@ import { MAX_PHOTOS_PER_UPLOAD_BATCH, MAX_PHOTO_UPLOAD_BYTES } from "@/applicati
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { dateInputSchema, idSchema } from "./common";
 import { quoteRequestStatusSchema } from "./quotes";
 
@@ -11,6 +13,9 @@ export const financialDashboardInputSchema = z
     from: dateInputSchema.optional(),
     to: dateInputSchema.optional(),
     format: z.enum(["json", "csv"]).default("json"),
+    status: z.enum(TransactionStatus).optional(),
+    method: z.enum(PaymentMethod).optional(),
+    origin: z.enum(OrderType).optional(),
   })
   .refine(
     (value) =>
@@ -29,6 +34,27 @@ export const revenueByOriginSchema = z.object({
 });
 
 export type RevenueByOrigin = z.infer<typeof revenueByOriginSchema>;
+
+export const monthlyNetRevenueSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  netCents: z.number().int(),
+  netFormatted: z.string(),
+});
+
+export type MonthlyNetRevenue = z.infer<typeof monthlyNetRevenueSchema>;
+
+export const statementEntrySchema = z.object({
+  id: z.string(),
+  orderId: z.string(),
+  createdAt: z.iso.datetime(),
+  origin: z.enum(OrderType).nullable(),
+  method: z.enum(PaymentMethod),
+  status: z.enum(TransactionStatus),
+  amountCents: z.number().int(),
+  amountFormatted: z.string(),
+});
+
+export type StatementEntry = z.infer<typeof statementEntrySchema>;
 
 export const financialDashboardSchema = z.object({
   period: z.object({
@@ -49,6 +75,8 @@ export const financialDashboardSchema = z.object({
   averageTicketFormatted: z.string(),
   paidOrders: z.number().int().nonnegative(),
   revenueByOrigin: z.array(revenueByOriginSchema),
+  monthlyNetRevenue: z.array(monthlyNetRevenueSchema),
+  statement: z.array(statementEntrySchema),
 });
 
 export type FinancialDashboard = z.infer<typeof financialDashboardSchema>;

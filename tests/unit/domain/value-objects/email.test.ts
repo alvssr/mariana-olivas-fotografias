@@ -31,6 +31,27 @@ describe("Email", () => {
     expect(() => Email.create("a@.com")).toThrow(InvalidEmailError);
   });
 
+  it("rejeita rótulos de domínio iniciados ou terminados por hífen", () => {
+    expect(() => Email.create("ana@-studio.com")).toThrow(InvalidEmailError);
+    expect(() => Email.create("ana@studio-.com")).toThrow(InvalidEmailError);
+    expect(() => Email.create("ana@studio.-com")).toThrow(InvalidEmailError);
+  });
+
+  it("aceita hífen interno em rótulo de domínio", () => {
+    expect(Email.create("ana@my-studio.com.br").value).toBe(
+      "ana@my-studio.com.br",
+    );
+  });
+
+  it("rejeita rótulo de domínio com mais de 63 caracteres", () => {
+    expect(() =>
+      Email.create(`ana@${"a".repeat(64)}.com`),
+    ).toThrow(InvalidEmailError);
+    expect(() =>
+      Email.create(`ana@${"a".repeat(63)}.com`),
+    ).not.toThrow();
+  });
+
   it("rejeita e-mail acima de 254 caracteres", () => {
     const long = `${"a".repeat(250)}@b.com`;
     expect(() => Email.create(long)).toThrow(InvalidEmailError);

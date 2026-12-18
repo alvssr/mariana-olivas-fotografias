@@ -20,11 +20,14 @@ import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { Money } from "@/domain/value-objects/money";
 import { getContainer } from "@/infrastructure/composition/container";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
 import {
-  aDeliveredGallery, aGallery, aPhoto, aProposal, anOrder, aPaidOrder, aQuoteRequest, createHarness, InMemoryPortfolioRepository,
+  aDeliveredGallery, aGallery, aPhoto, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness, InMemoryPortfolioRepository,
 } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
@@ -268,6 +271,53 @@ it("exige JWT administrativo válido", async () => {
     headers: { authorization: `Bearer ${token}` },
   }));
   expect(result.status).toBe(200);
+});
+
+it("filtra extrato do dashboard e exporta CSV filtrado", async () => {
+  h.repositories.orders.seed(
+    aPaidOrder({ id: "order-package", type: OrderType.PACKAGE }),
+    aPaidOrder({ id: "order-album", type: OrderType.ALBUM }),
+  );
+  const card = aTransaction({
+    id: "tx-card",
+    orderId: "order-package",
+    amount: Money.fromCents(3000),
+    method: PaymentMethod.CREDIT_CARD,
+    externalId: "pay_card",
+  });
+  card.markPaid(h.now());
+  const pix = aTransaction({
+    id: "tx-pix",
+    orderId: "order-album",
+    amount: Money.fromCents(2000),
+    method: PaymentMethod.PIX,
+    externalId: "pay_pix",
+  });
+  pix.markPaid(h.now());
+  h.repositories.transactions.seed(card, pix);
+
+  const token = await new SignJWT({ role: "admin" }).setSubject("studio")
+    .setExpirationTime("5m").setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(secret));
+  const headers = { authorization: `Bearer ${token}` };
+  const query = "status=PAID&method=CREDIT_CARD&origin=PACKAGE";
+  const csv = await dashboard(new Request(`https://studio.test/api/admin/dashboard?format=csv&${query}`, { headers }));
+  expect(csv.status).toBe(200);
+  expect(csv.headers.get("content-type")).toContain("text/csv");
+  const csvBody = await csv.text();
+  expect(csvBody).toContain("pay_card");
+  expect(csvBody).not.toContain("pay_pix");
+
+  const json = await dashboard(new Request(`https://studio.test/api/admin/dashboard?${query}`, { headers }));
+  expect(json.status).toBe(200);
+  const body = await json.json();
+  expect(body.statement).toHaveLength(1);
+  expect(body.statement[0]).toMatchObject({
+    id: "tx-card",
+    orderId: "order-package",
+    origin: OrderType.PACKAGE,
+    method: PaymentMethod.CREDIT_CARD,
+    status: TransactionStatus.PAID,
+  });
 });
 
 it("emite tickets de upload em lote somente para o administrador", async () => {

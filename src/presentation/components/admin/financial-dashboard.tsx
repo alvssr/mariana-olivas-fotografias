@@ -3,48 +3,22 @@ import { AdminShell } from "./admin-shell";
 import { Badge } from "../ui/badge";
 import { ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
+import {
+  DONUT_CIRCUMFERENCE,
+  DONUT_RADIUS,
+  ORIGIN_LABELS,
+  buildMonthlyRevenueBars,
+  buildOriginSegments,
+} from "./dashboard-chart-data";
+import { FinancialStatement } from "./financial-statement";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
 
-const ORIGIN_LABELS: Record<string, string> = {
-  PACKAGE: "Pacotes e ensaios",
-  EXTRA_PHOTOS: "Fotos extras (upsell)",
-  ALBUM: "Álbuns e produtos",
-};
-
-const ORIGIN_COLORS: Record<string, string> = {
-  PACKAGE: "#1B3B2B",
-  EXTRA_PHOTOS: "#5C6661",
-  ALBUM: "#9EA7AD",
-};
-
-const DONUT_RADIUS = 56;
-const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
-
 function formatCents(cents: number): string {
   return brl.format(cents / 100);
-}
-
-function DownloadIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      className="h-4 w-4 text-primary"
-    >
-      <path
-        d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 14.5v1.25A1.25 1.25 0 0 0 5.25 17h9.5A1.25 1.25 0 0 0 16 15.75V14.5"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 function KpiCard({
@@ -97,41 +71,17 @@ function KpiCard({
   );
 }
 
-function buildDonutSegments(
-  revenueByOrigin: FinancialDashboard["revenueByOrigin"],
-  totalOriginCents: number,
-) {
-  let cumulativeLength = 0;
-  return revenueByOrigin.map((item) => {
-    const ratio = totalOriginCents > 0 ? item.grossCents / totalOriginCents : 0;
-    const segmentLength = ratio * DONUT_CIRCUMFERENCE;
-    const dashOffset = -cumulativeLength;
-    cumulativeLength += segmentLength;
-    return {
-      ...item,
-      percentage: Math.round(ratio * 100),
-      color: ORIGIN_COLORS[item.origin] ?? "#9EA7AD",
-      segmentLength,
-      dashOffset,
-    };
-  });
-}
-
 export function FinancialDashboardView({
   dashboard,
 }: {
   dashboard: FinancialDashboard;
 }) {
-  const totalOriginCents = dashboard.revenueByOrigin.reduce(
-    (sum, item) => sum + item.grossCents,
-    0,
-  );
   const upsell = dashboard.revenueByOrigin.find(
     (origin) => origin.origin === "EXTRA_PHOTOS",
   );
-  const donutSegments = buildDonutSegments(
-    dashboard.revenueByOrigin,
-    totalOriginCents,
+  const donutSegments = buildOriginSegments(dashboard.revenueByOrigin);
+  const { bars, maxCents } = buildMonthlyRevenueBars(
+    dashboard.monthlyNetRevenue,
   );
 
   return (
@@ -139,18 +89,9 @@ export function FinancialDashboardView({
       title="Dashboard Financeiro"
       subtitle="Receita consolidada, repasses e origem dos pedidos"
       actions={
-        <>
-          <a
-            href="/api/admin/dashboard?format=csv"
-            className="inline-flex min-h-11 items-center gap-2 rounded-sm border border-border bg-surface px-gutter-md py-2.5 font-label text-label-md text-primary transition-colors duration-state-change hover:border-primary hover:bg-soft-highlight"
-          >
-            <DownloadIcon />
-            <span>Exportar CSV</span>
-          </a>
-          <ButtonLink href="/admin/galerias" size="sm" className="min-h-11">
-            Gerenciar Galerias
-          </ButtonLink>
-        </>
+        <ButtonLink href="/admin/galerias" size="sm" className="min-h-11">
+          Gerenciar Galerias
+        </ButtonLink>
       }
     >
       <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-gutter-xl p-5 md:p-8">
@@ -186,57 +127,80 @@ export function FinancialDashboardView({
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div>
                 <h2 className="font-headline text-headline-md text-on-surface">
-                  Distribuição por Frente de Negócio
+                  Evolução de Receita
                 </h2>
                 <p className="font-body text-body-sm text-on-surface-muted">
-                  Comparativo entre pacotes, upsell de fotos extras e álbuns
+                  Últimos 6 meses · Receita líquida
+                </p>
+              </div>
+              <Badge tone="soft">
+                Líquida: {dashboard.netRevenueFormatted}
+              </Badge>
+            </div>
+
+            <div className="w-full overflow-x-auto">
+              <svg
+                viewBox="0 0 600 220"
+                className="h-56 w-full"
+                role="img"
+                aria-label="Gráfico de barras da evolução da receita líquida mensal"
+              >
+                {[20, 70, 120, 170].map((y) => (
+                  <line
+                    key={y}
+                    x1="40"
+                    y1={y}
+                    x2="585"
+                    y2={y}
+                    stroke="#D8DEE2"
+                    strokeWidth="1"
+                  />
+                ))}
+                <text x="0" y="24" fill="#5C6661" fontSize="9">
+                  {maxCents > 0 ? formatCents(maxCents) : "R$ 0,00"}
+                </text>
+                {bars.map((bar) => (
+                  <g key={bar.month}>
+                    {bar.barHeight > 0 ? (
+                      <rect
+                        x={bar.x}
+                        y={bar.y}
+                        width="24"
+                        height={bar.barHeight}
+                        rx="2"
+                        fill="#1B3B2B"
+                      >
+                        <title>{`${bar.label}: ${bar.netFormatted}`}</title>
+                      </rect>
+                    ) : null}
+                    <text
+                      x={bar.x + 12}
+                      y="195"
+                      textAnchor="middle"
+                      fill="#5C6661"
+                      fontSize="11"
+                    >
+                      {bar.label}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            </div>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-gutter-md p-gutter-lg lg:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div>
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Origem da Receita
+                </h2>
+                <p className="font-body text-body-sm text-on-surface-muted">
+                  Participação do valor bruto por origem no período
                 </p>
               </div>
               <Badge tone="primary">
                 Upsell: {formatCents(upsell?.grossCents ?? 0)}
               </Badge>
-            </div>
-
-            {dashboard.revenueByOrigin.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center rounded-sm border border-dashed border-border bg-background p-8 text-center font-body text-body-md text-on-surface-muted">
-                Os gráficos comparativos serão preenchidos assim que os primeiros
-                pagamentos forem confirmados.
-              </div>
-            ) : (
-              <div className="flex flex-col gap-5 py-2">
-                {donutSegments.map((item) => (
-                  <div key={item.origin} className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-3 font-body text-body-sm">
-                      <span className="font-label text-label-md text-on-surface">
-                        {ORIGIN_LABELS[item.origin] ?? item.origin}
-                      </span>
-                      <span className="text-on-surface-muted tabular-nums">
-                        {formatCents(item.grossCents)} ({item.percentage}%)
-                      </span>
-                    </div>
-                    <div className="h-3 w-full overflow-hidden rounded-xs bg-soft-highlight">
-                      <div
-                        className="h-full rounded-xs transition-all duration-300"
-                        style={{
-                          width: `${Math.max(item.percentage, item.grossCents > 0 ? 4 : 0)}%`,
-                          backgroundColor: item.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card className="flex flex-col justify-between gap-gutter-md p-gutter-lg lg:col-span-5">
-            <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
-                Origem da Receita
-              </h2>
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Participação dos pedidos pagos no período
-              </p>
             </div>
 
             <div className="my-auto flex flex-col items-center gap-gutter-lg sm:flex-row">
@@ -333,6 +297,8 @@ export function FinancialDashboardView({
           </Card>
         </section>
 
+        <FinancialStatement statement={dashboard.statement} />
+
         <section className="overflow-hidden rounded-sm border border-border bg-surface">
           <div className="flex flex-col justify-between gap-gutter-md border-b border-border p-gutter-lg md:flex-row md:items-center">
             <div>
@@ -340,7 +306,8 @@ export function FinancialDashboardView({
                 Resumo por Origem
               </h2>
               <p className="font-body text-body-sm text-on-surface-muted">
-                Pedidos confirmados agrupados por tipo de contratação
+                Pedidos confirmados agrupados por tipo de contratação ·
+                participação sobre o valor bruto
               </p>
             </div>
             <Badge tone="soft">{dashboard.paidOrders} pedido(s) pago(s)</Badge>

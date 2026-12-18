@@ -4,6 +4,8 @@ import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { Money } from "@/domain/value-objects/money";
 import { InvalidUploadError } from "@/application/errors/application-error";
@@ -56,18 +58,19 @@ describe("GetFinancialDashboardUseCase", () => {
       orders: harness.repositories.orders,
       transactions: harness.repositories.transactions,
       logger: harness.logger,
+      now: harness.now,
     });
     return { harness, useCase };
   }
 
-  it("calcula KPIs brutos, líquidos, saldo e ticket médio", async () => {
+  it("calcula KPIs brutos, líquidos, saldo, ticket médio e evolução mensal", async () => {
     const { harness, useCase } = setup();
     const listOrders = vi.spyOn(harness.repositories.orders, "list");
     const listTransactions = vi.spyOn(harness.repositories.transactions, "list");
 
     const output = await useCase.execute({ format: "json" });
-    expect(listOrders).not.toHaveBeenCalled();
-    expect(listTransactions).not.toHaveBeenCalled();
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    expect(listTransactions).toHaveBeenCalledTimes(1);
     if (output.format !== "json") throw new Error("formato inesperado");
 
     expect(output.dashboard.grossRevenueCents).toBe(5000);
@@ -79,6 +82,24 @@ describe("GetFinancialDashboardUseCase", () => {
     expect(output.dashboard.paidOrders).toBe(1);
     expect(output.dashboard.revenueByOrigin).toEqual([
       { origin: OrderType.EXTRA_PHOTOS, orders: 1, grossCents: 5000 },
+    ]);
+    expect(output.dashboard.monthlyNetRevenue).toHaveLength(6);
+    expect(output.dashboard.monthlyNetRevenue.at(-1)).toEqual({
+      month: "2026-05",
+      netCents: 4000,
+      netFormatted: "R$ 40,00",
+    });
+    expect(output.dashboard.statement).toEqual([
+      {
+        id: "tx-refunded",
+        orderId: "order-paid",
+        createdAt: FIXED_NOW.toISOString(),
+        origin: OrderType.EXTRA_PHOTOS,
+        method: PaymentMethod.PIX,
+        status: TransactionStatus.REFUNDED,
+        amountCents: 1000,
+        amountFormatted: "R$ 10,00",
+      },
     ]);
   });
 
@@ -96,6 +117,53 @@ describe("GetFinancialDashboardUseCase", () => {
       "data,pedido,tipo,status,metodo,valor_centavos,transacao_externa",
     );
     expect(output.csv).toContain("pay_refund");
+  });
+
+  it("filtra extrato e CSV por status, método e origem", async () => {
+    const { harness, useCase } = setup();
+    const packageOrder = aPaidOrder({
+      id: "order-package",
+      type: OrderType.PACKAGE,
+    });
+    harness.repositories.orders.seed(packageOrder);
+    const cardTransaction = aTransaction({
+      id: "tx-card",
+      orderId: "order-package",
+      amount: Money.fromCents(3000),
+      method: PaymentMethod.CREDIT_CARD,
+      externalId: "pay_card",
+    });
+    cardTransaction.markPaid(FIXED_NOW);
+    harness.repositories.transactions.seed(cardTransaction);
+
+    const filters = {
+      status: TransactionStatus.PAID,
+      method: PaymentMethod.CREDIT_CARD,
+      origin: OrderType.PACKAGE,
+    };
+
+    const csv = await useCase.execute({ format: "csv", ...filters });
+    if (csv.format !== "csv") throw new Error("formato inesperado");
+    const lines = csv.csv.split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("order-package");
+    expect(lines[1]).toContain("PACKAGE");
+    expect(lines[1]).toContain("PAID");
+    expect(lines[1]).toContain("CREDIT_CARD");
+    expect(lines[1]).toContain("pay_card");
+    expect(csv.csv).not.toContain("pay_refund");
+
+    const json = await useCase.execute({ format: "json", ...filters });
+    if (json.format !== "json") throw new Error("formato inesperado");
+    expect(json.dashboard.statement).toHaveLength(1);
+    expect(json.dashboard.statement[0]).toMatchObject({
+      id: "tx-card",
+      orderId: "order-package",
+      origin: OrderType.PACKAGE,
+      method: PaymentMethod.CREDIT_CARD,
+      status: TransactionStatus.PAID,
+      amountCents: 3000,
+    });
   });
 });
 
