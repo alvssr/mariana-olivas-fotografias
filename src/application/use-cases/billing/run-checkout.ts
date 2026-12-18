@@ -5,6 +5,7 @@ import {
   IdempotencyConflictError,
   PaymentChargeNotCreatedError,
 } from "@/application/errors/application-error";
+import type { PaymentMethod } from "@/domain/enums/payment-method";
 import type { ChargeResult, PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 
@@ -42,6 +43,7 @@ interface CheckoutOptions<T extends CheckoutResult> {
   payments: PaymentGatewayPort;
   scope: string;
   key: string;
+  paymentMethod?: PaymentMethod;
   phone?: string;
   cpfCnpj?: string;
   request: readonly unknown[];
@@ -122,7 +124,7 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
         await claimResource(tx);
         const order = await tx.orders.findById(stored.orderId);
         if (!order?.paymentMethod) throw new CheckoutPendingError();
-        order.requestPayment(order.paymentMethod);
+        order.requestPayment(options.paymentMethod ?? order.paymentMethod);
         await tx.orders.save(order);
         await options.afterReservation?.(tx, order);
         const intent: Pending<T> = { ...stored, state: "pending", chargeAttemptAt: Date.now() };

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ProposalLookup } from "@/presentation/components/proposals/proposal-lookup";
+import { ProposalView } from "@/presentation/components/proposals/proposal-view";
 import { ButtonLink } from "@/presentation/components/ui/button";
 import { Footer } from "@/presentation/components/ui/footer";
 import { Header } from "@/presentation/components/ui/header";
@@ -11,7 +12,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function PropostaIndexPage() {
+export default async function PropostaIndexPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ codigo?: string | string[] }>;
+}) {
+  const { codigo } = await searchParams;
+  const proposalCode = Array.isArray(codigo) ? codigo[0] : codigo;
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Header />
@@ -26,28 +34,34 @@ export default function PropostaIndexPage() {
               Proposta comercial
             </h1>
             <p className="max-w-2xl font-body text-body-lg text-on-surface-muted">
-              Cada proposta é preparada sob medida e enviada por link exclusivo
-              após a análise do seu pedido de orçamento. Use o código recebido
-              para abrir os detalhes, o resumo do sinal e registrar o aceite.
+              Acompanhe uma proposta existente com o código alfanumérico recebido
+              do estúdio ou solicite uma nova proposta para seu ensaio ou evento.
             </p>
           </div>
         </section>
 
-        <section className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12">
-          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <ProposalLookup />
+        <section className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg">
+          {proposalCode ? (
+            <ProposalView proposalId={proposalCode} />
+          ) : (
+            <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-7">
+                <ProposalLookup />
+              </div>
+              <div className="flex flex-col items-start gap-3 lg:col-span-5">
+                <h2 className="font-headline text-headline-sm text-on-surface">
+                  Solicitar proposta
+                </h2>
+                <p className="font-body text-body-md text-on-surface-muted">
+                  Conte sobre seu ensaio ou evento para receber uma proposta
+                  personalizada.
+                </p>
+                <ButtonLink href="/orcamento" className="self-start">
+                  Solicitar proposta
+                </ButtonLink>
+              </div>
             </div>
-            <div className="flex flex-col gap-3 lg:col-span-5">
-              <p className="font-body text-body-md text-on-surface-muted">
-                Ainda não recebeu uma proposta? O primeiro passo é contar sobre
-                o seu ensaio ou evento.
-              </p>
-              <ButtonLink href="/orcamento" className="self-start">
-                Solicitar orçamento
-              </ButtonLink>
-            </div>
-          </div>
+          )}
         </section>
       </main>
 

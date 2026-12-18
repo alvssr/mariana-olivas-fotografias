@@ -177,6 +177,38 @@ describe("reserva e conclusão de checkouts", () => {
     expect(harness.repositories.orders.all()).toHaveLength(1);
   });
 
+  it("cria nova tentativa no mesmo pedido ao alternar Pix para cartão após rejeição", async () => {
+    const harness = createHarness();
+    harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
+    const create = harness.payments.createCharge.bind(harness.payments);
+    const gateway = vi.spyOn(harness.payments, "createCharge")
+      .mockRejectedValueOnce(new PaymentChargeNotCreatedError())
+      .mockImplementation(create);
+
+    await expect(useCase.execute(deposit)).rejects.toMatchObject({
+      code: "PAYMENT_CHARGE_NOT_CREATED",
+    });
+    const originalOrderId = harness.repositories.orders.all()[0]!.id;
+
+    const result = await useCase.execute({
+      ...deposit,
+      paymentMethod: "CREDIT_CARD",
+    });
+
+    expect(result.orderId).toBe(originalOrderId);
+    expect(gateway).toHaveBeenCalledTimes(2);
+    expect(gateway.mock.calls.map(([charge]) => charge.method)).toEqual([
+      "PIX",
+      "CREDIT_CARD",
+    ]);
+    expect(gateway.mock.calls[0]![0].idempotencyKey).toBe(originalOrderId);
+    expect(gateway.mock.calls[1]![0].idempotencyKey).toBe(originalOrderId);
+    expect(harness.repositories.orders.all()).toHaveLength(1);
+    expect(harness.repositories.orders.all()[0]!.paymentMethod).toBe("CREDIT_CARD");
+    expect(harness.repositories.transactions.all()[0]!.method).toBe("CREDIT_CARD");
+  });
+
   it("libera a reserva da proposta após uma rejeição definitiva, mas só aceita um sinal", async () => {
     const harness = createHarness();
     harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
