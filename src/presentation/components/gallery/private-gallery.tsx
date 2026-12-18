@@ -1053,14 +1053,19 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
               ‹
             </button>
             {lightboxPhoto.previewUrl ? (
-              <Image
-                src={lightboxPhoto.previewUrl}
-                alt={`Visualização ampliada de ${lightboxPhoto.fileName}`}
-                width={lightboxPhoto.width}
-                height={lightboxPhoto.height}
-                unoptimized
-                className="max-h-[75vh] w-auto rounded-xs object-contain"
-              />
+              <div className="relative flex max-h-[75vh] max-w-full items-center justify-center">
+                <Image
+                  src={lightboxPhoto.previewUrl}
+                  alt={`Visualização ampliada de ${lightboxPhoto.fileName}`}
+                  width={lightboxPhoto.width}
+                  height={lightboxPhoto.height}
+                  unoptimized
+                  className="max-h-[75vh] w-auto max-w-full rounded-xs object-contain"
+                />
+                <span className="pointer-events-none absolute bottom-3 right-3 select-none rounded-xs bg-on-surface/65 px-2.5 py-1 font-label text-label-sm text-white">
+                  © Mariana Olivas
+                </span>
+              </div>
             ) : (
               <p className="font-body text-body-md text-white">
                 Prévia indisponível.

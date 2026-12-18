@@ -73,6 +73,7 @@ export function PublicStore() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadLink, setDownloadLink] = useState<{ photoId: string; url: string } | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const photosRequestRef = useRef(0);
   const checkoutAttemptRef = useRef<{ idempotencyKey: string; downloadToken: string } | null>(null);
@@ -125,6 +126,7 @@ export function PublicStore() {
     setPhotosTitle(album.title);
     setPhotosError(null);
     setPhotosLoading(true);
+    setLightboxIndex(null);
     setCart(new Set());
     setCheckoutResult(null);
     setCheckoutError(null);
@@ -172,6 +174,7 @@ export function PublicStore() {
     setPhotosTitle(null);
     setPhotosError(null);
     setPhotosLoading(false);
+    setLightboxIndex(null);
     setCart(new Set());
     setCheckoutResult(null);
     setCheckoutError(null);
@@ -191,6 +194,44 @@ export function PublicStore() {
       return next;
     });
   }
+
+  const lightboxPhoto =
+    lightboxIndex !== null ? (photos[lightboxIndex] ?? null) : null;
+
+  function openLightbox(photoId: string) {
+    const index = photos.findIndex((photo) => photo.photoId === photoId);
+    if (index >= 0) setLightboxIndex(index);
+  }
+
+  function stepLightbox(delta: number) {
+    if (photos.length === 0) return;
+    setLightboxIndex((current) =>
+      current === null
+        ? null
+        : (current + delta + photos.length) % photos.length,
+    );
+  }
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setLightboxIndex(null);
+      if (event.key === "ArrowLeft") {
+        setLightboxIndex((current) =>
+          current === null
+            ? null
+            : (current - 1 + photos.length) % photos.length,
+        );
+      }
+      if (event.key === "ArrowRight") {
+        setLightboxIndex((current) =>
+          current === null ? null : (current + 1) % photos.length,
+        );
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxIndex, photos.length]);
 
   const selectedAlbum =
     albums.find((album) => album.galleryId === selectedAlbumId) ?? null;
@@ -527,14 +568,21 @@ export function PublicStore() {
                         >
                           <div className="relative aspect-[4/3] overflow-hidden bg-surface-subtle">
                             {photo.previewUrl ? (
-                              <Image
-                                src={photo.previewUrl}
-                                alt={`Prévia de ${photo.fileName}`}
-                                width={photo.width}
-                                height={photo.height}
-                                unoptimized
-                                className="size-full object-cover"
-                              />
+                              <button
+                                type="button"
+                                onClick={() => openLightbox(photo.photoId)}
+                                aria-label={`Ampliar prévia de ${photo.fileName}`}
+                                className="block size-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                              >
+                                <Image
+                                  src={photo.previewUrl}
+                                  alt={`Prévia de ${photo.fileName}`}
+                                  width={photo.width}
+                                  height={photo.height}
+                                  unoptimized
+                                  className="size-full object-cover"
+                                />
+                              </button>
                             ) : (
                               <div className="flex size-full items-center justify-center px-4 text-center font-body text-body-sm text-on-surface-muted">
                                 Prévia indisponível
@@ -759,6 +807,71 @@ export function PublicStore() {
           </>
         ) : null}
       </div>
+
+      {lightboxPhoto ? (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-on-surface/95 p-4 md:p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Visualização ampliada da fotografia"
+        >
+          <div className="flex items-center justify-between gap-4 text-white">
+            <span className="font-label text-label-lg tabular-nums">
+              {lightboxPhoto.fileName}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxIndex(null)}
+              aria-label="Fechar visualização"
+              className="inline-flex size-11 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="my-4 flex min-h-0 flex-1 items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => stepLightbox(-1)}
+              aria-label="Foto anterior"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+            >
+              ‹
+            </button>
+            {lightboxPhoto.previewUrl ? (
+              <div className="relative flex max-h-[75vh] max-w-full items-center justify-center">
+                <Image
+                  src={lightboxPhoto.previewUrl}
+                  alt={`Visualização ampliada de ${lightboxPhoto.fileName}`}
+                  width={lightboxPhoto.width}
+                  height={lightboxPhoto.height}
+                  unoptimized
+                  className="max-h-[75vh] w-auto max-w-full rounded-xs object-contain"
+                />
+                <span className="pointer-events-none absolute bottom-3 right-3 select-none rounded-xs bg-on-surface/65 px-2.5 py-1 font-label text-label-sm text-white">
+                  © Mariana Olivas
+                </span>
+              </div>
+            ) : (
+              <p className="font-body text-body-md text-white">
+                Prévia indisponível.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => stepLightbox(1)}
+              aria-label="Próxima foto"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
+            >
+              ›
+            </button>
+          </div>
+
+          <p className="text-center font-body text-body-sm text-white/80">
+            Prévia protegida com marca d&apos;água. Use as setas para navegar ou Esc para fechar.
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }

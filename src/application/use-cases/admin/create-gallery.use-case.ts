@@ -29,13 +29,17 @@ export class CreateGalleryUseCase {
       input.type === GalleryType.PRIVATE && input.pin
         ? await this.deps.hasher.hash(input.pin)
         : undefined;
+    const includedPhotos =
+      input.type === GalleryType.PUBLIC_EVENT
+        ? 0
+        : (input.includedPhotos ?? 0);
 
     const gallery = Gallery.create({
       id: idFactory("gallery"),
       type: input.type,
       title: input.title,
       pinHash,
-      includedPhotos: input.includedPhotos,
+      includedPhotos,
       extraPhotoUnitPrice: Money.fromCents(input.extraPhotoUnitPriceCents),
     });
 

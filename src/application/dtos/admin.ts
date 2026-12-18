@@ -176,7 +176,7 @@ export const createGalleryInputSchema = z
   .object({
     title: z.string().trim().min(2, "Título muito curto.").max(120),
     type: z.enum(GalleryType),
-    includedPhotos: z.coerce.number().int().min(0).max(10000),
+    includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
     extraPhotoUnitPriceCents: z.coerce
       .number()
       .int()
@@ -191,6 +191,14 @@ export const createGalleryInputSchema = z
   .refine(
     (value) => value.type !== GalleryType.PRIVATE || Boolean(value.pin),
     { message: "Galeria privada exige PIN de 4 a 6 dígitos.", path: ["pin"] },
+  )
+  .refine(
+    (value) =>
+      value.type !== GalleryType.PRIVATE || value.includedPhotos !== undefined,
+    {
+      message: "Galeria privada exige fotos inclusas no pacote.",
+      path: ["includedPhotos"],
+    },
   );
 
 export type CreateGalleryInput = z.infer<typeof createGalleryInputSchema>;

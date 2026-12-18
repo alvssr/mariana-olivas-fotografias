@@ -48,31 +48,30 @@ export class Gallery {
   private statusValue: GalleryStatus;
 
   private constructor(props: GalleryProps) {
+    const includedPhotos = props.includedPhotos ?? 0;
     this.idValue = requireNonEmptyString(props.id, "ID da galeria");
     this.typeValue = props.type;
-    this.titleValue = requireNonEmptyString(props.title, "TÃ­tulo da galeria");
+    this.titleValue = requireNonEmptyString(props.title, "Título da galeria");
     this.statusValue = props.status ?? GalleryStatus.DRAFT;
     this.pinHashValue = props.pinHash
       ? requireNonEmptyString(props.pinHash, "Hash do PIN")
       : null;
-    this.includedPhotosValue = props.includedPhotos ?? 0;
+    this.includedPhotosValue =
+      this.typeValue === GalleryType.PUBLIC_EVENT ? 0 : includedPhotos;
     this.extraPhotoUnitPriceValue =
       props.extraPhotoUnitPrice ?? Money.zero();
     this.createdAtValue = requireValidDate(
       props.createdAt ?? new Date(),
-      "Data de criaÃ§Ã£o",
+      "Data de criação",
     );
     this.deliveredAtValue = props.deliveredAt
       ? requireValidDate(props.deliveredAt, "Data de entrega")
       : null;
     this.expiresAtValue = props.expiresAt
-      ? requireValidDate(props.expiresAt, "Data de expiraÃ§Ã£o")
+      ? requireValidDate(props.expiresAt, "Data de expiração")
       : null;
 
-    if (
-      !Number.isInteger(this.includedPhotosValue) ||
-      this.includedPhotosValue < 0
-    ) {
+    if (!Number.isInteger(includedPhotos) || includedPhotos < 0) {
       throw new ValidationError("Fotos inclusas deve ser inteiro >= 0.");
     }
     if (this.extraPhotoUnitPriceValue.isNegative()) {

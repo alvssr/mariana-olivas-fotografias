@@ -301,20 +301,29 @@ export function GalleryManager() {
     event.preventDefault();
     setError(null);
     setNotice(null);
+    const isPublicAlbum = form.type === GalleryType.PUBLIC_EVENT;
     const cents = parsePriceToCents(form.extraPrice);
     if (cents === null) {
-      setError("Informe um valor válido para a foto extra.");
+      setError(
+        isPublicAlbum
+          ? "Informe um valor unitário válido para a foto."
+          : "Informe um valor válido para a foto extra.",
+      );
       return;
     }
-    const rawIncludedPhotos = form.includedPhotos.trim();
-    const includedPhotos = Number(rawIncludedPhotos);
-    if (
-      rawIncludedPhotos.length === 0 ||
-      !Number.isInteger(includedPhotos) ||
-      includedPhotos < 0
-    ) {
-      setError("Informe a quantidade de fotos inclusas (inteiro >= 0).");
-      return;
+    let includedPhotos: number | undefined;
+    if (!isPublicAlbum) {
+      const rawIncludedPhotos = form.includedPhotos.trim();
+      const parsedIncludedPhotos = Number(rawIncludedPhotos);
+      if (
+        rawIncludedPhotos.length === 0 ||
+        !Number.isInteger(parsedIncludedPhotos) ||
+        parsedIncludedPhotos < 0
+      ) {
+        setError("Informe a quantidade de fotos inclusas (inteiro >= 0).");
+        return;
+      }
+      includedPhotos = parsedIncludedPhotos;
     }
 
     setCreating(true);
@@ -325,7 +334,7 @@ export function GalleryManager() {
         body: JSON.stringify({
           title: form.title.trim(),
           type: form.type,
-          includedPhotos,
+          ...(isPublicAlbum ? {} : { includedPhotos }),
           extraPhotoUnitPriceCents: cents,
           pin: form.pin.trim() || undefined,
         }),
@@ -779,8 +788,10 @@ export function GalleryManager() {
                         </div>
                       </div>
                       <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
-                        {gallery.photoCount} foto(s) · {gallery.includedPhotos}{" "}
-                        inclusa(s) · extra {formatPrice(gallery.extraPhotoUnitPriceCents)}
+                        {gallery.photoCount} foto(s) ·{" "}
+                        {gallery.type === GalleryType.PUBLIC_EVENT
+                          ? `${formatPrice(gallery.extraPhotoUnitPriceCents)} por foto`
+                          : `${gallery.includedPhotos} inclusa(s) · extra ${formatPrice(gallery.extraPhotoUnitPriceCents)}`}
                       </span>
                     </button>
                   );
@@ -964,8 +975,10 @@ export function GalleryManager() {
                   </Badge>
                 </div>
                 <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
-                  {selected.photoCount} foto(s) · {selected.includedPhotos} inclusa(s)
-                  · extra {formatPrice(selected.extraPhotoUnitPriceCents)}
+                  {selected.photoCount} foto(s) ·{" "}
+                  {selected.type === GalleryType.PUBLIC_EVENT
+                    ? `${formatPrice(selected.extraPhotoUnitPriceCents)} por foto`
+                    : `${selected.includedPhotos} inclusa(s) · extra ${formatPrice(selected.extraPhotoUnitPriceCents)}`}
                 </span>
                 {selected.status === GalleryStatus.DRAFT ||
                 selected.status === GalleryStatus.PROCESSING ? (
@@ -1049,24 +1062,30 @@ export function GalleryManager() {
                 </select>
               </label>
 
-              <Input
-                label="Fotos inclusas no pacote"
-                name="included-photos"
-                type="number"
-                min={0}
-                value={form.includedPhotos}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    includedPhotos: event.target.value,
-                  }))
-                }
-                className="tabular-nums"
-                required
-              />
+              {form.type === GalleryType.PRIVATE ? (
+                <Input
+                  label="Fotos inclusas no pacote"
+                  name="included-photos"
+                  type="number"
+                  min={0}
+                  value={form.includedPhotos}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      includedPhotos: event.target.value,
+                    }))
+                  }
+                  className="tabular-nums"
+                  required
+                />
+              ) : null}
 
               <Input
-                label="Valor da foto extra (R$)"
+                label={
+                  form.type === GalleryType.PUBLIC_EVENT
+                    ? "Valor unitário da foto (R$)"
+                    : "Valor da foto extra (R$)"
+                }
                 name="extra-price"
                 value={form.extraPrice}
                 onChange={(event) =>
@@ -1078,6 +1097,11 @@ export function GalleryManager() {
                 inputMode="decimal"
                 placeholder="30,00"
                 className="tabular-nums"
+                hint={
+                  form.type === GalleryType.PUBLIC_EVENT
+                    ? "Álbum público não tem cota de pacote: cada foto é vendida por este valor unitário."
+                    : undefined
+                }
                 required
               />
 
