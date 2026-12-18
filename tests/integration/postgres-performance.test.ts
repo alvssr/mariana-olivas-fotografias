@@ -15,6 +15,7 @@ import {
   DrizzleOrderRepository,
   DrizzlePortfolioRepository,
   DrizzleTransactionRepository,
+  DrizzleWebhookEventRepository,
 } from "@/infrastructure/db/repositories";
 import * as schema from "@/infrastructure/db/schema";
 import {
@@ -162,6 +163,34 @@ describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQ
       grossCents: 0, receivableCents: 0, paidOrders: 0, revenueByOrigin: [],
     });
     expect(await transactions.sumRefundedCents({ to: new Date(0) })).toBe(0);
+  });
+
+  it("localiza sob bloqueio e deduplica eventos de webhook persistidos pelo gatewayEventId", async () => {
+    const events = new DrizzleWebhookEventRepository(db);
+    const event = {
+      id: "webhook-original",
+      gatewayEventId: "gateway-event-13",
+      provider: "asaas",
+      eventType: "PAYMENT_CONFIRMED",
+      receivedAt: FIXED_NOW,
+      processedAt: FIXED_NOW,
+    } as const;
+    const query = vi.spyOn(client, "query");
+    try {
+      expect(await events.findByGatewayEventId(event.gatewayEventId)).toBeNull();
+      expect(query).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        text: expect.stringContaining("pg_advisory_xact_lock"),
+      }), [event.gatewayEventId]);
+    } finally {
+      query.mockRestore();
+    }
+
+    await events.save(event);
+    expect(await events.findByGatewayEventId(event.gatewayEventId)).toEqual(event);
+    await events.save({ ...event, id: "webhook-redelivery" });
+
+    const persisted = await db.select().from(schema.webhookEvents);
+    expect(persisted).toEqual([event]);
   });
 
   it("migra os vínculos públicos legados para o pedido e mantém as reservas privadas", async () => {

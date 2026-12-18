@@ -12,7 +12,10 @@ const charge = {
   description: "Sinal", idempotencyKey: "order-1",
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("gateway Asaas em retentativas", () => {
   it("usa prazo nas chamadas e preserva a referência estável do pedido", async () => {
@@ -59,5 +62,121 @@ describe("gateway Asaas em retentativas", () => {
     await expect(gateway.createCharge(charge)).rejects.toMatchObject(
       code ? { code } : { status },
     );
+  });
+});
+
+describe("contratos e falhas do gateway Asaas", () => {
+  it("assina a criação do cliente e a cobrança com chaves de idempotência distintas", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(Response.json({ id: "customer-1" }))
+      .mockResolvedValueOnce(Response.json({ id: "pay-1", status: "CONFIRMED" }));
+    vi.stubGlobal("fetch", fetch);
+    const input = { ...charge, customerEmail: "buyer+studio@example.test", idempotencyKey: "operation-1" };
+
+    await expect(gateway.createCharge(input)).resolves.toMatchObject({ externalId: "pay-1", status: "PAID" });
+    expect(fetch).toHaveBeenNthCalledWith(1,
+      "https://asaas.test/v3/customers?email=buyer%2Bstudio%40example.test",
+      expect.objectContaining({ method: "GET" }));
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://asaas.test/v3/customers", expect.objectContaining({
+      method: "POST", headers: expect.objectContaining({ "Idempotency-Key": "operation-1:customer" }),
+    }));
+    expect(fetch).toHaveBeenNthCalledWith(3, "https://asaas.test/v3/payments", expect.objectContaining({
+      method: "POST", headers: expect.objectContaining({ "Idempotency-Key": "operation-1" }),
+    }));
+    expect(JSON.parse(fetch.mock.calls[2]![1].body)).toMatchObject({ customer: "customer-1" });
+  });
+
+  it("retorna null ao consultar uma página vazia sem próximas cobranças", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [], hasMore: false }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.findCharge(charge)).resolves.toBeNull();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://asaas.test/v3/payments?externalReference=order-1&limit=2",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("propaga o status HTTP da consulta sem expor o corpo enviado pelo gateway", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("detalhes internos do gateway", { status: 503 })));
+
+    await expect(gateway.findCharge(charge)).rejects.toMatchObject({
+      status: 503,
+      message: "Falha na comunicação com Asaas (HTTP 503).",
+    });
+  });
+
+  it("propaga o timeout da consulta em vez de responder que a cobrança está ausente", async () => {
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const fetch = vi.fn((_url: string, request: RequestInit) => new Promise<Response>((_, reject) => {
+      request.signal!.addEventListener("abort", () => reject(request.signal!.reason), { once: true });
+    }));
+    vi.stubGlobal("fetch", fetch);
+
+    const result = gateway.findCharge(charge);
+    const failure = new DOMException("Tempo limite excedido", "TimeoutError");
+    controller.abort(failure);
+
+    await expect(result).rejects.toBe(failure);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(8_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejeita página malformada em vez de interpretá-la como uma lista vazia", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { length: 0 } })));
+    await expect(gateway.findCharge(charge)).rejects.toThrow("Resposta de consulta incompleta no Asaas.");
+  });
+
+  it("rejeita uma página vazia com indicador de paginação inválido", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: [], hasMore: null })));
+    await expect(gateway.findCharge(charge)).rejects.toThrow("Resposta de consulta incompleta no Asaas.");
+  });
+
+  it("recusa conciliação quando há mais cobranças para a mesma referência", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      data: [{ id: "pay-1", externalReference: charge.orderId, value: 50 }], hasMore: true,
+    })));
+    await expect(gateway.findCharge(charge)).rejects.toThrow("Referência de cobrança ambígua");
+  });
+
+  it("classifica falha de rede antes do POST de cobrança como nenhuma cobrança criada", async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.createCharge(charge)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserva a falha de rede após iniciar o POST para permitir conciliação", async () => {
+    const failure = new TypeError("fetch failed");
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
+      .mockRejectedValueOnce(failure);
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.createCharge(charge)).rejects.toBe(failure);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://asaas.test/v3/payments", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("interrompe o fluxo se o cadastro retornar sem um identificador de cliente válido", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(Response.json({ id: "" }))
+      .mockResolvedValueOnce(Response.json({ id: "pay-unexpected" }));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(gateway.createCharge(charge)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejeita uma resposta de cobrança com identificador de tipo inesperado como ambígua", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
+      .mockResolvedValueOnce(Response.json({ id: 1234 }));
+    vi.stubGlobal("fetch", fetch);
+
+    const result = gateway.createCharge(charge);
+    await expect(result).rejects.toThrow("Resposta de cobrança incompleta no Asaas.");
+    await expect(result).rejects.not.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
   });
 });

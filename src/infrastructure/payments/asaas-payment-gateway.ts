@@ -90,9 +90,13 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
       throw new PaymentChargeNotCreatedError();
     }
 
-    let payment: AsaasPayment;
+    if (typeof customerId !== "string" || !customerId.trim()) {
+      throw new PaymentChargeNotCreatedError();
+    }
+
+    let payment: AsaasPayment | null;
     try {
-      payment = await this.request<AsaasPayment>("/payments", {
+      payment = await this.request<AsaasPayment | null>("/payments", {
         method: "POST",
         idempotencyKey: input.idempotencyKey,
         body: {
@@ -115,10 +119,15 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
 
   async findCharge(reference: ChargeReference): Promise<ChargeResult | null> {
     const query = new URLSearchParams({ externalReference: reference.orderId, limit: "2" });
-    const { data, hasMore } = await this.request<{
-      data: AsaasPayment[];
+    const page = await this.request<{
+      data?: AsaasPayment[];
       hasMore?: boolean;
-    }>(`/payments?${query}`);
+    } | null>(`/payments?${query}`);
+    if (!page || !Array.isArray(page.data) ||
+      (page.hasMore !== undefined && typeof page.hasMore !== "boolean")) {
+      throw new Error("Resposta de consulta incompleta no Asaas.");
+    }
+    const { data, hasMore } = page;
     if (data.length === 0 && !hasMore) return null;
     const [payment] = data;
     if (data.length !== 1 || hasMore || payment?.externalReference !== reference.orderId) {
@@ -130,8 +139,10 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
     return this.toChargeResult(payment);
   }
 
-  private toChargeResult(payment: AsaasPayment): ChargeResult {
-    if (!payment.id) throw new Error("Resposta de cobrança incompleta no Asaas.");
+  private toChargeResult(payment: AsaasPayment | null): ChargeResult {
+    if (typeof payment?.id !== "string" || !payment.id.trim()) {
+      throw new Error("Resposta de cobrança incompleta no Asaas.");
+    }
     return {
       externalId: payment.id,
       status: STATUS_MAP[payment.status ?? ""] ?? "PENDING",
