@@ -19,6 +19,7 @@ import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { OrderType } from "@/domain/enums/order-type";
 import { getContainer } from "@/infrastructure/composition/container";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
@@ -245,7 +246,9 @@ it("mantém o código fora das respostas públicas e exige-o para o original", a
   expect((await listed.json()).items[0]).not.toHaveProperty("orderId");
 
   const signedPreviews = h.storage.downloads.length;
-  h.repositories.orders.seed(aPaidOrder({ id: "other-buyer", galleryId }));
+  h.repositories.orders.seed(aPaidOrder({
+    id: "other-buyer", galleryId, type: OrderType.ALBUM, photoIds: ["other-photo"],
+  }));
   await h.repositories.orders.setDownloadToken("other-buyer", "b".repeat(64));
   expect((await download(post({ galleryId, photoId, orderId }))).status).toBe(403);
   expect((await download(post({ galleryId, photoId, downloadToken: "a".repeat(64) }))).status).toBe(403);
@@ -287,32 +290,59 @@ it("emite tickets de upload em lote somente para o administrador", async () => {
   expect((await response.json()).uploads).toHaveLength(1);
 });
 
-it("reserva uma foto pública antes do Asaas e responde 409 para o segundo comprador", async () => {
+it("permite compras paralelas da mesma foto com pedidos e tokens independentes", async () => {
   h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
   h.repositories.galleries.seedPhotos(aPhoto());
-  const input = { galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX" };
+  const item = { galleryId: "gallery-1", photoId: "photo-1" };
+  const input = { galleryId: item.galleryId, photoIds: [item.photoId], paymentMethod: "PIX" };
+  const buyers = [
+    { ...input, idempotencyKey: "buyer-one", downloadToken: "a".repeat(64) },
+    { ...input, idempotencyKey: "buyer-two", downloadToken: "b".repeat(64) },
+  ];
   let onEntered!: () => void;
   let onRelease!: () => void;
   const entered = new Promise<void>((resolve) => { onEntered = resolve; });
   const release = new Promise<void>((resolve) => { onRelease = resolve; });
   const create = h.payments.createCharge.bind(h.payments);
+  let attempts = 0;
   const gateway = vi.spyOn(h.payments, "createCharge").mockImplementation(async (charge) => {
-    onEntered();
+    if (++attempts === buyers.length) onEntered();
     await release;
     return create(charge);
   });
-  const first = purchase(post({ ...input, idempotencyKey: "buyer-one", downloadToken: "a".repeat(64) }));
+
+  const requests = buyers.map((buyer) => purchase(post(buyer)));
   try {
-    await entered;
-    const second = await purchase(post({ ...input, idempotencyKey: "buyer-two", downloadToken: "b".repeat(64) }));
-    expect(second.status).toBe(409);
-    expect(await second.json()).toMatchObject({ error: "PHOTO_RESERVATION_CONFLICT" });
-    expect(gateway).toHaveBeenCalledTimes(1);
+    // As duas requisições precisam chegar ao gateway antes que qualquer cobrança termine.
+    expect(await Promise.race([entered, ...requests])).toBeUndefined();
+    expect(gateway).toHaveBeenCalledTimes(2);
+    expect(new Set(gateway.mock.calls.map(([charge]) => charge.orderId)).size).toBe(2);
+    const pending = await purchase(post(buyers[0]));
+    expect(pending.status).toBe(409);
+    expect(await pending.json()).toMatchObject({ error: "CHECKOUT_PENDING" });
+    expect(gateway).toHaveBeenCalledTimes(2);
   } finally {
     onRelease();
   }
-  expect((await first).status).toBe(200);
-  expect(h.repositories.orders.all()).toHaveLength(1);
+  const responses = await Promise.all(requests);
+  expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+  const results = await Promise.all(responses.map((response) => response.json()));
+  expect(new Set(results.map(({ externalId }) => externalId)).size).toBe(2);
+  expect(h.repositories.orders.all().map((order) => order.photoIds)).toEqual([[item.photoId], [item.photoId]]);
+  const replay = await purchase(post(buyers[0]));
+  expect(await replay.json()).toMatchObject({ duplicate: true, externalId: results[0].externalId });
+  expect(h.payments.charges).toHaveLength(2);
+
+  for (const [index, buyer] of buyers.entries()) {
+    const { externalId, amountCents } = results[index];
+    const confirmed = await webhook(post({
+      id: `parallel-paid-${index}`, event: "PAYMENT_RECEIVED",
+      payment: { id: externalId, value: amountCents / 100 },
+    }, { "asaas-access-token": secret }));
+    expect(confirmed.status).toBe(200);
+    expect((await download(post({ ...item, downloadToken: buyer.downloadToken }))).status).toBe(200);
+  }
+  expect(h.repositories.galleries.allPhotos()[0]).toMatchObject({ orderId: null, paid: false, selected: false });
 });
 
 it("bloqueia a compra em álbum READY antes de criar cobrança", async () => {
@@ -346,30 +376,42 @@ it("conta a cota inclusa entre checkouts paralelos e libera apenas a foto inclus
   expect((await download(post({ ...credentials, photoId: ids[1 - freeIndex] }))).status).toBe(403);
 });
 
-it("revoga novos downloads após estorno, ignora confirmação tardia e aceita nova compra", async () => {
+it("isola o estorno público e ignora uma confirmação atrasada", async () => {
   h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
   h.repositories.galleries.seedPhotos(aPhoto());
   const item = { galleryId: "gallery-1", photoId: "photo-1" };
   const input = { galleryId: item.galleryId, photoIds: [item.photoId], paymentMethod: "PIX" };
-  const oldToken = "a".repeat(64);
+  const firstToken = "a".repeat(64);
+  const secondToken = "b".repeat(64);
   const buy = (idempotencyKey: string, downloadToken: string) =>
     purchase(post({ ...input, idempotencyKey, downloadToken }));
-  const placed = await buy("first-order", oldToken);
-  expect(placed.status).toBe(200);
-  const { externalId, amountCents } = await placed.json();
-  const event = (id: string, type: string) => webhook(post({
-    id, event: type, payment: { id: externalId, value: amountCents / 100 },
+  const first = await buy("first-order", firstToken);
+  const second = await buy("second-order", secondToken);
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  const purchaseA = await first.json();
+  const purchaseB = await second.json();
+  const event = (id: string, type: string, result: { externalId: string; amountCents: number }) => webhook(post({
+    id, event: type, payment: { id: result.externalId, value: result.amountCents / 100 },
   }, { "asaas-access-token": secret }));
-  expect((await event("paid-first", "PAYMENT_RECEIVED")).status).toBe(200);
-  expect((await download(post({ ...item, downloadToken: oldToken }))).status).toBe(200);
-  expect((await event("refund-first", "PAYMENT_REFUNDED")).status).toBe(200);
-  expect((await download(post({ ...item, downloadToken: oldToken }))).status).toBe(403);
+  const original = (downloadToken: string) => download(post({ ...item, downloadToken }));
 
-  expect((await buy("second-order", "b".repeat(64))).status).toBe(200);
-  expect((await event("late-confirmation", "PAYMENT_CONFIRMED")).status).toBe(200);
-  expect((await event("duplicate-refund", "PAYMENT_REFUNDED")).status).toBe(200);
-  expect((await download(post({ ...item, downloadToken: oldToken }))).status).toBe(403);
-  expect(h.repositories.galleries.allPhotos()[0]!.orderId).toBe(h.repositories.orders.all()[1]!.id);
+  expect((await event("paid-first", "PAYMENT_RECEIVED", purchaseA)).status).toBe(200);
+  expect((await event("paid-second", "PAYMENT_RECEIVED", purchaseB)).status).toBe(200);
+  expect((await original(firstToken)).status).toBe(200);
+  expect((await original(secondToken)).status).toBe(200);
+
+  const refund = await event("refund-first", "PAYMENT_REFUNDED", purchaseA);
+  expect(await refund.json()).toMatchObject({ orderStatus: "REFUNDED", transactionStatus: "REFUNDED" });
+  expect((await original(firstToken)).status).toBe(403);
+  expect((await original(secondToken)).status).toBe(200);
+
+  const late = await event("late-confirmation", "PAYMENT_CONFIRMED", purchaseA);
+  expect(await late.json()).toMatchObject({ orderStatus: "REFUNDED", transactionStatus: "REFUNDED" });
+  expect((await event("duplicate-refund", "PAYMENT_REFUNDED", purchaseA)).status).toBe(200);
+  expect((await original(firstToken)).status).toBe(403);
+  expect((await original(secondToken)).status).toBe(200);
+  expect((await buy("third-order", "c".repeat(64))).status).toBe(200);
 });
 
 it("estorna antes da confirmação sem revogar a foto do pacote nem liberar a extra", async () => {

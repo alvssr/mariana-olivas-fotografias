@@ -129,6 +129,7 @@ export const orders = pgTable(
     status: text("status").notNull(),
     clientEmail: text("client_email"),
     galleryId: text("gallery_id"),
+    // Lista de fotos do pedido. Em álbuns públicos, o status do pedido rege o acesso a elas.
     photoIds: jsonb("photo_ids").$type<string[]>().notNull().default([]),
     downloadTokenHash: text("download_token_hash"),
     paymentMethod: text("payment_method"),

@@ -353,6 +353,10 @@ export class InMemoryOrderRepository
     return orderId ? this.findById(orderId) : null;
   }
 
+  findByDownloadTokenForUpdate(token: string): Promise<Order | null> {
+    return this.findByDownloadToken(token);
+  }
+
   async setDownloadToken(orderId: string, token: string): Promise<void> {
     this.downloadTokens.set(token, orderId);
   }

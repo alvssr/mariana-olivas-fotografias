@@ -1,4 +1,5 @@
 ﻿import { OrderStatus } from "@/domain/enums/order-status";
+import { OrderType } from "@/domain/enums/order-type";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import type { Order } from "@/domain/entities/order";
@@ -79,7 +80,8 @@ export class HandlePaymentWebhookUseCase {
       if (input.eventType === "PAYMENT_CONFIRMED") {
         if (order.status !== OrderStatus.REFUNDED) {
           this.applyConfirmed(transaction, order, input, now);
-          if (!await tx.galleries.confirmPhotoPurchase(order.galleryId, order.photoIds, order.id)) {
+          if (order.type !== OrderType.ALBUM &&
+            !await tx.galleries.confirmPhotoPurchase(order.galleryId, order.photoIds, order.id)) {
             throw new PhotoReservationConflictError();
           }
         }
@@ -107,7 +109,9 @@ export class HandlePaymentWebhookUseCase {
         ) {
           order.refund();
         }
-        await tx.galleries.releaseOrderPhotos(order.id);
+        if (order.type !== OrderType.ALBUM) {
+          await tx.galleries.releaseOrderPhotos(order.id);
+        }
       } else {
         throw new UnsupportedWebhookEventError(input.eventType);
       }

@@ -192,7 +192,7 @@ describe("reserva e conclusão de checkouts", () => {
     expect(harness.repositories.transactions.all()).toHaveLength(1);
   });
 
-  it("faz rollback da transação e da seleção se o resultado idempotente falhar", async () => {
+  it("faz rollback da transação pública se o resultado idempotente falhar", async () => {
     const { harness, checkout, input } = publicCheckout();
     const set = harness.idempotency.set.bind(harness.idempotency);
     vi.spyOn(harness.idempotency, "set").mockImplementation(async (scope, key, value) => {

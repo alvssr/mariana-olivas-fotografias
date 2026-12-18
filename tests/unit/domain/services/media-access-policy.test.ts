@@ -102,6 +102,8 @@ describe("MediaAccessPolicy", () => {
       orderStatus: OrderStatus.PAID,
     };
     expect(MediaAccessPolicy.canAccess(base)).toBe(true);
+    expect(MediaAccessPolicy.canAccess({ ...base, orderStatus: OrderStatus.DELIVERED })).toBe(true);
+    expect(MediaAccessPolicy.canAccess({ ...base, orderStatus: OrderStatus.REFUNDED })).toBe(false);
     expect(
       MediaAccessPolicy.canAccess({ ...base, photoBelongsToOrder: false, includedInPackage: true }),
     ).toBe(false);

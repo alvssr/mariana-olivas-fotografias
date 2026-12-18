@@ -8,6 +8,7 @@ export interface MediaAccessRequest {
   galleryStatus: GalleryStatus;
   hasValidPin: boolean;
   includedInPackage: boolean;
+  /** Para álbuns públicos, o vínculo é verificado no pedido do token apresentado. */
   photoBelongsToOrder: boolean;
   orderStatus?: OrderStatus | null;
 }

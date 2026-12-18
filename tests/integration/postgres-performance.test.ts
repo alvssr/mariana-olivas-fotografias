@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GetFinancialDashboardUseCase } from "@/application/use-cases/admin/get-financial-dashboard.use-case";
 import { OrderItem } from "@/domain/entities/order-item";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { Money } from "@/domain/value-objects/money";
@@ -22,7 +23,7 @@ import {
 
 const connectionString = process.env.TEST_DATABASE_URL;
 
-describe.runIf(Boolean(connectionString))("Consultas de desempenho do PostgreSQL", () => {
+describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQL", () => {
   let client: Client;
   let db: Database;
 
@@ -161,5 +162,44 @@ describe.runIf(Boolean(connectionString))("Consultas de desempenho do PostgreSQL
       grossCents: 0, receivableCents: 0, paidOrders: 0, revenueByOrigin: [],
     });
     expect(await transactions.sumRefundedCents({ to: new Date(0) })).toBe(0);
+  });
+
+  it("migra os vínculos públicos legados para o pedido e mantém as reservas privadas", async () => {
+    const galleries = new DrizzleGalleryRepository(db);
+    const orders = new DrizzleOrderRepository(db);
+    const galleryId = "gallery-migration-public";
+    const photoId = "photo-migration-public";
+    const privateGalleryId = "gallery-migration-private";
+    const privatePhotoId = "photo-migration-private";
+    const makeOrder = (id: string, photoIds: readonly string[]) => aPaidOrder({
+      id, type: OrderType.ALBUM, galleryId, photoIds,
+      items: [OrderItem.create({ id: `item-${id}`, description: id, unitPrice: Money.fromCents(100), quantity: 1 })],
+    });
+
+    await galleries.save(aGallery({ id: galleryId, type: GalleryType.PUBLIC_EVENT }));
+    await galleries.save(aGallery({ id: privateGalleryId }));
+    await orders.save(makeOrder("legacy-public-a", []));
+    await orders.save(makeOrder("legacy-public-b", [photoId]));
+    const tokenA = "a".repeat(64);
+    const tokenB = "b".repeat(64);
+    await orders.setDownloadToken("legacy-public-a", tokenA);
+    await orders.setDownloadToken("legacy-public-b", tokenB);
+    await galleries.savePhotos([
+      aPhoto({ id: photoId, galleryId, paid: true, selected: true, orderId: "legacy-public-a" }),
+      aPhoto({ id: privatePhotoId, galleryId: privateGalleryId, paid: true, selected: true, orderId: "legacy-private" }),
+    ]);
+
+    const sql = await readFile(new URL("../../drizzle/0003_public_photo_rights_by_order.sql", import.meta.url), "utf8");
+    const migration = sql.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, "");
+    await client.query(migration);
+    await client.query(migration);
+
+    expect(await orders.findByDownloadTokenForUpdate(tokenA))
+      .toMatchObject({ id: "legacy-public-a", photoIds: [photoId], status: "PAID" });
+    expect(await orders.findByDownloadTokenForUpdate(tokenB))
+      .toMatchObject({ id: "legacy-public-b", photoIds: [photoId], status: "PAID" });
+    expect(await galleries.findPhotoById(photoId)).toMatchObject({ orderId: null, paid: false, selected: false });
+    expect(await galleries.findPhotoById(privatePhotoId))
+      .toMatchObject({ orderId: "legacy-private", paid: true, selected: true });
   });
 });

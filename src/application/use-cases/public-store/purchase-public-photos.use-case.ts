@@ -10,7 +10,7 @@ import {
   purchasePublicPhotosOutputSchema,
   type PurchasePublicPhotosOutput,
 } from "@/application/dtos/public-store";
-import { IdempotencyConflictError, NotFoundError, PhotoReservationConflictError } from "@/application/errors/application-error";
+import { IdempotencyConflictError, NotFoundError } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
@@ -104,19 +104,15 @@ export class PurchasePublicPhotosUseCase {
         };
       },
       afterReservation: async (tx, order) => {
-        if (!await tx.galleries.reservePhotos(input.galleryId, order.photoIds, order.id)) {
-          throw new PhotoReservationConflictError();
-        }
         const existing = await tx.orders.findByDownloadToken(input.downloadToken);
         if (existing && existing.id !== order.id) throw new IdempotencyConflictError();
         await tx.orders.setDownloadToken(order.id, input.downloadToken);
       },
-      afterChargeRejected: (tx, order) => tx.galleries.releaseOrderPhotos(order.id),
-      beforeFinish: (tx, order) => tx.galleries.markPhotosSelected(input.galleryId, order.photoIds),
       replayLegacy: async (tx, value) => {
         const cached = value as { orderId?: unknown };
         const order = await tx.orders.findByDownloadToken(input.downloadToken);
-        if (!order || order.id !== cached.orderId || !matchesCheckoutOrder(order, input.galleryId, input.photoIds) ||
+        if (!order || order.type !== OrderType.ALBUM || order.id !== cached.orderId ||
+          !matchesCheckoutOrder(order, input.galleryId, input.photoIds) ||
           order.paymentMethod !== input.paymentMethod || order.clientEmail?.value !== clientEmail?.value) {
           throw new IdempotencyConflictError();
         }

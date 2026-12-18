@@ -12,6 +12,7 @@ import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { Order } from "@/domain/entities/order";
+import { OrderType } from "@/domain/enums/order-type";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
 import type { StoragePort } from "@/application/ports/storage.port";
 import { UnlockGalleryByPinUseCase } from "./unlock-gallery-by-pin.use-case";
@@ -74,14 +75,22 @@ export class RequestOriginalDownloadUseCase {
     const signed = includedInPackage
       ? await authorizeAndSign()
       : await this.deps.unitOfWork.run(async (tx) => {
-          const orderId = gallery.isPrivate
-            ? input.orderId ?? photo.orderId
-            : input.downloadToken && (await tx.orders.findByDownloadToken(input.downloadToken))?.id;
-          if (!orderId || orderId !== photo.orderId) {
-            throw new AccessDeniedError("Recurso de mídia indisponível.");
-          }
           // Assinatura local serializada com o estorno do mesmo pedido.
-          const order = await tx.orders.findByIdForUpdate(orderId);
+          let order: Order | null;
+          if (gallery.isPrivate) {
+            const orderId = input.orderId ?? photo.orderId;
+            if (!orderId || orderId !== photo.orderId) {
+              throw new AccessDeniedError("Recurso de mídia indisponível.");
+            }
+            order = await tx.orders.findByIdForUpdate(orderId);
+          } else {
+            order = input.downloadToken
+              ? await tx.orders.findByDownloadTokenForUpdate(input.downloadToken)
+              : null;
+            if (!order || order.type !== OrderType.ALBUM || !order.photoIds.includes(photo.id)) {
+              throw new AccessDeniedError("Recurso de mídia indisponível.");
+            }
+          }
           if (!order || order.galleryId !== gallery.id) {
             throw new AccessDeniedError("Recurso de mídia indisponível.");
           }

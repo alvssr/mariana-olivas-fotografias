@@ -88,6 +88,7 @@ export DATABASE_URL
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_public_photo_rights_by_order.sql
 ```
 
 No PowerShell:
@@ -97,6 +98,7 @@ $env:DATABASE_URL = node --env-file=.env -p "process.env.DATABASE_URL"
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
+psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_public_photo_rights_by_order.sql
 ```
 
 Execute `npm run seed` se quiser carregar os dados de demonstração. O [seed](src/infrastructure/db/seed.ts) preserva registros existentes e grava referências de mídia. Adicione os arquivos ao R2 para exercitar a entrega dos originais. Inicie o servidor com `npm run dev` e abra `http://localhost:3000`.
@@ -177,7 +179,7 @@ try {
 
 Defina o resultado como `ADMIN_PASSWORD_HASH` no ambiente de deploy. No arquivo `.env` lido pelo Next.js, escape cada delimitador `$` como `\$` para evitar expansão de variáveis.
 
-No aceite, checkout e compra, reutilize a mesma `idempotencyKey` ao repetir a mesma operação. No checkout público, o cliente gera um `downloadToken` aleatório de 32 bytes em hexadecimal, envia-o no JSON e guarda-o para solicitar o original. Envie `galleryId`, `photoId` e `downloadToken` no corpo de `POST /api/galleries/download`. Guarde o mesmo código durante retentativas do checkout. Compras públicas realizadas antes da migração não têm comprovante emitido e requerem reemissão por um fluxo autorizado.
+No aceite, checkout e compra, reutilize a mesma `idempotencyKey` ao repetir a mesma operação. No checkout público, o cliente gera um `downloadToken` aleatório de 32 bytes em hexadecimal, envia-o no JSON e guarda-o para solicitar o original. Envie `galleryId`, `photoId` e `downloadToken` no corpo de `POST /api/galleries/download`. Guarde o mesmo código durante retentativas do checkout. Uma foto pública pode ser comprada por pedidos distintos. Cada comprovante dá acesso às fotos do próprio pedido enquanto ele estiver pago ou entregue. Pedidos públicos antigos sem comprovante cadastrado requerem reemissão por um fluxo autorizado.
 
 ## Preview e demonstração
 

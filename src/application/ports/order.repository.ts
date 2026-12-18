@@ -17,6 +17,7 @@ export interface OrderRepository {
   findById(id: string): Promise<Order | null>;
   findByIdForUpdate(id: string): Promise<Order | null>;
   findByDownloadToken(token: string): Promise<Order | null>;
+  findByDownloadTokenForUpdate(token: string): Promise<Order | null>;
   setDownloadToken(orderId: string, token: string): Promise<void>;
   findByClientEmail(email: string): Promise<Order[]>;
   list(filter?: OrderListFilter): Promise<Order[]>;

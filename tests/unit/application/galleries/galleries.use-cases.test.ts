@@ -4,6 +4,7 @@ import {
   BusinessRuleError,
 } from "@/domain/errors/domain-error";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { OrderType } from "@/domain/enums/order-type";
 import { NotFoundError, RateLimitExceededError } from "@/application/errors/application-error";
 import { UnlockGalleryByPinUseCase } from "@/application/use-cases/galleries/unlock-gallery-by-pin.use-case";
 import { FinalizeSelectionCheckoutUseCase } from "@/application/use-cases/galleries/finalize-selection-checkout.use-case";
@@ -262,7 +263,12 @@ describe("RequestOriginalDownloadUseCase", () => {
       }),
     );
     harness.repositories.orders.seed(
-      aPaidOrder({ id: "order-public", galleryId: "gallery-public" }),
+      aPaidOrder({
+        id: "order-public",
+        type: OrderType.ALBUM,
+        galleryId: "gallery-public",
+        photoIds: ["public-photo"],
+      }),
     );
     const downloadToken = "d".repeat(64);
     await harness.repositories.orders.setDownloadToken("order-public", downloadToken);
@@ -270,8 +276,6 @@ describe("RequestOriginalDownloadUseCase", () => {
       aPhoto({
         id: "public-photo",
         galleryId: "gallery-public",
-        paid: true,
-        orderId: "order-public",
       }),
     );
 

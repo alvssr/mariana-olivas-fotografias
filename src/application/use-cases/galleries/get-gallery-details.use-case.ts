@@ -96,8 +96,8 @@ export class GetGalleryDetailsUseCase {
           displayOrder: photo.displayOrder,
           previewUrl: signed?.url ?? null,
           previewExpiresAt: signed ? signed.expiresAt.toISOString() : null,
-          selected: photo.selected,
-          paid: photo.paid,
+          selected: gallery.isPrivate && photo.selected,
+          paid: gallery.isPrivate && photo.paid,
           includedInPackage: gallery.isPrivate && photo.includedInPackage,
           reserved: gallery.isPrivate && !photo.paid && photo.orderId !== null,
         };

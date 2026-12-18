@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { Order } from "@/domain/entities/order";
 import type { Transaction } from "@/domain/entities/transaction";
 import { OrderStatus } from "@/domain/enums/order-status";
@@ -50,37 +50,40 @@ function dateRange(
   return conditions;
 }
 
+function hashDownloadToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 export class DrizzleOrderRepository implements OrderRepository {
   constructor(private readonly db: Database) {}
 
-  async findByDownloadToken(token: string): Promise<Order | null> {
-    const [row] = await this.db
-      .select({ id: orders.id })
-      .from(orders)
-      .where(eq(orders.downloadTokenHash, createHash("sha256").update(token).digest("hex")))
-      .limit(1);
-    return row ? this.findById(row.id) : null;
+  findByDownloadToken(token: string): Promise<Order | null> {
+    return this.readOrder(eq(orders.downloadTokenHash, hashDownloadToken(token)), false);
+  }
+
+  findByDownloadTokenForUpdate(token: string): Promise<Order | null> {
+    return this.readOrder(eq(orders.downloadTokenHash, hashDownloadToken(token)), true);
   }
 
   async setDownloadToken(orderId: string, token: string): Promise<void> {
     await this.db.update(orders)
-      .set({ downloadTokenHash: createHash("sha256").update(token).digest("hex") })
+      .set({ downloadTokenHash: hashDownloadToken(token) })
       .where(eq(orders.id, orderId));
   }
 
   findById(id: string): Promise<Order | null> {
-    return this.readOrder(id, false);
+    return this.readOrder(eq(orders.id, id), false);
   }
 
   findByIdForUpdate(id: string): Promise<Order | null> {
-    return this.readOrder(id, true);
+    return this.readOrder(eq(orders.id, id), true);
   }
 
-  private async readOrder(id: string, lock: boolean): Promise<Order | null> {
+  private async readOrder(condition: SQL, lock: boolean): Promise<Order | null> {
     const query = this.db
       .select()
       .from(orders)
-      .where(eq(orders.id, id))
+      .where(condition)
       .limit(1);
     const [row] = await (lock ? query.for("update") : query);
     if (!row) {
@@ -89,7 +92,7 @@ export class DrizzleOrderRepository implements OrderRepository {
     const items = await this.db
       .select()
       .from(orderItems)
-      .where(eq(orderItems.orderId, id))
+      .where(eq(orderItems.orderId, row.id))
       .orderBy(asc(orderItems.position));
     return orderFromRow(row, items);
   }
