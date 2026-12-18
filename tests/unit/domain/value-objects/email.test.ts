@@ -27,6 +27,16 @@ describe("Email", () => {
     expect(() => Email.create("a..b@c.com")).toThrow(InvalidEmailError);
   });
 
+  it("rejeita ponto no início ou no fim da parte local", () => {
+    expect(() => Email.create(".ana@example.com")).toThrow(InvalidEmailError);
+    expect(() => Email.create("ana.@example.com")).toThrow(InvalidEmailError);
+  });
+
+  it("reconstrói e-mail legado sem reaplicar validação de entrada", () => {
+    const legacy = Email.reconstitute("  .Ana@Example.COM ");
+    expect(legacy.value).toBe(".ana@example.com");
+  });
+
   it("rejeita domínio começando com ponto", () => {
     expect(() => Email.create("a@.com")).toThrow(InvalidEmailError);
   });

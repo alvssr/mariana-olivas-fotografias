@@ -43,11 +43,22 @@ describe("dashboard chart data", () => {
     ]);
 
     expect(maxCents).toBe(1000);
-    expect(bars.map((bar) => bar.heightPercent)).toEqual([100, 50, 0, 0]);
-    expect(bars.map((bar) => bar.barHeight)).toEqual([150, 75, 0, 0]);
+    expect(bars.map((bar) => bar.heightPercent)).toEqual([100, 50, 0, -20]);
+    expect(bars.map((bar) => bar.barHeight)).toEqual([150, 75, 0, 12]);
     expect(bars.map((bar) => bar.y)).toEqual([20, 95, 170, 170]);
     expect(bars.map((bar) => bar.x)).toEqual([60, 150, 240, 330]);
     expect(bars.map((bar) => bar.label)).toEqual(["Jan", "Fev", "Mar", "Abr"]);
+  });
+
+  it("desenha meses negativos abaixo da linha de base sem achatá-los em zero", () => {
+    const { bars } = buildMonthlyRevenueBars([
+      { month: "2026-05", netCents: -500, netFormatted: "-R$ 5,00" },
+      { month: "2026-06", netCents: -1000, netFormatted: "-R$ 10,00" },
+    ]);
+
+    expect(bars.map((bar) => bar.heightPercent)).toEqual([-50, -100]);
+    expect(bars.map((bar) => bar.barHeight)).toEqual([30, 60]);
+    expect(bars.every((bar) => bar.y === 170)).toBe(true);
   });
 
   it("trata meses sem movimentação e rótulos consistentes", () => {

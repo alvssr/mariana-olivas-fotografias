@@ -46,11 +46,25 @@ export function quoteRequestToRow(quote: QuoteRequest): QuoteRequestRow {
   };
 }
 
-export function quoteRequestFromRow(row: QuoteRequestRow): QuoteRequest {
+export interface QuoteRequestReconstitutionOptions {
+  onLegacyEmail?: (context: { quoteRequestId: string }) => void;
+}
+
+export function quoteRequestFromRow(
+  row: QuoteRequestRow,
+  options: QuoteRequestReconstitutionOptions = {},
+): QuoteRequest {
+  let email: Email;
+  try {
+    email = Email.create(row.email);
+  } catch {
+    options.onLegacyEmail?.({ quoteRequestId: row.id });
+    email = Email.reconstitute(row.email);
+  }
   return QuoteRequest.create({
     id: row.id,
     clientName: row.clientName,
-    email: Email.create(row.email),
+    email,
     phone: Phone.create(row.phone),
     eventType: row.eventType,
     eventDate: row.eventDate,

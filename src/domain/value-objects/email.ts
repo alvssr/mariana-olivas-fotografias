@@ -28,6 +28,13 @@ export class Email {
     if (!local || !domain || local.length > MAX_LOCAL_LENGTH) {
       throw new InvalidEmailError("Parte local do e-mail inválida.");
     }
+    if (
+      local.startsWith(".") ||
+      local.endsWith(".") ||
+      local.includes("..")
+    ) {
+      throw new InvalidEmailError("Parte local do e-mail inválida.");
+    }
     if (domain.startsWith(".") || domain.endsWith(".")) {
       throw new InvalidEmailError("Domínio do e-mail inválido.");
     }
@@ -45,6 +52,18 @@ export class Email {
       }
     }
     return new Email(normalized);
+  }
+
+  /**
+   * Reconstrói um e-mail já persistido sem reaplicar as regras estritas da
+   * fronteira de entrada. Registros legados podem conter endereços gravados
+   * antes do endurecimento da validação; o chamador deve sinalizá-los.
+   */
+  static reconstitute(raw: string): Email {
+    if (typeof raw !== "string") {
+      throw new InvalidEmailError();
+    }
+    return new Email(raw.trim().toLowerCase());
   }
 
   get value(): string {

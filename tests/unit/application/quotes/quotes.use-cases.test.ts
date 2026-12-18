@@ -58,6 +58,30 @@ describe("CreateQuoteRequestUseCase", () => {
     expect(harness.repositories.quoteRequests.all()).toHaveLength(0);
   });
 
+  it("rejeita e-mail com ponto inicial na parte local", async () => {
+    const harness = createHarness();
+    const useCase = new CreateQuoteRequestUseCase({
+      quoteRequests: harness.repositories.quoteRequests,
+      logger: harness.logger,
+      idFactory: () => "quote-1",
+      now: harness.now,
+    });
+
+    await expect(
+      useCase.execute({
+        clientName: "Ana Souza",
+        email: ".ana@example.com",
+        phone: "11912345678",
+        eventType: "Casamento",
+        eventDate: "2026-09-12T12:00:00.000Z",
+        location: "São Paulo",
+        message: "Quero fotos",
+        privacyConsent: true,
+      }),
+    ).rejects.toBeInstanceOf(ZodError);
+    expect(harness.repositories.quoteRequests.all()).toHaveLength(0);
+  });
+
   it("rejeita ausência de consentimento LGPD", async () => {
     const harness = createHarness();
     const useCase = new CreateQuoteRequestUseCase({

@@ -75,6 +75,9 @@ export const EVOLUTION_CHART = {
   topY: 20,
   baselineY: 170,
   height: 150,
+  negativeHeight: 60,
+  labelY: 248,
+  viewBoxHeight: 260,
   firstX: 60,
   groupSpacing: 90,
   barWidth: 24,
@@ -95,15 +98,26 @@ export function buildMonthlyRevenueBars(
     (max, point) => Math.max(max, point.netCents),
     0,
   );
+  const minCents = points.reduce(
+    (min, point) => Math.min(min, point.netCents),
+    0,
+  );
+  const peakMagnitude = Math.max(maxCents, Math.abs(minCents));
+
   const bars = points.map((point, index) => {
-    const clamped = Math.max(0, point.netCents);
-    const ratio = maxCents > 0 ? clamped / maxCents : 0;
-    const barHeight = ratio * EVOLUTION_CHART.height;
+    const ratio = peakMagnitude > 0 ? point.netCents / peakMagnitude : 0;
+    const barHeight =
+      ratio < 0
+        ? Math.abs(ratio) * EVOLUTION_CHART.negativeHeight
+        : ratio * EVOLUTION_CHART.height;
     return {
       ...point,
       label: formatMonthLabel(point.month),
       x: EVOLUTION_CHART.firstX + index * EVOLUTION_CHART.groupSpacing,
-      y: EVOLUTION_CHART.baselineY - barHeight,
+      y:
+        ratio < 0
+          ? EVOLUTION_CHART.baselineY
+          : EVOLUTION_CHART.baselineY - barHeight,
       barHeight,
       heightPercent: Math.round(ratio * 100),
     };

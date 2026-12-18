@@ -7,6 +7,7 @@ import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
+import { Email } from "@/domain/value-objects/email";
 import { Money } from "@/domain/value-objects/money";
 import { InvalidUploadError } from "@/application/errors/application-error";
 import { GetFinancialDashboardUseCase } from "@/application/use-cases/admin/get-financial-dashboard.use-case";
@@ -67,10 +68,18 @@ describe("GetFinancialDashboardUseCase", () => {
     const { harness, useCase } = setup();
     const listOrders = vi.spyOn(harness.repositories.orders, "list");
     const listTransactions = vi.spyOn(harness.repositories.transactions, "list");
+    const listStatement = vi.spyOn(
+      harness.repositories.transactions,
+      "listStatement",
+    );
 
     const output = await useCase.execute({ format: "json" });
-    expect(listOrders).toHaveBeenCalledTimes(1);
-    expect(listTransactions).toHaveBeenCalledTimes(1);
+    expect(listOrders).not.toHaveBeenCalled();
+    expect(listTransactions).not.toHaveBeenCalled();
+    expect(listStatement).toHaveBeenCalledTimes(1);
+    expect(listStatement).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: expect.any(Number) }),
+    );
     if (output.format !== "json") throw new Error("formato inesperado");
 
     expect(output.dashboard.grossRevenueCents).toBe(5000);
@@ -163,6 +172,121 @@ describe("GetFinancialDashboardUseCase", () => {
       method: PaymentMethod.CREDIT_CARD,
       status: TransactionStatus.PAID,
       amountCents: 3000,
+    });
+  });
+
+  it("mantém transações no extrato e CSV quando a data do pedido diverge do período", async () => {
+    const { harness, useCase } = setup();
+    const outside = new Date("2025-01-01T12:00:00.000Z");
+    harness.repositories.orders.seed(
+      aPaidOrder({
+        id: "order-package-old",
+        type: OrderType.PACKAGE,
+        createdAt: outside,
+      }),
+      aPaidOrder({
+        id: "order-album-old",
+        type: OrderType.ALBUM,
+        createdAt: outside,
+      }),
+    );
+    const card = aTransaction({
+      id: "tx-package",
+      orderId: "order-package-old",
+      amount: Money.fromCents(3000),
+      method: PaymentMethod.CREDIT_CARD,
+      externalId: "pay_package",
+    });
+    card.markPaid(FIXED_NOW);
+    const pix = aTransaction({
+      id: "tx-album",
+      orderId: "order-album-old",
+      amount: Money.fromCents(2000),
+      method: PaymentMethod.PIX,
+      externalId: "pay_album",
+    });
+    pix.markPaid(FIXED_NOW);
+    harness.repositories.transactions.seed(card, pix);
+
+    const period = {
+      from: new Date(FIXED_NOW.getTime() - 60_000).toISOString(),
+      to: new Date(FIXED_NOW.getTime() + 60_000).toISOString(),
+      origin: OrderType.PACKAGE,
+    };
+
+    const csv = await useCase.execute({ format: "csv", ...period });
+    if (csv.format !== "csv") throw new Error("formato inesperado");
+    expect(csv.csv).toContain("pay_package");
+    expect(csv.csv).toContain("PACKAGE");
+    expect(csv.csv).not.toContain("pay_album");
+
+    const json = await useCase.execute({ format: "json", ...period });
+    if (json.format !== "json") throw new Error("formato inesperado");
+    expect(json.dashboard.statement).toHaveLength(1);
+    expect(json.dashboard.statement[0]).toMatchObject({
+      id: "tx-package",
+      orderId: "order-package-old",
+      origin: OrderType.PACKAGE,
+    });
+  });
+
+  it("preserva saldo mensal negativo na evolução de receita", async () => {
+    const harness = createHarness();
+    const useCase = new GetFinancialDashboardUseCase({
+      orders: harness.repositories.orders,
+      transactions: harness.repositories.transactions,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    const aprilOrder = anOrder({ id: "order-april" });
+    aprilOrder.requestPayment(PaymentMethod.PIX);
+    aprilOrder.confirmPayment(new Date("2026-04-15T12:00:00.000Z"));
+    harness.repositories.orders.seed(aprilOrder);
+    const refund = aTransaction({
+      id: "tx-refund-may",
+      orderId: "order-april",
+      amount: Money.fromCents(6000),
+      externalId: "pay_refund_may",
+    });
+    refund.markPaid(FIXED_NOW);
+    refund.refund();
+    harness.repositories.transactions.seed(refund);
+
+    const output = await useCase.execute({ format: "json" });
+    if (output.format !== "json") throw new Error("formato inesperado");
+    expect(output.dashboard.monthlyNetRevenue.at(-1)).toEqual({
+      month: "2026-05",
+      netCents: -6000,
+      netFormatted: "-R$ 60,00",
+    });
+  });
+
+  it("não faz leituras duplicadas do histórico completo ao filtrar por período", async () => {
+    const { harness, useCase } = setup();
+    const listOrders = vi.spyOn(harness.repositories.orders, "list");
+    const listTransactions = vi.spyOn(harness.repositories.transactions, "list");
+    const monthlyPaid = vi.spyOn(
+      harness.repositories.orders,
+      "summarizeMonthlyPaidRevenue",
+    );
+    const monthlyRefunded = vi.spyOn(
+      harness.repositories.transactions,
+      "summarizeMonthlyRefundedCents",
+    );
+
+    await useCase.execute({
+      format: "json",
+      from: new Date(FIXED_NOW.getTime() - 60_000).toISOString(),
+      to: FIXED_NOW.toISOString(),
+    });
+
+    expect(listOrders).not.toHaveBeenCalled();
+    expect(listTransactions).not.toHaveBeenCalled();
+    expect(monthlyPaid).toHaveBeenCalledTimes(1);
+    expect(monthlyRefunded).toHaveBeenCalledTimes(1);
+    expect(monthlyPaid.mock.calls[0]![0]).toEqual({
+      from: new Date("2025-12-01T00:00:00.000Z"),
+      to: new Date("2026-05-31T23:59:59.999Z"),
     });
   });
 });
@@ -415,6 +539,27 @@ describe("ListQuoteRequestsUseCase", () => {
       clientName: "Bruno Lima",
       email: "ana@example.com",
       createdAt: "2026-05-02T12:00:00.000Z",
+    });
+  });
+
+  it("lista registro legado com e-mail inválido sem quebrar o CRM", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({
+        id: "quote-legacy",
+        email: Email.reconstitute(".ana@example.com"),
+      }),
+    );
+    const useCase = new ListQuoteRequestsUseCase({
+      quoteRequests: harness.repositories.quoteRequests,
+    });
+
+    const output = await useCase.execute();
+
+    expect(output.items).toHaveLength(1);
+    expect(output.items[0]).toMatchObject({
+      id: "quote-legacy",
+      email: ".ana@example.com",
     });
   });
 });

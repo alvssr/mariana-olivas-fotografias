@@ -6,6 +6,7 @@ import { Card } from "../ui/card";
 import {
   DONUT_CIRCUMFERENCE,
   DONUT_RADIUS,
+  EVOLUTION_CHART,
   ORIGIN_LABELS,
   buildMonthlyRevenueBars,
   buildOriginSegments,
@@ -140,7 +141,7 @@ export function FinancialDashboardView({
 
             <div className="w-full overflow-x-auto">
               <svg
-                viewBox="0 0 600 220"
+                viewBox={`0 0 600 ${EVOLUTION_CHART.viewBoxHeight}`}
                 className="h-56 w-full"
                 role="img"
                 aria-label="Gráfico de barras da evolução da receita líquida mensal"
@@ -165,17 +166,17 @@ export function FinancialDashboardView({
                       <rect
                         x={bar.x}
                         y={bar.y}
-                        width="24"
+                        width={EVOLUTION_CHART.barWidth}
                         height={bar.barHeight}
                         rx="2"
-                        fill="#1B3B2B"
+                        fill={bar.netCents < 0 ? "#9EA7AD" : "#1B3B2B"}
                       >
                         <title>{`${bar.label}: ${bar.netFormatted}`}</title>
                       </rect>
                     ) : null}
                     <text
                       x={bar.x + 12}
-                      y="195"
+                      y={EVOLUTION_CHART.labelY}
                       textAnchor="middle"
                       fill="#5C6661"
                       fontSize="11"

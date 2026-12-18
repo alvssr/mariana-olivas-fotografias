@@ -13,6 +13,11 @@ export interface OrderDashboardTotals {
   revenueByOrigin: Array<{ origin: OrderType; orders: number; grossCents: number }>;
 }
 
+export interface MonthlyRevenueTotals {
+  month: string;
+  cents: number;
+}
+
 export interface OrderRepository {
   findById(id: string): Promise<Order | null>;
   findByIdForUpdate(id: string): Promise<Order | null>;
@@ -22,5 +27,9 @@ export interface OrderRepository {
   findByClientEmail(email: string): Promise<Order[]>;
   list(filter?: OrderListFilter): Promise<Order[]>;
   summarizeForDashboard(filter?: OrderListFilter): Promise<OrderDashboardTotals>;
+  summarizeMonthlyPaidRevenue(filter: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRevenueTotals[]>;
   save(order: Order): Promise<void>;
 }

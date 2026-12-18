@@ -8,6 +8,8 @@ import type {
   PortfolioPage,
   PortfolioRepository,
 } from "@/application/ports/portfolio.repository";
+import type { LoggerPort } from "@/application/ports/logger.port";
+import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
 import type { Database } from "../database";
@@ -19,10 +21,18 @@ import {
   quoteRequestFromRow,
   quoteRequestToRow,
 } from "../mappers";
-import { portfolioItems, proposals, quoteRequests } from "../schema";
+import {
+  portfolioItems,
+  proposals,
+  quoteRequests,
+  type QuoteRequestRow,
+} from "../schema";
 
 export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly logger?: Pick<LoggerPort, "warn">,
+  ) {}
 
   async findById(id: string): Promise<QuoteRequest | null> {
     const [row] = await this.db
@@ -30,7 +40,7 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
       .from(quoteRequests)
       .where(eq(quoteRequests.id, id))
       .limit(1);
-    return row ? quoteRequestFromRow(row) : null;
+    return row ? this.mapRow(row) : null;
   }
 
   async findByEmail(email: string): Promise<QuoteRequest[]> {
@@ -40,7 +50,7 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
       .from(quoteRequests)
       .where(eq(quoteRequests.email, normalized))
       .orderBy(asc(quoteRequests.createdAt));
-    return rows.map(quoteRequestFromRow);
+    return rows.map((row) => this.mapRow(row));
   }
 
   async listAll(): Promise<QuoteRequest[]> {
@@ -48,7 +58,18 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
       .select()
       .from(quoteRequests)
       .orderBy(desc(quoteRequests.createdAt), asc(quoteRequests.id));
-    return rows.map(quoteRequestFromRow);
+    return rows.map((row) => this.mapRow(row));
+  }
+
+  private mapRow(row: QuoteRequestRow): QuoteRequest {
+    return quoteRequestFromRow(row, {
+      onLegacyEmail: ({ quoteRequestId }) => {
+        this.logger?.warn(
+          "crm.quote-request.legacy-email",
+          sanitizeLogContext({ quoteRequestId }),
+        );
+      },
+    });
   }
 
   async save(quoteRequest: QuoteRequest): Promise<void> {

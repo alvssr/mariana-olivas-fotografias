@@ -179,7 +179,7 @@ export type AnonymizeCustomerDataOutput = z.infer<
 export const adminQuoteRequestSchema = z.object({
   id: z.string(),
   clientName: z.string(),
-  email: z.email(),
+  email: z.string(),
   phone: z.string(),
   eventType: z.string(),
   eventDate: z.iso.datetime(),

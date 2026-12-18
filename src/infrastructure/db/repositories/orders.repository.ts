@@ -1,5 +1,16 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { Order } from "@/domain/entities/order";
 import type { Transaction } from "@/domain/entities/transaction";
 import { OrderStatus } from "@/domain/enums/order-status";
@@ -7,13 +18,17 @@ import type { OrderType } from "@/domain/enums/order-type";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Email } from "@/domain/value-objects/email";
 import type {
+  MonthlyRevenueTotals,
   OrderDashboardTotals,
   OrderListFilter,
   OrderRepository,
 } from "@/application/ports/order.repository";
 import type {
+  MonthlyRefundTotals,
+  StatementRow,
   TransactionListFilter,
   TransactionRepository,
+  TransactionStatementFilter,
 } from "@/application/ports/transaction.repository";
 import type {
   WebhookEvent,
@@ -167,6 +182,38 @@ export class DrizzleOrderRepository implements OrderRepository {
     return totals;
   }
 
+  async summarizeMonthlyPaidRevenue(range: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRevenueTotals[]> {
+    const perOrder = this.db
+      .select({
+        id: orders.id,
+        paidAt: orders.paidAt,
+        cents: sql`coalesce(sum(${orderItems.unitPriceCents}::numeric * ${orderItems.quantity}), 0)`.as("cents"),
+      })
+      .from(orders)
+      .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
+      .where(
+        and(
+          isNotNull(orders.paidAt),
+          gte(orders.paidAt, range.from),
+          lte(orders.paidAt, range.to),
+        ),
+      )
+      .groupBy(orders.id)
+      .as("paid_orders_per_month");
+
+    const month = sql<string>`to_char(${perOrder.paidAt} at time zone 'UTC', 'YYYY-MM')`;
+    return this.db
+      .select({
+        month,
+        cents: sql`coalesce(sum(${perOrder.cents}), 0)`.mapWith(Number),
+      })
+      .from(perOrder)
+      .groupBy(month);
+  }
+
   async save(order: Order): Promise<void> {
     const row = orderToRow(order);
     await this.db
@@ -268,12 +315,69 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     return rows.map(transactionFromRow);
   }
 
+  async listStatement(
+    filter?: TransactionStatementFilter,
+  ): Promise<StatementRow[]> {
+    const conditions = dateRange(transactions.createdAt, filter);
+    if (filter?.status) {
+      conditions.push(eq(transactions.status, filter.status));
+    }
+    if (filter?.method) {
+      conditions.push(eq(transactions.method, filter.method));
+    }
+    if (filter?.origin) {
+      conditions.push(eq(orders.type, filter.origin));
+    }
+
+    let query = this.db
+      .select({ transaction: transactions, origin: orders.type })
+      .from(transactions)
+      .leftJoin(orders, eq(orders.id, transactions.orderId))
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(transactions.createdAt), asc(transactions.id))
+      .$dynamic();
+
+    if (filter?.limit !== undefined) {
+      query = query.limit(filter.limit);
+    }
+    if (filter?.offset !== undefined) {
+      query = query.offset(filter.offset);
+    }
+
+    const rows = await query;
+    return rows.map((row) => ({
+      transaction: transactionFromRow(row.transaction),
+      origin: (row.origin as OrderType | null) ?? null,
+    }));
+  }
+
   async sumRefundedCents(filter?: TransactionListFilter): Promise<number> {
     const [row] = await this.db
       .select({ cents: sql`coalesce(sum(${transactions.amountCents}), 0)`.mapWith(Number) })
       .from(transactions)
       .where(and(eq(transactions.status, TransactionStatus.REFUNDED), ...dateRange(transactions.createdAt, filter)));
     return row?.cents ?? 0;
+  }
+
+  async summarizeMonthlyRefundedCents(range: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRefundTotals[]> {
+    const month = sql<string>`to_char(${transactions.createdAt} at time zone 'UTC', 'YYYY-MM')`;
+    return this.db
+      .select({
+        month,
+        cents: sql`coalesce(sum(${transactions.amountCents}), 0)`.mapWith(Number),
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.status, TransactionStatus.REFUNDED),
+          gte(transactions.createdAt, range.from),
+          lte(transactions.createdAt, range.to),
+        ),
+      )
+      .groupBy(month);
   }
 
   async save(transaction: Transaction): Promise<void> {

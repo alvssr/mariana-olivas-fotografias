@@ -89,7 +89,7 @@ export function createContainer(env: Env): AppContainer {
   const storage = new R2StorageAdapter(env);
 
   return {
-    quoteRequests: new DrizzleQuoteRequestRepository(db),
+    quoteRequests: new DrizzleQuoteRequestRepository(db, logger),
     proposals: new DrizzleProposalRepository(db),
     galleries: new DrizzleGalleryRepository(db),
     orders: new DrizzleOrderRepository(db),

@@ -17,6 +17,7 @@ import type {
   PhotoCursorPageOptions,
 } from "@/application/ports/gallery.repository";
 import type {
+  MonthlyRevenueTotals,
   OrderDashboardTotals,
   OrderListFilter,
   OrderRepository,
@@ -29,8 +30,11 @@ import type {
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
 import type {
+  MonthlyRefundTotals,
+  StatementRow,
   TransactionListFilter,
   TransactionRepository,
+  TransactionStatementFilter,
 } from "@/application/ports/transaction.repository";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type {
@@ -49,6 +53,10 @@ function inRange(date: Date, filter?: { from?: Date; to?: Date }): boolean {
   if (filter.from && date.getTime() < filter.from.getTime()) return false;
   if (filter.to && date.getTime() > filter.to.getTime()) return false;
   return true;
+}
+
+function utcMonthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 export class InMemoryQuoteRequestRepository
@@ -399,6 +407,19 @@ export class InMemoryOrderRepository
     return totals;
   }
 
+  async summarizeMonthlyPaidRevenue(range: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRevenueTotals[]> {
+    const totals = new Map<string, number>();
+    for (const order of this.items.values()) {
+      if (!order.paidAt || !inRange(order.paidAt, range)) continue;
+      const month = utcMonthKey(order.paidAt);
+      totals.set(month, (totals.get(month) ?? 0) + order.total.toCents());
+    }
+    return [...totals].map(([month, cents]) => ({ month, cents }));
+  }
+
   async save(order: Order): Promise<void> {
     this.items.set(order.id, order);
   }
@@ -431,6 +452,8 @@ export class InMemoryTransactionRepository
 {
   private items = new Map<string, Transaction>();
 
+  constructor(private readonly listOrders: () => readonly Order[] = () => []) {}
+
   async findById(id: string): Promise<Transaction | null> {
     return this.items.get(id) ?? null;
   }
@@ -455,10 +478,62 @@ export class InMemoryTransactionRepository
     );
   }
 
+  async listStatement(
+    filter?: TransactionStatementFilter,
+  ): Promise<StatementRow[]> {
+    const orderById = new Map(
+      this.listOrders().map((order) => [order.id, order]),
+    );
+    const rows = [...this.items.values()]
+      .filter((transaction) => inRange(transaction.createdAt, filter))
+      .filter(
+        (transaction) => !filter?.status || transaction.status === filter.status,
+      )
+      .filter(
+        (transaction) => !filter?.method || transaction.method === filter.method,
+      )
+      .map((transaction) => ({
+        transaction,
+        origin: orderById.get(transaction.orderId)?.type ?? null,
+      }))
+      .filter((row) => !filter?.origin || row.origin === filter.origin)
+      .sort(
+        (a, b) =>
+          b.transaction.createdAt.getTime() -
+            a.transaction.createdAt.getTime() ||
+          a.transaction.id.localeCompare(b.transaction.id),
+      );
+    const start = filter?.offset ?? 0;
+    return filter?.limit !== undefined
+      ? rows.slice(start, start + filter.limit)
+      : rows.slice(start);
+  }
+
   async sumRefundedCents(filter?: TransactionListFilter): Promise<number> {
     return [...this.items.values()]
       .filter((transaction) => transaction.status === TransactionStatus.REFUNDED && inRange(transaction.createdAt, filter))
       .reduce((total, transaction) => total + transaction.amount.toCents(), 0);
+  }
+
+  async summarizeMonthlyRefundedCents(range: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRefundTotals[]> {
+    const totals = new Map<string, number>();
+    for (const transaction of this.items.values()) {
+      if (
+        transaction.status !== TransactionStatus.REFUNDED ||
+        !inRange(transaction.createdAt, range)
+      ) {
+        continue;
+      }
+      const month = utcMonthKey(transaction.createdAt);
+      totals.set(
+        month,
+        (totals.get(month) ?? 0) + transaction.amount.toCents(),
+      );
+    }
+    return [...totals].map(([month, cents]) => ({ month, cents }));
   }
 
   async save(transaction: Transaction): Promise<void> {
@@ -571,7 +646,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     proposals: new InMemoryProposalRepository(),
     galleries: new InMemoryGalleryRepository(() => orders.all()),
     orders,
-    transactions: new InMemoryTransactionRepository(),
+    transactions: new InMemoryTransactionRepository(() => orders.all()),
     webhookEvents: new InMemoryWebhookEventRepository(),
     idempotency: new InMemoryIdempotencyStore(),
   };

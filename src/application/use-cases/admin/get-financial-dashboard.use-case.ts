@@ -1,18 +1,19 @@
-import type { Order } from "@/domain/entities/order";
-import type { Transaction } from "@/domain/entities/transaction";
-import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Money } from "@/domain/value-objects/money";
 import {
   financialDashboardInputSchema,
   financialDashboardOutputSchema,
   type FinancialDashboardInput,
   type FinancialDashboardOutput,
+  type MonthlyNetRevenue,
   type StatementEntry,
 } from "@/application/dtos/admin";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { OrderRepository } from "@/application/ports/order.repository";
-import type { TransactionRepository } from "@/application/ports/transaction.repository";
+import type {
+  StatementRow,
+  TransactionRepository,
+} from "@/application/ports/transaction.repository";
 
 export interface GetFinancialDashboardDeps {
   orders: OrderRepository;
@@ -22,6 +23,8 @@ export interface GetFinancialDashboardDeps {
 }
 
 const EVOLUTION_MONTHS = 6;
+const STATEMENT_RECENT_LIMIT = 100;
+const CSV_EXPORT_LIMIT = 5_000;
 
 function csvEscape(value: string | number): string {
   const text = String(value);
@@ -36,36 +39,52 @@ function addUtcMonths(date: Date, months: number): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
 }
 
+function startOfUtcMonth(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+}
+
 function lastMonthKeys(reference: Date, count: number): string[] {
-  const start = addUtcMonths(
-    new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth(), 1)),
-    -(count - 1),
-  );
+  const start = addUtcMonths(startOfUtcMonth(reference), -(count - 1));
   return Array.from({ length: count }, (_, index) =>
     utcMonthKey(addUtcMonths(start, index)),
   );
 }
 
-function buildMonthlyNetRevenue(
-  orders: readonly Order[],
-  transactions: readonly Transaction[],
+function evolutionRange(reference: Date): { from: Date; to: Date } {
+  const from = addUtcMonths(
+    startOfUtcMonth(reference),
+    -(EVOLUTION_MONTHS - 1),
+  );
+  const to = new Date(
+    Date.UTC(
+      reference.getUTCFullYear(),
+      reference.getUTCMonth() + 1,
+      0,
+      23,
+      59,
+      59,
+      999,
+    ),
+  );
+  return { from, to };
+}
+
+function mergeMonthlyNetRevenue(
   reference: Date,
-): Array<{ month: string; netCents: number; netFormatted: string }> {
+  paidBuckets: readonly { month: string; cents: number }[],
+  refundedBuckets: readonly { month: string; cents: number }[],
+): MonthlyNetRevenue[] {
   const months = lastMonthKeys(reference, EVOLUTION_MONTHS);
   const totals = new Map(months.map((month) => [month, 0]));
 
-  for (const order of orders) {
-    if (!order.paidAt) continue;
-    const month = utcMonthKey(order.paidAt);
-    if (!totals.has(month)) continue;
-    totals.set(month, totals.get(month)! + order.total.toCents());
+  for (const bucket of paidBuckets) {
+    if (!totals.has(bucket.month)) continue;
+    totals.set(bucket.month, totals.get(bucket.month)! + bucket.cents);
   }
 
-  for (const transaction of transactions) {
-    if (transaction.status !== TransactionStatus.REFUNDED) continue;
-    const month = utcMonthKey(transaction.createdAt);
-    if (!totals.has(month)) continue;
-    totals.set(month, totals.get(month)! - transaction.amount.toCents());
+  for (const bucket of refundedBuckets) {
+    if (!totals.has(bucket.month)) continue;
+    totals.set(bucket.month, totals.get(bucket.month)! - bucket.cents);
   }
 
   return months.map((month) => {
@@ -78,50 +97,34 @@ function buildMonthlyNetRevenue(
   });
 }
 
-function selectTransactions(
-  orders: readonly Order[],
-  transactions: readonly Transaction[],
-  filters: Pick<FinancialDashboardInput, "status" | "method" | "origin">,
-) {
-  const orderById = new Map(orders.map((order) => [order.id, order]));
-  return transactions
-    .filter(
-      (transaction) => !filters.status || transaction.status === filters.status,
-    )
-    .filter(
-      (transaction) => !filters.method || transaction.method === filters.method,
-    )
-    .filter(
-      (transaction) =>
-        !filters.origin ||
-        orderById.get(transaction.orderId)?.type === filters.origin,
-    )
-    .map((transaction) => ({
-      transaction,
-      order: orderById.get(transaction.orderId),
-    }));
-}
-
-function buildStatement(
-  orders: readonly Order[],
-  transactions: readonly Transaction[],
-  filters: Pick<FinancialDashboardInput, "status" | "method" | "origin">,
-): StatementEntry[] {
-  return selectTransactions(orders, transactions, filters)
+function buildStatement(rows: readonly StatementRow[]): StatementEntry[] {
+  return [...rows]
     .sort(
       (a, b) =>
-        b.transaction.createdAt.getTime() - a.transaction.createdAt.getTime(),
+        b.transaction.createdAt.getTime() -
+          a.transaction.createdAt.getTime() ||
+        a.transaction.id.localeCompare(b.transaction.id),
     )
-    .map(({ transaction, order }) => ({
+    .map(({ transaction, origin }) => ({
       id: transaction.id,
       orderId: transaction.orderId,
       createdAt: transaction.createdAt.toISOString(),
-      origin: order?.type ?? null,
+      origin,
       method: transaction.method,
       status: transaction.status,
       amountCents: transaction.amount.toCents(),
       amountFormatted: transaction.amount.format(),
     }));
+}
+
+function statementFilters(input: FinancialDashboardInput) {
+  return {
+    from: input.from,
+    to: input.to,
+    status: input.status,
+    method: input.method,
+    origin: input.origin,
+  };
 }
 
 export class GetFinancialDashboardUseCase {
@@ -132,14 +135,13 @@ export class GetFinancialDashboardUseCase {
     const filter = { from: input.from, to: input.to };
 
     if (input.format === "csv") {
-      const [orders, transactions] = await Promise.all([
-        this.deps.orders.list(filter),
-        this.deps.transactions.list(filter),
-      ]);
-      const filtered = selectTransactions(orders, transactions, input);
+      const rows = await this.deps.transactions.listStatement({
+        ...statementFilters(input),
+        limit: CSV_EXPORT_LIMIT,
+      });
       this.logGenerated(
         input.format,
-        new Set(filtered.map(({ transaction }) => transaction.orderId)).size,
+        new Set(rows.map(({ transaction }) => transaction.orderId)).size,
       );
       const header = [
         "data",
@@ -150,17 +152,18 @@ export class GetFinancialDashboardUseCase {
         "valor_centavos",
         "transacao_externa",
       ].join(",");
-      const rows = [...filtered]
+      const csvRows = [...rows]
         .sort(
           (a, b) =>
             a.transaction.createdAt.getTime() -
-            b.transaction.createdAt.getTime(),
+              b.transaction.createdAt.getTime() ||
+            a.transaction.id.localeCompare(b.transaction.id),
         )
-        .map(({ transaction, order }) =>
+        .map(({ transaction, origin }) =>
           [
             transaction.createdAt.toISOString(),
             transaction.orderId,
-            order?.type ?? "",
+            origin ?? "",
             transaction.status,
             transaction.method,
             transaction.amount.toCents(),
@@ -172,27 +175,23 @@ export class GetFinancialDashboardUseCase {
       return financialDashboardOutputSchema.parse({
         format: "csv",
         filename: `extrato-financeiro-${new Date().toISOString().slice(0, 10)}.csv`,
-        csv: [header, ...rows].join("\n"),
+        csv: [header, ...csvRows].join("\n"),
       });
     }
 
     const reference = input.to ?? (this.deps.now?.() ?? new Date());
-    const [ordersSummary, refundedCents, statementOrders, statementTransactions] =
+    const range = evolutionRange(reference);
+    const [ordersSummary, refundedCents, paidBuckets, refundedBuckets, rows] =
       await Promise.all([
         this.deps.orders.summarizeForDashboard(filter),
         this.deps.transactions.sumRefundedCents(filter),
-        this.deps.orders.list(filter),
-        this.deps.transactions.list(filter),
+        this.deps.orders.summarizeMonthlyPaidRevenue(range),
+        this.deps.transactions.summarizeMonthlyRefundedCents(range),
+        this.deps.transactions.listStatement({
+          ...statementFilters(input),
+          limit: STATEMENT_RECENT_LIMIT,
+        }),
       ]);
-
-    let evolutionOrders = statementOrders;
-    let evolutionTransactions = statementTransactions;
-    if (filter.from || filter.to) {
-      [evolutionOrders, evolutionTransactions] = await Promise.all([
-        this.deps.orders.list(),
-        this.deps.transactions.list(),
-      ]);
-    }
 
     const { grossCents, receivableCents, paidOrders, revenueByOrigin } =
       ordersSummary;
@@ -222,16 +221,12 @@ export class GetFinancialDashboardUseCase {
         averageTicketFormatted: Money.fromCents(averageTicketCents).format(),
         paidOrders,
         revenueByOrigin,
-        monthlyNetRevenue: buildMonthlyNetRevenue(
-          evolutionOrders,
-          evolutionTransactions,
+        monthlyNetRevenue: mergeMonthlyNetRevenue(
           reference,
+          paidBuckets,
+          refundedBuckets,
         ),
-        statement: buildStatement(
-          statementOrders,
-          statementTransactions,
-          input,
-        ),
+        statement: buildStatement(rows),
       },
     });
   }
