@@ -146,6 +146,22 @@ describe("RequestPhotoUploadBatchUseCase", () => {
 });
 
 describe("ProcessPhotoDerivativesUseCase", () => {
+  it("recusa processar uma galeria inteira acima do limite de lote", async () => {
+    const harness = createHarness();
+    harness.repositories.galleries.seedGallery(aGallery());
+    harness.repositories.galleries.seedPhotos(
+      ...Array.from({ length: 51 }, (_, index) => aPhoto({ id: `photo-${index}` })),
+    );
+    const useCase = new ProcessPhotoDerivativesUseCase({
+      galleries: harness.repositories.galleries,
+      watermark: harness.watermark,
+      logger: harness.logger,
+    });
+
+    await expect(useCase.execute({ galleryId: "gallery-1" })).rejects.toThrow("até 50 fotos");
+    expect(harness.watermark.calls).toHaveLength(0);
+  });
+
   it("gera prévia com marca d'água", async () => {
     const harness = createHarness();
     harness.repositories.galleries.seedGallery(aGallery());

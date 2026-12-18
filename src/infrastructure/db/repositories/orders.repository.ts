@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Order } from "@/domain/entities/order";
 import type { Transaction } from "@/domain/entities/transaction";
@@ -48,12 +49,36 @@ function dateRange(
 export class DrizzleOrderRepository implements OrderRepository {
   constructor(private readonly db: Database) {}
 
-  async findById(id: string): Promise<Order | null> {
+  async findByDownloadToken(token: string): Promise<Order | null> {
     const [row] = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.downloadTokenHash, createHash("sha256").update(token).digest("hex")))
+      .limit(1);
+    return row ? this.findById(row.id) : null;
+  }
+
+  async setDownloadToken(orderId: string, token: string): Promise<void> {
+    await this.db.update(orders)
+      .set({ downloadTokenHash: createHash("sha256").update(token).digest("hex") })
+      .where(eq(orders.id, orderId));
+  }
+
+  findById(id: string): Promise<Order | null> {
+    return this.readOrder(id, false);
+  }
+
+  findByIdForUpdate(id: string): Promise<Order | null> {
+    return this.readOrder(id, true);
+  }
+
+  private async readOrder(id: string, lock: boolean): Promise<Order | null> {
+    const query = this.db
       .select()
       .from(orders)
       .where(eq(orders.id, id))
       .limit(1);
+    const [row] = await (lock ? query.for("update") : query);
     if (!row) {
       return null;
     }

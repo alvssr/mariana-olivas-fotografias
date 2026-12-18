@@ -12,13 +12,13 @@ const privateRequest: MediaAccessRequest = {
   galleryType: GalleryType.PRIVATE,
   galleryStatus: GalleryStatus.DELIVERED,
   hasValidPin: true,
-  photoIsPaid: true,
+  includedInPackage: true,
   photoBelongsToOrder: false,
   orderStatus: null,
 };
 
 describe("MediaAccessPolicy", () => {
-  it("libera original de foto paga em galeria privada com PIN válido", () => {
+  it("libera original de foto inclusa em galeria privada com PIN válido", () => {
     expect(MediaAccessPolicy.canAccess(privateRequest)).toBe(true);
   });
 
@@ -44,7 +44,7 @@ describe("MediaAccessPolicy", () => {
     expect(
       MediaAccessPolicy.canAccess({
         ...privateRequest,
-        photoIsPaid: false,
+        includedInPackage: false,
         photoBelongsToOrder: true,
         orderStatus: OrderStatus.PAID,
       }),
@@ -55,7 +55,7 @@ describe("MediaAccessPolicy", () => {
     expect(
       MediaAccessPolicy.canAccess({
         ...privateRequest,
-        photoIsPaid: false,
+        includedInPackage: false,
         photoBelongsToOrder: true,
         orderStatus: OrderStatus.DELIVERED,
       }),
@@ -66,7 +66,7 @@ describe("MediaAccessPolicy", () => {
     expect(
       MediaAccessPolicy.canAccess({
         ...privateRequest,
-        photoIsPaid: false,
+        includedInPackage: false,
         photoBelongsToOrder: true,
         orderStatus: OrderStatus.AWAITING_PAYMENT,
       }),
@@ -77,7 +77,7 @@ describe("MediaAccessPolicy", () => {
     expect(
       MediaAccessPolicy.canAccess({
         ...privateRequest,
-        photoIsPaid: false,
+        includedInPackage: false,
         photoBelongsToOrder: true,
         orderStatus: OrderStatus.REFUNDED,
       }),
@@ -85,7 +85,7 @@ describe("MediaAccessPolicy", () => {
     expect(
       MediaAccessPolicy.canAccess({
         ...privateRequest,
-        photoIsPaid: false,
+        includedInPackage: false,
         photoBelongsToOrder: true,
         orderStatus: OrderStatus.CANCELLED,
       }),
@@ -97,13 +97,13 @@ describe("MediaAccessPolicy", () => {
       galleryType: GalleryType.PUBLIC_EVENT,
       galleryStatus: GalleryStatus.DELIVERED,
       hasValidPin: false,
-      photoIsPaid: true,
-      photoBelongsToOrder: false,
-      orderStatus: null,
+      includedInPackage: false,
+      photoBelongsToOrder: true,
+      orderStatus: OrderStatus.PAID,
     };
     expect(MediaAccessPolicy.canAccess(base)).toBe(true);
     expect(
-      MediaAccessPolicy.canAccess({ ...base, photoIsPaid: false }),
+      MediaAccessPolicy.canAccess({ ...base, photoBelongsToOrder: false, includedInPackage: true }),
     ).toBe(false);
   });
 
@@ -120,7 +120,7 @@ describe("MediaAccessPolicy", () => {
     expect(() =>
       MediaAccessPolicy.assertCanAccess({
         ...privateRequest,
-        photoIsPaid: false,
+        includedInPackage: false,
       }),
     ).toThrow(AccessDeniedError);
   });

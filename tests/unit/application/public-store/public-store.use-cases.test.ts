@@ -75,7 +75,6 @@ describe("PurchasePublicPhotosUseCase", () => {
     const useCase = new PurchasePublicPhotosUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       idFactory: harness.idFactory,
       now: harness.now,
@@ -90,11 +89,14 @@ describe("PurchasePublicPhotosUseCase", () => {
       galleryId: "gallery-public",
       photoIds: ["p1", "p2"],
       idempotencyKey: "public-key-0001",
+      downloadToken: "a".repeat(64),
       paymentMethod: "CREDIT_CARD",
     });
 
     expect(output.photoCount).toBe(2);
     expect(output.amountCents).toBe(5000);
+    expect(output).not.toHaveProperty("orderId");
+    expect(output).not.toHaveProperty("downloadToken");
     expect(harness.repositories.orders.all()).toHaveLength(1);
     expect(harness.payments.charges[0]!.amountCents).toBe(5000);
   });
@@ -105,6 +107,7 @@ describe("PurchasePublicPhotosUseCase", () => {
       galleryId: "gallery-public",
       photoIds: ["p1"],
       idempotencyKey: "public-key-0002",
+      downloadToken: "b".repeat(64),
       paymentMethod: "PIX" as const,
     };
 
@@ -115,5 +118,7 @@ describe("PurchasePublicPhotosUseCase", () => {
     expect(second.duplicate).toBe(true);
     expect(harness.repositories.orders.all()).toHaveLength(1);
     expect(harness.payments.charges).toHaveLength(1);
+    await expect(useCase.execute({ ...input, downloadToken: "c".repeat(64) }))
+      .rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
   });
 });

@@ -9,6 +9,7 @@ import {
   DrizzleQuoteRequestRepository,
 } from "./content.repositories";
 import { DrizzleGalleryRepository } from "./galleries.repository";
+import { DrizzleIdempotencyStore } from "./idempotency-store";
 import {
   DrizzleOrderRepository,
   DrizzleTransactionRepository,
@@ -35,6 +36,7 @@ export class DrizzleUnitOfWork implements UnitOfWorkPort {
         orders: new DrizzleOrderRepository(executor),
         transactions: new DrizzleTransactionRepository(executor),
         webhookEvents: new DrizzleWebhookEventRepository(executor),
+        idempotency: new DrizzleIdempotencyStore(executor),
       };
       return work(context);
     });

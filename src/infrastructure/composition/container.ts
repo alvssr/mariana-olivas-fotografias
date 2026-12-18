@@ -4,7 +4,6 @@ import { Pool } from "pg";
 import type { AdminAuthorizationPort } from "@/application/ports/admin-authorization.port";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
-import type { IdempotencyStorePort } from "@/application/ports/idempotency-store.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import type { OrderRepository } from "@/application/ports/order.repository";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
@@ -23,7 +22,6 @@ import { getEnv, type Env } from "@/infrastructure/config/env";
 import * as schema from "@/infrastructure/db/schema";
 import {
   DrizzleGalleryRepository,
-  DrizzleIdempotencyStore,
   DrizzleOrderRepository,
   DrizzlePortfolioRepository,
   DrizzleProposalRepository,
@@ -53,7 +51,6 @@ export interface AppContainer {
   webhookEvents: WebhookEventRepository;
   portfolio: PortfolioRepository;
   unitOfWork: UnitOfWorkPort;
-  idempotency: IdempotencyStorePort;
   payments: PaymentGatewayPort;
   storage: StoragePort;
   watermark: WatermarkPort;
@@ -93,7 +90,6 @@ export function createContainer(env: Env): AppContainer {
     webhookEvents: new DrizzleWebhookEventRepository(db),
     portfolio: new DrizzlePortfolioRepository(db),
     unitOfWork: new DrizzleUnitOfWork(db),
-    idempotency: new DrizzleIdempotencyStore(db),
     payments: new AsaasPaymentGateway(env),
     storage,
     watermark: new SharpWatermarkAdapter(storage.s3, storage.bucketName),

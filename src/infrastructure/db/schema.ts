@@ -107,10 +107,12 @@ export const galleryPhotos = pgTable(
     height: integer("height").notNull(),
     selected: boolean("selected").notNull().default(false),
     paid: boolean("paid").notNull().default(false),
+    includedInPackage: boolean("included_in_package").notNull().default(false),
     orderId: text("order_id"),
     displayOrder: integer("display_order").notNull().default(0),
   },
   (table) => [
+    index("gallery_photos_order_idx").on(table.orderId),
     index("gallery_photos_gallery_idx").on(
       table.galleryId,
       table.displayOrder,
@@ -128,6 +130,7 @@ export const orders = pgTable(
     clientEmail: text("client_email"),
     galleryId: text("gallery_id"),
     photoIds: jsonb("photo_ids").$type<string[]>().notNull().default([]),
+    downloadTokenHash: text("download_token_hash"),
     paymentMethod: text("payment_method"),
     createdAt: timestamp("created_at", {
       withTimezone: true,
@@ -141,6 +144,7 @@ export const orders = pgTable(
   },
   (table) => [
     index("orders_client_email_idx").on(table.clientEmail),
+    uniqueIndex("orders_download_token_hash_uq").on(table.downloadTokenHash),
     index("orders_created_at_idx").on(table.createdAt),
   ],
 );

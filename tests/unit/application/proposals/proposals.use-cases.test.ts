@@ -128,7 +128,6 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     const useCase = new AcceptProposalAndCreateDepositUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       idFactory: harness.idFactory,
       now: harness.now,
@@ -157,7 +156,6 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     const useCase = new AcceptProposalAndCreateDepositUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       idFactory: harness.idFactory,
       now: harness.now,
@@ -185,7 +183,6 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     const useCase = new AcceptProposalAndCreateDepositUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       now: harness.now,
     });
@@ -216,7 +213,6 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     const useCase = new AcceptProposalAndCreateDepositUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       now: harness.now,
     });

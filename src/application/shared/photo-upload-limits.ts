@@ -1,0 +1,2 @@
+export const MAX_PHOTO_UPLOAD_BYTES = 50 * 1024 * 1024;
+export const MAX_PHOTOS_PER_UPLOAD_BATCH = 50;

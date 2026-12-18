@@ -174,14 +174,18 @@ export class Proposal {
     this.statusValue = ProposalStatus.VIEWED;
   }
 
-  accept(at: Date = new Date()): void {
-    const when = requireValidDate(at, "Data de aceite");
+  assertCanAccept(at: Date): void {
+    requireValidDate(at, "Data de aceite");
     this.assertTransition(ProposalStatus.ACCEPTED);
-    if (when.getTime() > this.expiresAtValue.getTime()) {
+    if (at.getTime() > this.expiresAtValue.getTime()) {
       throw new ProposalExpiredError();
     }
+  }
+
+  accept(at: Date = new Date()): void {
+    this.assertCanAccept(at);
     this.statusValue = ProposalStatus.ACCEPTED;
-    this.acceptedAtValue = when;
+    this.acceptedAtValue = new Date(at.getTime());
   }
 
   decline(at: Date = new Date()): void {

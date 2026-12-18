@@ -3,7 +3,8 @@ import {
   processPhotoDerivativesOutputSchema,
   type ProcessPhotoDerivativesOutput,
 } from "@/application/dtos/admin";
-import { NotFoundError } from "@/application/errors/application-error";
+import { InvalidUploadError, NotFoundError } from "@/application/errors/application-error";
+import { MAX_PHOTOS_PER_UPLOAD_BATCH } from "@/application/shared/photo-upload-limits";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
@@ -28,12 +29,16 @@ export class ProcessPhotoDerivativesUseCase {
       throw new NotFoundError("Galeria");
     }
 
-    const photos = await this.deps.galleries.findPhotosByGalleryId(
-      gallery.id,
-      input.photoIds,
-    );
+    const photos = input.photoIds
+      ? await this.deps.galleries.findPhotosByGalleryId(gallery.id, input.photoIds)
+      : (await this.deps.galleries.listPhotos(gallery.id, {
+          limit: MAX_PHOTOS_PER_UPLOAD_BATCH + 1,
+        })).items;
     if (input.photoIds && photos.length !== input.photoIds.length) {
       throw new NotFoundError("Foto");
+    }
+    if (photos.length > MAX_PHOTOS_PER_UPLOAD_BATCH) {
+      throw new InvalidUploadError(`Informe os IDs de até ${MAX_PHOTOS_PER_UPLOAD_BATCH} fotos por lote de prévias.`);
     }
 
     let processed = 0;
@@ -59,7 +64,9 @@ export class ProcessPhotoDerivativesUseCase {
       } catch (error) {
         failed.push({
           photoId: photo.id,
-          reason: error instanceof Error ? error.message : "Erro desconhecido",
+          reason: error instanceof InvalidUploadError
+            ? error.message
+            : "Não foi possível gerar a prévia.",
         });
       }
     }

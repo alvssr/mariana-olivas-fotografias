@@ -47,6 +47,8 @@ No PowerShell, com `psql` disponível no PATH, execute cada comando após o ante
 ```powershell
 $env:DATABASE_URL = node --env-file=.env -p "process.env.DATABASE_URL"
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
+psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
+psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
 npm run seed
 npm run dev
 ```
@@ -92,7 +94,24 @@ Envie JSON nas requisições POST e PATCH. Use parâmetros de consulta nas requi
 | POST | `/api/admin/derivatives` | Gerar prévias com marca d’água |
 | POST | `/api/admin/anonymize` | Anonimizar dados de cliente |
 
-As rotas administrativas exigem `Authorization: Bearer <JWT>` com assinatura HS256, `role` igual a `admin` e `sub` textual. No aceite, checkout e compra, reutilize a mesma `idempotencyKey` ao repetir a mesma operação. Na loja pública, mantenha o `orderId` confidencial e informe-o ao solicitar o download.
+As rotas administrativas aceitam o cookie de sessão ou `Authorization: Bearer <JWT>` com assinatura HS256, `role` igual a `admin` e `sub` textual. Para habilitar o login, configure `ADMIN_EMAIL` e `ADMIN_PASSWORD_HASH`. Remova a configuração legada `ADMIN_PASSWORD`.
+
+No PowerShell, gere o hash com um prompt que oculta a senha:
+
+```powershell
+$adminPassword = Read-Host -AsSecureString 'Senha administrativa'
+$env:MARIANA_HASH_INPUT = [System.Net.NetworkCredential]::new('', $adminPassword).Password
+try {
+  npx tsx -e "import { ADMIN_PASSWORD_COST, ScryptHasher } from './src/infrastructure/security/scrypt-hasher'; new ScryptHasher(ADMIN_PASSWORD_COST).hash(process.env.MARIANA_HASH_INPUT!).then(console.log)"
+} finally {
+  Remove-Item Env:MARIANA_HASH_INPUT
+  $adminPassword.Dispose()
+}
+```
+
+Defina o resultado como `ADMIN_PASSWORD_HASH` no ambiente de deploy. No arquivo `.env` lido pelo Next.js, escape cada delimitador `$` como `\$` para evitar expansão de variáveis.
+
+No aceite, checkout e compra, reutilize a mesma `idempotencyKey` ao repetir a mesma operação. No checkout público, o cliente gera um `downloadToken` aleatório de 32 bytes em hexadecimal, envia-o no JSON e guarda-o para solicitar o original. Envie `galleryId`, `photoId` e `downloadToken` no corpo de `POST /api/galleries/download`. Guarde o mesmo código durante retentativas do checkout. Compras públicas realizadas antes da migração não têm comprovante emitido e requerem reemissão por um fluxo autorizado.
 
 ## Organização do código
 

@@ -11,6 +11,7 @@ export interface GalleryPhotoProps {
   height: number;
   selected?: boolean;
   paid?: boolean;
+  includedInPackage?: boolean;
   orderId?: string;
   displayOrder?: number;
 }
@@ -30,6 +31,7 @@ export class GalleryPhoto {
   private readonly displayOrderValue: number;
   private selectedValue: boolean;
   private paidValue: boolean;
+  readonly includedInPackage: boolean;
   private orderIdValue: string | null;
 
   private constructor(props: GalleryPhotoProps) {
@@ -52,6 +54,7 @@ export class GalleryPhoto {
     );
     this.selectedValue = props.selected ?? false;
     this.paidValue = props.paid ?? false;
+    this.includedInPackage = props.includedInPackage ?? false;
     this.orderIdValue = props.orderId
       ? requireNonEmptyString(props.orderId, "ID do pedido")
       : null;

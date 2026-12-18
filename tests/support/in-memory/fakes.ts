@@ -137,16 +137,23 @@ export class FakePaymentGateway implements PaymentGatewayPort {
   readonly charges: CreateChargeInput[] = [];
   readonly refunds: RefundInput[] = [];
   private counter = 0;
+  private readonly created = new Map<string, ChargeResult>();
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     this.charges.push(input);
     this.counter += 1;
-    return {
+    const result: ChargeResult = {
       externalId: `pay_${input.orderId}_${this.counter}`,
       status: "PENDING",
       checkoutUrl: `https://checkout.test/${input.orderId}`,
       rawStatus: "PENDING",
     };
+    this.created.set(input.orderId, result);
+    return result;
+  }
+
+  async findCharge(reference: { orderId: string }): Promise<ChargeResult | null> {
+    return this.created.get(reference.orderId) ?? null;
   }
 
   async refund(input: RefundInput): Promise<void> {

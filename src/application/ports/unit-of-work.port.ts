@@ -1,4 +1,5 @@
 import type { GalleryRepository } from "./gallery.repository";
+import type { IdempotencyStorePort } from "./idempotency-store.port";
 import type { OrderRepository } from "./order.repository";
 import type { ProposalRepository } from "./proposal.repository";
 import type { QuoteRequestRepository } from "./quote-request.repository";
@@ -17,6 +18,7 @@ export interface UnitOfWorkContext {
   orders: OrderRepository;
   transactions: TransactionRepository;
   webhookEvents: WebhookEventRepository;
+  idempotency: IdempotencyStorePort;
 }
 
 export interface UnitOfWorkPort {

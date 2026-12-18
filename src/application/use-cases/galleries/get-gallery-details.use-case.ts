@@ -53,23 +53,21 @@ export class GetGalleryDetailsUseCase {
 
     if (gallery.isPrivate) {
       const rateKey = `gallery-pin:${gallery.id}:http`;
-      let valid = false;
-      if (input.pin && gallery.pinHash) {
-        valid = await this.deps.hasher.verify(input.pin, gallery.pinHash);
+      const limit = await this.deps.rateLimiter.consume({
+        key: rateKey,
+        limit: PIN_RATE_LIMIT,
+        windowSeconds: PIN_RATE_WINDOW_SECONDS,
+      });
+      if (!limit.allowed) {
+        throw new RateLimitExceededError(limit.retryAfterSeconds);
       }
+      const valid = input.pin && gallery.pinHash &&
+        await this.deps.hasher.verify(input.pin, gallery.pinHash);
       if (!valid) {
-        const limit = await this.deps.rateLimiter.consume({
-          key: rateKey,
-          limit: PIN_RATE_LIMIT,
-          windowSeconds: PIN_RATE_WINDOW_SECONDS,
-        });
         this.deps.logger.warn(
           "gallery.details.pin_invalid",
           sanitizeLogContext({ galleryId: gallery.id }),
         );
-        if (!limit.allowed) {
-          throw new RateLimitExceededError(limit.retryAfterSeconds);
-        }
         throw new AccessDeniedError("PIN inválido.");
       }
       await this.deps.rateLimiter.reset(rateKey);
@@ -98,7 +96,8 @@ export class GetGalleryDetailsUseCase {
           previewExpiresAt: signed ? signed.expiresAt.toISOString() : null,
           selected: photo.selected,
           paid: photo.paid,
-          orderId: photo.orderId,
+          includedInPackage: gallery.isPrivate && photo.includedInPackage,
+          reserved: gallery.isPrivate && !photo.paid && photo.orderId !== null,
         };
       }),
     );
@@ -110,6 +109,9 @@ export class GetGalleryDetailsUseCase {
       status: gallery.status,
       isPrivate: gallery.isPrivate,
       includedPhotos: gallery.includedPhotos,
+      remainingIncludedPhotos: gallery.isPrivate
+        ? Math.max(0, gallery.includedPhotos - await this.deps.galleries.countIncludedPhotos(gallery.id))
+        : 0,
       extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
       items,
       nextCursor: page.nextCursor,

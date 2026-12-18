@@ -14,7 +14,7 @@ function setup() {
   harness.repositories.orders.seed(aPaidOrder());
   const useCase = new RequestOriginalDownloadUseCase({
     galleries: harness.repositories.galleries,
-    orders: harness.repositories.orders,
+    unitOfWork: harness.unitOfWork,
     storage: harness.storage,
     hasher: harness.hasher,
     logger: harness.logger,

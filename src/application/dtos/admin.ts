@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PHOTOS_PER_UPLOAD_BATCH, MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
@@ -72,13 +73,13 @@ export const requestPhotoUploadBatchInputSchema = z.object({
       z.object({
         fileName: z.string().trim().min(1).max(255),
         contentType: z.string().trim().min(1).max(100),
-        sizeBytes: z.number().int().positive().max(50 * 1024 * 1024),
+        sizeBytes: z.number().int().positive().max(MAX_PHOTO_UPLOAD_BYTES),
         width: z.number().int().positive().max(100000),
         height: z.number().int().positive().max(100000),
       }),
     )
     .min(1)
-    .max(50),
+    .max(MAX_PHOTOS_PER_UPLOAD_BATCH),
 });
 
 export type RequestPhotoUploadBatchInput = z.infer<
@@ -106,7 +107,7 @@ export type RequestPhotoUploadBatchOutput = z.infer<
 
 export const processPhotoDerivativesInputSchema = z.object({
   galleryId: idSchema,
-  photoIds: z.array(idSchema).max(500).optional(),
+  photoIds: z.array(idSchema).max(MAX_PHOTOS_PER_UPLOAD_BATCH).optional(),
   watermarkText: z.string().trim().min(1).max(120).optional(),
 });
 

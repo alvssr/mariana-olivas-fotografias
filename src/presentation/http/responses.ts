@@ -1,10 +1,13 @@
 import { ZodError } from "zod";
 import {
   ApplicationError,
+  CheckoutPendingError,
   IdempotencyConflictError,
   InvalidUploadError,
   NotFoundError,
   PaymentAmountMismatchError,
+  PaymentChargeNotCreatedError,
+  PhotoReservationConflictError,
   RateLimitExceededError,
   UnsupportedWebhookEventError,
 } from "@/application/errors/application-error";
@@ -103,6 +106,18 @@ export function toErrorResponse(
 
   if (error instanceof IdempotencyConflictError) {
     return build(409, error.code, error.message);
+  }
+
+  if (error instanceof PhotoReservationConflictError) {
+    return build(409, error.code, error.message);
+  }
+
+  if (error instanceof CheckoutPendingError) {
+    return build(409, error.code, error.message, { "Retry-After": "2" });
+  }
+
+  if (error instanceof PaymentChargeNotCreatedError) {
+    return build(502, error.code, error.message);
   }
 
   if (error instanceof PaymentAmountMismatchError) {

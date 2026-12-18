@@ -8,7 +8,7 @@ As rotas Next.js compartilham os contratos de aplicação e recebem chamadas ext
 
 Cada rota delega a um caso de uso que valida o DTO Zod. O container fornece as portas de autenticação e persistência. Os comandos recebem JSON e as consultas GET recebem parâmetros de URL. O painel e os comandos administrativos exigem JWT Bearer.
 
-Desbloqueio, checkout privado e download com PIN compartilham o limite da galeria. O download exige pagamento confirmado no pedido vinculado à foto e à galeria, inclusive após estorno. Na loja pública o cliente precisa apresentar o ID aleatório do pedido como comprovante de acesso.
+Detalhes, desbloqueio, checkout privado e download com PIN compartilham o limite da galeria, consumido antes do scrypt. O download exige pagamento confirmado no pedido vinculado à foto e à galeria, inclusive após estorno. No checkout público, o comprador gera um comprovante aleatório de 256 bits e o envia no corpo da requisição. A aplicação guarda apenas o SHA-256 do comprovante associado ao pedido. A autorização verifica o comprovante e o vínculo da foto com o pedido pago. Essa separação segue mediação completa e a orientação do OWASP API1 para autorização por recurso.
 
 O webhook verifica o token Asaas antes de interpretar o corpo. Dentro da transação, o PostgreSQL serializa a consulta por evento com um bloqueio consultivo até o commit.
 
@@ -22,6 +22,12 @@ Next.js App Router, Zod, jose, Redis e Drizzle com PostgreSQL já integram o pro
 
 ## Consequências e trade-offs
 
-Tentativas inválidas podem bloquear temporariamente outros visitantes da mesma galeria. O ID do pedido público deve permanecer confidencial. Colisões no hash do bloqueio podem enfileirar eventos distintos, que continuam identificados pelo ID completo.
+Álbuns públicos em `READY` oferecem prévias. A compra começa em `DELIVERED`. Cada foto tem uma reserva exclusiva, atribuída sob bloqueio de linha antes da cobrança. Uma rejeição definitiva da criação ou um estorno confirmado libera as fotos daquele pedido. Uma notificação de atraso pode ser seguida de pagamento, por isso ela mantém a reserva.
+
+A galeria privada acumula as fotos inclusas persistidas entre seleções. Uma transação serializa a alocação por galeria. Numa seleção mista, as fotos incluídas são liberadas na reserva e o pedido aguarda pagamento apenas das extras. Seleções gratuitas antigas podem ser validadas novamente na retentativa, respeitando a cota restante.
+
+O estorno e a emissão de novos links para pedidos pagos são serializados pelo mesmo pedido. URLs já emitidas continuam utilizáveis até seu vencimento no R2. A migração preserva vínculos existentes e reserva fotos de pedidos legados ativos. Cobranças legadas já emitidas para a mesma foto exigem conciliação.
+
+Tentativas inválidas podem bloquear temporariamente outros visitantes da mesma galeria. O comprador deve guardar o comprovante de download. Compras públicas anteriores à migração precisam de reemissão autorizada do comprovante. Colisões no hash do bloqueio podem enfileirar eventos distintos, que continuam identificados pelo ID completo.
 
 O seed usa IDs fixos e ignora conflitos para preservar edições locais. Com o schema aplicado e DATABASE_URL de desenvolvimento exportada, execute `npm run seed`. A galeria `demo-private` usa PIN de demonstração `246810`. As chaves de mídia e URLs de portfólio são ilustrativas.

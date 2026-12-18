@@ -114,7 +114,6 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     const useCase = new FinalizeSelectionCheckoutUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       idFactory: harness.idFactory,
       now: harness.now,
@@ -138,7 +137,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     expect(output.extraPhotos).toBe(1);
     expect(output.amountCents).toBe(2500);
     expect(harness.repositories.orders.all()).toHaveLength(1);
-    expect(harness.repositories.orders.all()[0]!.photoIds).toHaveLength(3);
+    expect(harness.repositories.orders.all()[0]!.photoIds).toEqual(["photo-3"]);
+    expect(harness.repositories.galleries.allPhotos().filter((photo) => photo.includedInPackage)).toHaveLength(2);
   });
 
   it("não cobra quando seleção cabe no pacote", async () => {
@@ -198,7 +198,7 @@ describe("RequestOriginalDownloadUseCase", () => {
     harness.repositories.orders.seed(aPaidOrder());
     const useCase = new RequestOriginalDownloadUseCase({
       galleries: harness.repositories.galleries,
-      orders: harness.repositories.orders,
+      unitOfWork: harness.unitOfWork,
       storage: harness.storage,
       hasher: harness.hasher,
       logger: harness.logger,
@@ -263,6 +263,8 @@ describe("RequestOriginalDownloadUseCase", () => {
     harness.repositories.orders.seed(
       aPaidOrder({ id: "order-public", galleryId: "gallery-public" }),
     );
+    const downloadToken = "d".repeat(64);
+    await harness.repositories.orders.setDownloadToken("order-public", downloadToken);
     harness.repositories.galleries.seedPhotos(
       aPhoto({
         id: "public-photo",
@@ -275,7 +277,7 @@ describe("RequestOriginalDownloadUseCase", () => {
     const output = await useCase.execute({
       galleryId: "gallery-public",
       photoId: "public-photo",
-      orderId: "order-public",
+      downloadToken,
     });
 
     expect(output.url).toContain("r2.test");

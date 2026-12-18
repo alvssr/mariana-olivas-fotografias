@@ -7,7 +7,7 @@ export interface MediaAccessRequest {
   galleryType: GalleryType;
   galleryStatus: GalleryStatus;
   hasValidPin: boolean;
-  photoIsPaid: boolean;
+  includedInPackage: boolean;
   photoBelongsToOrder: boolean;
   orderStatus?: OrderStatus | null;
 }
@@ -19,7 +19,7 @@ export interface MediaAccessDecision {
 
 /**
  * Política de acesso aos originais. Nega por padrão e exige, cumulativamente,
- * galeria liberada + vínculo pago (ou foto paga) + PIN válido em galeria
+ * galeria liberada + direito do pacote ou vínculo com pedido pago + PIN válido em galeria
  * privada. Implementa least privilege / complete mediation e mitiga IDOR
  * (Saltzer & Schroeder, 1975; OWASP API1).
  */
@@ -40,8 +40,8 @@ export class MediaAccessPolicy {
       request.orderStatus === OrderStatus.PAID ||
       request.orderStatus === OrderStatus.DELIVERED;
 
-    if (request.photoIsPaid) {
-      return { allowed: true, reason: "Foto adquirida." };
+    if (request.galleryType === GalleryType.PRIVATE && request.includedInPackage) {
+      return { allowed: true, reason: "Foto inclusa no pacote." };
     }
 
     if (request.photoBelongsToOrder && orderIsPaid) {

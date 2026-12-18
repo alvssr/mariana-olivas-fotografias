@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { downloadTokenSchema } from "@/application/dtos/common";
+import { requestOriginalDownloadOutputSchema } from "@/application/dtos/galleries";
 import {
   listPublicGalleriesOutputSchema,
   listPublicGalleryPhotosOutputSchema,
@@ -47,14 +49,6 @@ function formatCurrency(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }
 
-function createKey(prefix: string): string {
-  const random =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}-${random}`.slice(0, 200);
-}
-
 export function PublicStore() {
   const [phase, setPhase] = useState<AlbumsPhase>("loading");
   const [albums, setAlbums] = useState<PublicGallerySummary[]>([]);
@@ -75,9 +69,13 @@ export function PublicStore() {
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutResult, setCheckoutResult] =
     useState<PurchasePublicPhotosOutput | null>(null);
+  const [downloadCode, setDownloadCode] = useState("");
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadLink, setDownloadLink] = useState<{ photoId: string; url: string } | null>(null);
 
   const photosRequestRef = useRef(0);
-  const idempotencyKeyRef = useRef<string | null>(null);
+  const checkoutAttemptRef = useRef<{ idempotencyKey: string; downloadToken: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -130,7 +128,9 @@ export function PublicStore() {
     setCart(new Set());
     setCheckoutResult(null);
     setCheckoutError(null);
-    idempotencyKeyRef.current = null;
+    checkoutAttemptRef.current = null;
+    setDownloadLink(null);
+    setDownloadError(null);
 
     try {
       const params = new URLSearchParams({
@@ -175,11 +175,13 @@ export function PublicStore() {
     setCart(new Set());
     setCheckoutResult(null);
     setCheckoutError(null);
-    idempotencyKeyRef.current = null;
+    checkoutAttemptRef.current = null;
+    setDownloadLink(null);
+    setDownloadError(null);
   }
 
   function toggleCart(photoId: string) {
-    idempotencyKeyRef.current = null;
+    checkoutAttemptRef.current = null;
     setCheckoutResult(null);
     setCheckoutError(null);
     setCart((current) => {
@@ -195,6 +197,7 @@ export function PublicStore() {
   const unitPriceCents = selectedAlbum?.extraPhotoUnitPriceCents ?? 0;
   const totalCents = cart.size * unitPriceCents;
   const cartPhotos = photos.filter((photo) => cart.has(photo.photoId));
+  const canRequestDownload = downloadTokenSchema.safeParse(downloadCode.trim()).success;
   const normalizedQuery = query.trim().toLowerCase();
   const filteredAlbums = normalizedQuery
     ? albums.filter(
@@ -215,19 +218,21 @@ export function PublicStore() {
       setCheckoutError("Informe um e-mail válido ou deixe o campo em branco.");
       return;
     }
-    if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = createKey(`store-${selectedAlbum.galleryId}`);
-    }
     setCheckingOut(true);
     setCheckoutError(null);
     try {
+      const checkoutAttempt = checkoutAttemptRef.current ??= {
+        idempotencyKey: crypto.randomUUID(),
+        downloadToken: Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+          byte.toString(16).padStart(2, "0")).join(""),
+      };
       const response = await fetch("/api/store/purchase", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           galleryId: selectedAlbum.galleryId,
           photoIds: Array.from(cart),
-          idempotencyKey: idempotencyKeyRef.current,
+          ...checkoutAttempt,
           paymentMethod,
           ...(email ? { clientEmail: email } : {}),
         }),
@@ -245,7 +250,9 @@ export function PublicStore() {
         return;
       }
       setCheckoutResult(parsed.data);
-      idempotencyKeyRef.current = null;
+      setDownloadCode(checkoutAttempt.downloadToken);
+      setDownloadLink(null);
+      checkoutAttemptRef.current = null;
       setCart(new Set());
     } catch {
       setCheckoutError(
@@ -253,6 +260,37 @@ export function PublicStore() {
       );
     } finally {
       setCheckingOut(false);
+    }
+  }
+
+  async function prepareDownload(photoId: string) {
+    if (!selectedAlbum) return;
+    const token = downloadTokenSchema.safeParse(downloadCode.trim());
+    if (!token.success) return;
+    setDownloading(true);
+    setDownloadError(null);
+    setDownloadLink(null);
+    try {
+      const response = await fetch("/api/galleries/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ galleryId: selectedAlbum.galleryId, photoId, downloadToken: token.data }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setDownloadError(toErrorMessage(body, "Não foi possível baixar o original."));
+        return;
+      }
+      const result = requestOriginalDownloadOutputSchema.safeParse(body);
+      if (!result.success) {
+        setDownloadError("Resposta inesperada ao solicitar o original.");
+        return;
+      }
+      setDownloadLink({ photoId, url: result.data.url });
+    } catch {
+      setDownloadError("Falha de conexão ao solicitar o original.");
+    } finally {
+      setDownloading(false);
     }
   }
 
@@ -457,6 +495,23 @@ export function PublicStore() {
                 ) : null}
 
                 {!photosLoading && !photosError && photos.length > 0 ? (
+                  <div className="mb-4">
+                    <Input
+                      label="Código de download"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={downloading}
+                      value={downloadCode}
+                      onChange={(event) => {
+                        setDownloadCode(event.target.value);
+                        setDownloadLink(null);
+                        setDownloadError(null);
+                      }}
+                    />
+                    {downloadError ? <Alert tone="error">{downloadError}</Alert> : null}
+                  </div>
+                ) : null}
+                {!photosLoading && !photosError && photos.length > 0 ? (
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
                     {photos.map((photo) => {
                       const inCart = cart.has(photo.photoId);
@@ -519,6 +574,15 @@ export function PublicStore() {
                               {inCart ? "No carrinho" : "Adicionar"}
                             </button>
                           </div>
+                          {downloadLink?.photoId === photo.photoId ? (
+                            <ButtonLink href={downloadLink.url} target="_blank" rel="noopener noreferrer" size="sm">
+                              Baixar original
+                            </ButtonLink>
+                          ) : canRequestDownload ? (
+                            <Button size="sm" variant="secondary" disabled={downloading} onClick={() => void prepareDownload(photo.photoId)}>
+                              Solicitar original
+                            </Button>
+                          ) : null}
                         </article>
                       );
                     })}
@@ -652,8 +716,7 @@ export function PublicStore() {
                   {checkoutResult ? (
                     <Alert tone="info" title="Pedido criado">
                       <p>
-                        Pedido {checkoutResult.orderId} para{" "}
-                        {checkoutResult.photoCount} foto(s) no valor de{" "}
+                        Pedido de {checkoutResult.photoCount} foto(s) no valor de{" "}
                         {formatCurrency(checkoutResult.amountCents)}. Status:{" "}
                         {checkoutResult.duplicate
                           ? "pedido já registrado anteriormente."
@@ -671,8 +734,7 @@ export function PublicStore() {
                         </ButtonLink>
                       ) : null}
                       <p className="font-body text-body-sm text-on-surface-muted">
-                        Após a confirmação do pagamento, os arquivos em alta
-                        resolução são liberados sem marca d&apos;água.
+                        Guarde seu código de download. Use-o neste álbum após a confirmação do pagamento.
                       </p>
                     </Alert>
                   ) : null}

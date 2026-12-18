@@ -27,4 +27,10 @@ export interface GalleryRepository {
   ): Promise<PhotoCursorPage>;
   save(gallery: Gallery): Promise<void>;
   savePhotos(photos: readonly GalleryPhoto[]): Promise<void>;
+  markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void>;
+  countIncludedPhotos(galleryId: string): Promise<number>;
+  grantIncludedPhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean>;
+  reservePhotos(galleryId: string, photoIds: readonly string[], orderId: string): Promise<boolean>;
+  confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean>;
+  releaseOrderPhotos(orderId: string): Promise<void>;
 }

@@ -1,7 +1,6 @@
 ﻿import { OrderStatus } from "@/domain/enums/order-status";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
-import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import type { Order } from "@/domain/entities/order";
 import type { Transaction } from "@/domain/entities/transaction";
 import {
@@ -12,14 +11,12 @@ import {
 import {
   NotFoundError,
   PaymentAmountMismatchError,
+  PhotoReservationConflictError,
   UnsupportedWebhookEventError,
 } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
-import type {
-  UnitOfWorkContext,
-  UnitOfWorkPort,
-} from "@/application/ports/unit-of-work.port";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
 
 export interface HandlePaymentWebhookDeps {
@@ -64,19 +61,28 @@ export class HandlePaymentWebhookUseCase {
         });
       }
 
-      const transaction = await this.findTransaction(tx, input);
-      const order = await tx.orders.findById(transaction.orderId);
+      const matched = await tx.transactions.findByExternalId(input.gatewayPaymentId);
+      if (!matched || (input.orderId && matched.orderId !== input.orderId)) {
+        throw new NotFoundError("Transação");
+      }
+      const order = await tx.orders.findByIdForUpdate(matched.orderId);
       if (!order) {
         throw new NotFoundError("Pedido");
       }
+      const transaction = await tx.transactions.findById(matched.id);
+      if (!transaction) throw new NotFoundError("Transação");
 
       if (transaction.amount.toCents() !== input.amountCents) {
         throw new PaymentAmountMismatchError();
       }
 
       if (input.eventType === "PAYMENT_CONFIRMED") {
-        this.applyConfirmed(transaction, order, input, now);
-        await this.markOrderPhotosPaid(tx, order.id, order.photoIds);
+        if (order.status !== OrderStatus.REFUNDED) {
+          this.applyConfirmed(transaction, order, input, now);
+          if (!await tx.galleries.confirmPhotoPurchase(order.galleryId, order.photoIds, order.id)) {
+            throw new PhotoReservationConflictError();
+          }
+        }
       } else if (input.eventType === "PAYMENT_FAILED") {
         if (
           transaction.status === TransactionStatus.PENDING ||
@@ -88,6 +94,10 @@ export class HandlePaymentWebhookUseCase {
           order.fail();
         }
       } else if (input.eventType === "PAYMENT_REFUNDED") {
+        // A confirmação pode chegar depois do estorno pelo envio não sequencial.
+        if (order.status !== OrderStatus.REFUNDED && !order.isPaid) {
+          this.applyConfirmed(transaction, order, input, input.occurredAt);
+        }
         if (transaction.status === TransactionStatus.PAID) {
           transaction.refund();
         }
@@ -97,6 +107,7 @@ export class HandlePaymentWebhookUseCase {
         ) {
           order.refund();
         }
+        await tx.galleries.releaseOrderPhotos(order.id);
       } else {
         throw new UnsupportedWebhookEventError(input.eventType);
       }
@@ -135,24 +146,6 @@ export class HandlePaymentWebhookUseCase {
     return result;
   }
 
-  private async findTransaction(
-    tx: UnitOfWorkContext,
-    input: WebhookInput,
-  ): Promise<Transaction> {
-    const byExternal = await tx.transactions.findByExternalId(
-      input.gatewayPaymentId,
-    );
-    if (byExternal) {
-      return byExternal;
-    }
-    if (input.orderId) {
-      const byOrder = await tx.transactions.findByOrderId(input.orderId);
-      if (byOrder[0]) {
-        return byOrder[0];
-      }
-    }
-    throw new NotFoundError("Transação");
-  }
 
   private applyConfirmed(
     transaction: Transaction,
@@ -184,25 +177,4 @@ export class HandlePaymentWebhookUseCase {
     }
   }
 
-  private async markOrderPhotosPaid(
-    tx: UnitOfWorkContext,
-    orderId: string,
-    photoIds: readonly string[],
-  ): Promise<void> {
-    if (photoIds.length === 0) {
-      return;
-    }
-    const updated: GalleryPhoto[] = [];
-    for (const photoId of photoIds) {
-      const photo = await tx.galleries.findPhotoById(photoId);
-      if (!photo) {
-        continue;
-      }
-      photo.markPaid(orderId);
-      updated.push(photo);
-    }
-    if (updated.length > 0) {
-      await tx.galleries.savePhotos(updated);
-    }
-  }
 }

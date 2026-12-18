@@ -1,14 +1,20 @@
 import {
-  GetObjectCommand,
   PutObjectCommand,
-  S3Client,
+  type S3Client,
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
+import { InvalidUploadError } from "@/application/errors/application-error";
 import type {
   WatermarkInput,
   WatermarkPort,
   WatermarkResult,
 } from "@/application/ports/watermark.port";
+import { readValidatedImage } from "./r2-image-source";
+
+const MAX_INPUT_PIXELS = 64_000_000;
+const MAX_PREVIEW_EDGE = 1600;
+const WORK_TIMEOUT_MS = 20_000;
+const SHARP_TIMEOUT_SECONDS = 8;
 
 function escapeXml(value: string): string {
   return value
@@ -31,23 +37,17 @@ export class SharpWatermarkAdapter implements WatermarkPort {
   ) {}
 
   async applyWatermark(input: WatermarkInput): Promise<WatermarkResult> {
-    const object = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: input.sourceKey }),
-    );
-    const body = object.Body as
-      | { transformToByteArray(): Promise<Uint8Array> }
-      | undefined;
-    if (!body) {
-      throw new Error("Original indisponível para geração de prévia.");
+    const signal = AbortSignal.timeout(WORK_TIMEOUT_MS);
+    const source = await readValidatedImage(this.client, this.bucket, input.sourceKey, signal);
+    const image = sharp(source.data, { limitInputPixels: MAX_INPUT_PIXELS });
+    const metadata = await image.metadata();
+    if (metadata.format !== source.format) {
+      throw new InvalidUploadError("O formato do original não pôde ser confirmado.");
     }
-    const source = Buffer.from(await body.transformToByteArray());
-
-    const metadata = await sharp(source).metadata();
-    const width = metadata.width ?? 0;
-    const height = metadata.height ?? 0;
-    if (width <= 0 || height <= 0) {
-      throw new Error("Dimensões da imagem não puderam ser determinadas.");
-    }
+    const { width: sourceWidth, height: sourceHeight } = metadata.autoOrient;
+    const scale = Math.min(1, MAX_PREVIEW_EDGE / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
 
     const opacity = Math.min(1, Math.max(0.05, input.opacity ?? 0.3));
     const fontSize = Math.max(22, Math.round(width / 28));
@@ -67,11 +67,16 @@ export class SharpWatermarkAdapter implements WatermarkPort {
       </svg>`,
     );
 
-    const preview = await sharp(source)
+    signal.throwIfAborted();
+    const preview = await image
+      .autoOrient()
+      .resize(width, height, { fit: "fill", withoutEnlargement: true })
       .composite([{ input: overlay, blend: "over" }])
       .jpeg({ quality: 82, mozjpeg: true })
+      .timeout({ seconds: SHARP_TIMEOUT_SECONDS })
       .toBuffer();
 
+    signal.throwIfAborted();
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
@@ -79,6 +84,7 @@ export class SharpWatermarkAdapter implements WatermarkPort {
         Body: preview,
         ContentType: "image/jpeg",
       }),
+      { abortSignal: signal },
     );
 
     return { outputKey: input.outputKey, width, height };

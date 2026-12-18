@@ -1,0 +1,126 @@
+import { GetObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { Readable } from "node:stream";
+import sharp from "sharp";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
+import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark";
+
+const input = { sourceKey: "originals/test.jpg", outputKey: "previews/test.jpg", text: "Estúdio" };
+const etag = '"original-version"';
+
+function setup() {
+  const send = vi.fn();
+  const adapter = new SharpWatermarkAdapter({ send } as unknown as S3Client, "test");
+  return { send, adapter };
+}
+
+function probe(header: Buffer, size: number) {
+  return {
+    Body: Readable.from([header]),
+    ContentLength: header.length,
+    ContentRange: `bytes 0-11/${size}`,
+    ContentType: "application/octet-stream",
+    ETag: etag,
+  };
+}
+
+function image(width: number, height: number) {
+  return sharp({ create: { width, height, channels: 3, background: "#446655" } });
+}
+
+describe("SharpWatermarkAdapter", () => {
+  it.each(["jpeg", "png", "webp"] as const)("valida %s pelo cabeçalho e fixa o ETag na leitura integral", async (format) => {
+    const original = await image(120, 80).toFormat(format).toBuffer();
+    const { send, adapter } = setup();
+    send
+      .mockResolvedValueOnce(probe(original.subarray(0, 12), original.length))
+      .mockResolvedValueOnce({ Body: Readable.from([original]), ContentLength: original.length })
+      .mockResolvedValueOnce({});
+
+    expect(await adapter.applyWatermark(input)).toMatchObject({ width: 120, height: 80 });
+    const [preflight, download, upload] = send.mock.calls.map(([command]) => command);
+    expect(preflight).toBeInstanceOf(GetObjectCommand);
+    expect(preflight.input).toMatchObject({ Range: "bytes=0-11", Key: input.sourceKey });
+    expect(download).toBeInstanceOf(GetObjectCommand);
+    expect(download.input).toMatchObject({ IfMatch: etag, Key: input.sourceKey });
+    expect(upload).toBeInstanceOf(PutObjectCommand);
+    expect(upload.input).toMatchObject({ Key: input.outputKey, ContentType: "image/jpeg" });
+  });
+
+  it("rejeita tamanho acima de 50 MiB antes de ler o corpo", async () => {
+    const { send, adapter } = setup();
+    const read = vi.fn();
+    const body = new Readable({ read });
+    send.mockResolvedValueOnce({ ...probe(Buffer.alloc(12), MAX_PHOTO_UPLOAD_BYTES + 1), Body: body });
+
+    await expect(adapter.applyWatermark(input)).rejects.toThrow("50 MiB");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(body.destroyed).toBe(true);
+  });
+
+  it("rejeita formato fora da lista mesmo com MIME de JPEG", async () => {
+    const gif = await image(32, 32).gif().toBuffer();
+    const { send, adapter } = setup();
+    send.mockResolvedValueOnce({
+      ...probe(gif.subarray(0, 12), gif.length),
+      ContentType: "image/jpeg",
+    });
+
+    await expect(adapter.applyWatermark(input)).rejects.toThrow("JPEG, PNG ou WebP");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("descarta o corpo quando o servidor ignora o Range", async () => {
+    const { send, adapter } = setup();
+    const read = vi.fn();
+    const body = new Readable({ read });
+    send.mockResolvedValueOnce({ Body: body, ContentLength: 2000, ETag: etag });
+
+    await expect(adapter.applyWatermark(input)).rejects.toThrow("confirmar o tamanho");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(body.destroyed).toBe(true);
+  });
+
+  it("interrompe a leitura se o fluxo exceder o tamanho confirmado", async () => {
+    const original = await image(32, 32).png().toBuffer();
+    const { send, adapter } = setup();
+    send
+      .mockResolvedValueOnce(probe(original.subarray(0, 12), original.length))
+      .mockResolvedValueOnce({
+        Body: Readable.from([original, Buffer.from([0])]),
+        ContentLength: original.length,
+      });
+
+    await expect(adapter.applyWatermark(input)).rejects.toThrow("excedeu o tamanho confirmado");
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("não grava prévia se o R2 rejeitar o ETag da leitura integral", async () => {
+    const original = await image(32, 32).jpeg().toBuffer();
+    const { send, adapter } = setup();
+    send
+      .mockResolvedValueOnce(probe(original.subarray(0, 12), original.length))
+      .mockRejectedValueOnce(new Error("PreconditionFailed"));
+
+    await expect(adapter.applyWatermark(input)).rejects.toThrow("PreconditionFailed");
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("orienta e reduz a prévia sem modificar o original", async () => {
+    const original = await image(2000, 1000).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const { send, adapter } = setup();
+    send
+      .mockResolvedValueOnce(probe(original.subarray(0, 12), original.length))
+      .mockResolvedValueOnce({ Body: Readable.from([original]), ContentLength: original.length })
+      .mockResolvedValueOnce({});
+
+    expect(await adapter.applyWatermark(input)).toMatchObject({ width: 800, height: 1600 });
+    const upload = send.mock.calls[2]![0] as PutObjectCommand;
+    expect(upload.input.Key).toBe(input.outputKey);
+    expect(await sharp(upload.input.Body as Buffer).metadata()).toMatchObject({
+      width: 800, height: 1600, format: "jpeg",
+    });
+  });
+});

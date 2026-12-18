@@ -1,5 +1,5 @@
 import type { Gallery } from "@/domain/entities/gallery";
-import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
+import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import type { Order } from "@/domain/entities/order";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
@@ -138,6 +138,8 @@ export class InMemoryGalleryRepository
   private galleries = new Map<string, Gallery>();
   private photos = new Map<string, GalleryPhoto>();
 
+  constructor(private readonly listOrders: () => readonly Order[] = () => []) {}
+
   async findById(id: string): Promise<Gallery | null> {
     return this.galleries.get(id) ?? null;
   }
@@ -216,6 +218,74 @@ export class InMemoryGalleryRepository
     }
   }
 
+  async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {
+    const photos = await this.findPhotosByGalleryId(galleryId, photoIds);
+    for (const photo of photos) this.updatePhoto(photo, { selected: true });
+  }
+
+  private updatePhoto(photo: GalleryPhoto, changes: Partial<Parameters<typeof GalleryPhoto.create>[0]>) {
+    this.photos.set(photo.id, GalleryPhoto.create({
+        id: photo.id,
+        galleryId: photo.galleryId,
+        fileName: photo.fileName,
+        originalKey: photo.originalKey,
+        previewKey: photo.previewKey ?? undefined,
+        width: photo.width,
+        height: photo.height,
+        selected: photo.selected,
+        paid: photo.paid,
+        includedInPackage: photo.includedInPackage,
+        orderId: photo.orderId ?? undefined,
+        displayOrder: photo.displayOrder,
+        ...changes,
+    }));
+  }
+
+  async countIncludedPhotos(galleryId: string): Promise<number> {
+    const photos = await this.findPhotosByGalleryId(galleryId);
+    const included = photos.filter((photo) => photo.includedInPackage).length;
+    const legacy = this.listOrders()
+      .filter((order) => order.galleryId === galleryId && order.type === "EXTRA_PHOTOS" &&
+        order.status !== "REFUNDED" && order.status !== "CANCELLED")
+      .reduce((used, order) => used + Math.max(0,
+        photos.filter((photo) => photo.orderId === order.id).length -
+        order.items.reduce((sum, item) => sum + item.quantity, 0)), 0);
+    return included + legacy;
+  }
+
+  async grantIncludedPhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean> {
+    const photos = await this.findPhotosByGalleryId(galleryId, photoIds);
+    if (photos.length !== photoIds.length || photos.some((photo) => photo.orderId || photo.paid)) return false;
+    for (const photo of photos) this.updatePhoto(photo, { includedInPackage: true, selected: true });
+    return true;
+  }
+
+  private assignOrderPhotos(galleryId: string | null, photoIds: readonly string[], orderId: string, paid: boolean) {
+    const photos = photoIds.flatMap((id) => {
+      const photo = this.photos.get(id);
+      return photo ? [photo] : [];
+    });
+    if ((!paid && photos.length !== photoIds.length) || photos.some((photo) =>
+      photo.galleryId !== galleryId || photo.includedInPackage || (!paid && photo.paid) ||
+      (photo.orderId && photo.orderId !== orderId))) return false;
+    for (const photo of photos) this.updatePhoto(photo, paid ? { orderId, paid, selected: true } : { orderId });
+    return true;
+  }
+
+  async reservePhotos(galleryId: string, photoIds: readonly string[], orderId: string): Promise<boolean> {
+    return this.assignOrderPhotos(galleryId, photoIds, orderId, false);
+  }
+
+  async confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean> {
+    return this.assignOrderPhotos(galleryId, photoIds, orderId, true);
+  }
+
+  async releaseOrderPhotos(orderId: string): Promise<void> {
+    for (const photo of this.photos.values()) {
+      if (photo.orderId === orderId) this.updatePhoto(photo, { orderId: undefined, paid: false, selected: false });
+    }
+  }
+
   seedGallery(...galleries: Gallery[]): void {
     for (const gallery of galleries) {
       this.galleries.set(gallery.id, gallery);
@@ -260,9 +330,23 @@ export class InMemoryOrderRepository
   implements OrderRepository, Snapshotable
 {
   private items = new Map<string, Order>();
+  private downloadTokens = new Map<string, string>();
 
   async findById(id: string): Promise<Order | null> {
     return this.items.get(id) ?? null;
+  }
+
+  findByIdForUpdate(id: string): Promise<Order | null> {
+    return this.findById(id);
+  }
+
+  async findByDownloadToken(token: string): Promise<Order | null> {
+    const orderId = this.downloadTokens.get(token);
+    return orderId ? this.findById(orderId) : null;
+  }
+
+  async setDownloadToken(orderId: string, token: string): Promise<void> {
+    this.downloadTokens.set(token, orderId);
   }
 
   async findByClientEmail(email: string): Promise<Order[]> {
@@ -293,11 +377,15 @@ export class InMemoryOrderRepository
   }
 
   snapshot(): Map<string, unknown> {
-    return new Map(this.items);
+    return new Map<string, unknown>([
+      ["orders", new Map(this.items)],
+      ["tokens", new Map(this.downloadTokens)],
+    ]);
   }
 
   restore(state: Map<string, unknown>): void {
-    this.items = new Map(state as Map<string, Order>);
+    this.items = state.get("orders") as Map<string, Order>;
+    this.downloadTokens = state.get("tokens") as Map<string, string>;
   }
 }
 
@@ -430,23 +518,32 @@ export interface InMemoryRepositories {
   orders: InMemoryOrderRepository;
   transactions: InMemoryTransactionRepository;
   webhookEvents: InMemoryWebhookEventRepository;
+  idempotency: InMemoryIdempotencyStore;
 }
 
 export function createInMemoryRepositories(): InMemoryRepositories {
+  const orders = new InMemoryOrderRepository();
   return {
     quoteRequests: new InMemoryQuoteRequestRepository(),
     proposals: new InMemoryProposalRepository(),
-    galleries: new InMemoryGalleryRepository(),
-    orders: new InMemoryOrderRepository(),
+    galleries: new InMemoryGalleryRepository(() => orders.all()),
+    orders,
     transactions: new InMemoryTransactionRepository(),
     webhookEvents: new InMemoryWebhookEventRepository(),
+    idempotency: new InMemoryIdempotencyStore(),
   };
 }
 
 export class InMemoryUnitOfWork implements UnitOfWorkPort {
+  private tail = Promise.resolve();
+
   constructor(private readonly repositories: InMemoryRepositories) {}
 
   async run<T>(work: (context: UnitOfWorkContext) => Promise<T>): Promise<T> {
+    const preceding = this.tail;
+    let release!: () => void;
+    this.tail = new Promise<void>((resolve) => { release = resolve; });
+    await preceding;
     const entries = Object.values(this.repositories) as unknown as Snapshotable[];
     const snapshots = entries.map((repository) => repository.snapshot());
     try {
@@ -456,12 +553,19 @@ export class InMemoryUnitOfWork implements UnitOfWorkPort {
         repository.restore(snapshots[index]!);
       });
       throw error;
+    } finally {
+      release();
     }
   }
 }
 
-export class InMemoryIdempotencyStore implements IdempotencyStorePort {
+export class InMemoryIdempotencyStore implements IdempotencyStorePort, Snapshotable {
   private items = new Map<string, unknown>();
+
+  async tryLock(): Promise<boolean> {
+    // O UnitOfWork em memória serializa as transações.
+    return true;
+  }
 
   async get<T>(scope: string, key: string): Promise<T | null> {
     const value = this.items.get(`${scope}::${key}`);
@@ -472,7 +576,19 @@ export class InMemoryIdempotencyStore implements IdempotencyStorePort {
     this.items.set(`${scope}::${key}`, value);
   }
 
+  async remove(scope: string, key: string): Promise<void> {
+    this.items.delete(`${scope}::${key}`);
+  }
+
   clear(): void {
     this.items.clear();
+  }
+
+  snapshot(): Map<string, unknown> {
+    return new Map(this.items);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.items = state;
   }
 }

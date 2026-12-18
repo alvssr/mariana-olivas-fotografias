@@ -50,6 +50,24 @@ export class PaymentAmountMismatchError extends ApplicationError {
   }
 }
 
+export class CheckoutPendingError extends ApplicationError {
+  constructor() {
+    super("A cobrança está em processamento. Tente novamente com a mesma chave.", "CHECKOUT_PENDING");
+  }
+}
+
+export class PhotoReservationConflictError extends ApplicationError {
+  constructor() {
+    super("Uma ou mais fotos já estão reservadas ou adquiridas. Atualize a galeria e reveja a seleção.", "PHOTO_RESERVATION_CONFLICT");
+  }
+}
+
+export class PaymentChargeNotCreatedError extends ApplicationError {
+  constructor() {
+    super("O provedor não criou a cobrança.", "PAYMENT_CHARGE_NOT_CREATED");
+  }
+}
+
 export class UnsupportedWebhookEventError extends ApplicationError {
   constructor(eventType: string) {
     super(

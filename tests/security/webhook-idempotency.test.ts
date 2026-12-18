@@ -25,7 +25,6 @@ describe("Segurança — idempotência do webhook", () => {
     const purchase = new PurchasePublicPhotosUseCase({
       unitOfWork: harness.unitOfWork,
       payments: harness.payments,
-      idempotency: harness.idempotency,
       logger: harness.logger,
       idFactory: harness.idFactory,
       now: harness.now,
@@ -34,6 +33,7 @@ describe("Segurança — idempotência do webhook", () => {
       galleryId: "gallery-public",
       photoIds: ["p1"],
       idempotencyKey: "security-checkout-1",
+      downloadToken: "a".repeat(64),
       paymentMethod: "PIX",
     });
 

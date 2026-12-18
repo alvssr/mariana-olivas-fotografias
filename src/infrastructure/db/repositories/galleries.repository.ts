@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import type { Gallery } from "@/domain/entities/gallery";
 import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -175,12 +175,74 @@ export class DrizzleGalleryRepository implements GalleryRepository {
             previewKey: row.previewKey,
             width: row.width,
             height: row.height,
-            selected: row.selected,
-            paid: row.paid,
-            orderId: row.orderId,
             displayOrder: row.displayOrder,
           },
         });
     }
+  }
+
+  async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {
+    await this.db.update(galleryPhotos)
+      .set({ selected: true })
+      .where(and(eq(galleryPhotos.galleryId, galleryId), inArray(galleryPhotos.id, [...photoIds])));
+  }
+
+  async countIncludedPhotos(galleryId: string): Promise<number> {
+    // Pedidos mistos legados listavam também as inclusas; as quantidades
+    // cobradas nos itens permitem recuperar a parcela que ocupou a cota.
+    const result = await this.db.execute<{ total: string }>(sql`
+      SELECT
+        (SELECT count(*) FROM gallery_photos WHERE gallery_id = ${galleryId} AND included_in_package)
+        + COALESCE(SUM(GREATEST(0,
+          (SELECT count(*) FROM gallery_photos AS photo WHERE photo.order_id = legacy.id)
+          - (SELECT COALESCE(SUM(quantity), 0) FROM order_items WHERE order_id = legacy.id)
+        )), 0) AS total
+      FROM orders AS legacy
+      WHERE legacy.gallery_id = ${galleryId} AND legacy.type = 'EXTRA_PHOTOS'
+        AND legacy.status NOT IN ('REFUNDED', 'CANCELLED')
+    `);
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  private lockPhotos(photoIds: readonly string[]) {
+    return this.db.select().from(galleryPhotos)
+      .where(inArray(galleryPhotos.id, [...photoIds]))
+      .orderBy(asc(galleryPhotos.id)).for("update");
+  }
+
+  async grantIncludedPhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean> {
+    if (!photoIds.length) return true;
+    const photos = await this.lockPhotos(photoIds);
+    if (photos.length !== photoIds.length ||
+      photos.some((photo) => photo.galleryId !== galleryId || photo.paid || photo.orderId)) return false;
+    await this.db.update(galleryPhotos).set({ includedInPackage: true, selected: true })
+      .where(inArray(galleryPhotos.id, [...photoIds]));
+    return true;
+  }
+
+  private async assignOrderPhotos(galleryId: string | null, photoIds: readonly string[], orderId: string, paid: boolean) {
+    if (!photoIds.length) return true;
+    const photos = await this.lockPhotos(photoIds);
+    if ((!paid && photos.length !== photoIds.length) || photos.some((photo) =>
+      photo.galleryId !== galleryId || photo.includedInPackage || (!paid && photo.paid) ||
+      (photo.orderId !== null && photo.orderId !== orderId))) return false;
+    await this.db.update(galleryPhotos).set(paid ? { orderId, paid: true, selected: true } : { orderId })
+      .where(inArray(galleryPhotos.id, [...photoIds]));
+    return true;
+  }
+
+  reservePhotos(galleryId: string, photoIds: readonly string[], orderId: string): Promise<boolean> {
+    return this.assignOrderPhotos(galleryId, photoIds, orderId, false);
+  }
+
+  confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean> {
+    return this.assignOrderPhotos(galleryId, photoIds, orderId, true);
+  }
+
+  async releaseOrderPhotos(orderId: string): Promise<void> {
+    await this.db.select({ id: galleryPhotos.id }).from(galleryPhotos)
+      .where(eq(galleryPhotos.orderId, orderId)).orderBy(asc(galleryPhotos.id)).for("update");
+    await this.db.update(galleryPhotos).set({ orderId: null, paid: false, selected: false })
+      .where(eq(galleryPhotos.orderId, orderId));
   }
 }

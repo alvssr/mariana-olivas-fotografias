@@ -37,7 +37,7 @@ export function createHarness(): Harness {
   return {
     repositories,
     unitOfWork: new InMemoryUnitOfWork(repositories),
-    idempotency: new InMemoryIdempotencyStore(),
+    idempotency: repositories.idempotency,
     payments: new FakePaymentGateway(),
     storage: new FakeStorage(),
     watermark: new FakeWatermark(),

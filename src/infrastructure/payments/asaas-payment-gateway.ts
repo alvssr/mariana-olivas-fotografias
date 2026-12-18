@@ -1,5 +1,7 @@
 import { PaymentMethod } from "@/domain/enums/payment-method";
+import { PaymentAmountMismatchError, PaymentChargeNotCreatedError } from "@/application/errors/application-error";
 import type {
+  ChargeReference,
   ChargeResult,
   CreateChargeInput,
   GatewayChargeStatus,
@@ -18,8 +20,18 @@ interface AsaasCustomerList {
 
 interface AsaasPayment {
   id: string;
+  value?: number;
+  externalReference?: string | null;
   status?: string;
   invoiceUrl?: string;
+}
+
+const REQUEST_TIMEOUT_MS = 8_000;
+
+class AsaasHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`Falha na comunicação com Asaas (HTTP ${status}).`);
+  }
 }
 
 interface AsaasRequestOptions {
@@ -57,9 +69,8 @@ function dueDate(): string {
 }
 
 /**
- * Gateway Asaas via API REST. Toda escrita envia `Idempotency-Key` para que
- * retentativas não gerem cobrança/estorno duplicado (Kleppmann, DDIA —
- * idempotência). Erros nunca expõem payloads com dados pessoais nos logs.
+ * Gateway Asaas via API REST. A aplicação reserva cada checkout e concilia
+ * resultados ambíguos pela referência local do pedido.
  */
 export class AsaasPaymentGateway implements PaymentGatewayPort {
   private readonly baseUrl: string;
@@ -71,24 +82,56 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
   }
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
-    const customerId = await this.ensureCustomer(
-      input.customerEmail,
-      input.idempotencyKey,
-    );
+    let customerId: string;
+    try {
+      customerId = await this.ensureCustomer(input.customerEmail, input.idempotencyKey);
+    } catch {
+      // Nenhum POST de cobrança foi iniciado.
+      throw new PaymentChargeNotCreatedError();
+    }
 
-    const payment = await this.request<AsaasPayment>("/payments", {
-      method: "POST",
-      idempotencyKey: input.idempotencyKey,
-      body: {
-        customer: customerId,
-        billingType: BILLING_TYPE[input.method],
-        value: toDecimal(input.amountCents),
-        dueDate: dueDate(),
-        description: input.description,
-        externalReference: input.orderId,
-      },
-    });
+    let payment: AsaasPayment;
+    try {
+      payment = await this.request<AsaasPayment>("/payments", {
+        method: "POST",
+        idempotencyKey: input.idempotencyKey,
+        body: {
+          customer: customerId,
+          billingType: BILLING_TYPE[input.method],
+          value: toDecimal(input.amountCents),
+          dueDate: dueDate(),
+          description: input.description,
+          externalReference: input.orderId,
+        },
+      });
+    } catch (error) {
+      if (error instanceof AsaasHttpError && [400, 401, 403, 422].includes(error.status)) {
+        throw new PaymentChargeNotCreatedError();
+      }
+      throw error;
+    }
+    return this.toChargeResult(payment);
+  }
 
+  async findCharge(reference: ChargeReference): Promise<ChargeResult | null> {
+    const query = new URLSearchParams({ externalReference: reference.orderId, limit: "2" });
+    const { data, hasMore } = await this.request<{
+      data: AsaasPayment[];
+      hasMore?: boolean;
+    }>(`/payments?${query}`);
+    if (data.length === 0 && !hasMore) return null;
+    const [payment] = data;
+    if (data.length !== 1 || hasMore || payment?.externalReference !== reference.orderId) {
+      throw new Error("Referência de cobrança ambígua no Asaas.");
+    }
+    if (payment.value !== toDecimal(reference.amountCents)) {
+      throw new PaymentAmountMismatchError();
+    }
+    return this.toChargeResult(payment);
+  }
+
+  private toChargeResult(payment: AsaasPayment): ChargeResult {
+    if (!payment.id) throw new Error("Resposta de cobrança incompleta no Asaas.");
     return {
       externalId: payment.id,
       status: STATUS_MAP[payment.status ?? ""] ?? "PENDING",
@@ -151,10 +194,11 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     if (!response.ok) {
-      throw new Error(`Falha na comunicação com Asaas (HTTP ${response.status}).`);
+      throw new AsaasHttpError(response.status);
     }
 
     return (await response.json()) as T;

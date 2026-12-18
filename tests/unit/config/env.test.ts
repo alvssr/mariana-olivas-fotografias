@@ -30,6 +30,11 @@ describe("parseEnv", () => {
     );
   });
 
+  it("rejeita senha em texto claro no campo de hash", () => {
+    expect(() => parseEnv({ ...validEnv, ADMIN_PASSWORD_HASH: "plain password" }))
+      .toThrow(/ADMIN_PASSWORD_HASH/);
+  });
+
   it("rejeita APP_URL inválida", () => {
     expect(() => parseEnv({ ...validEnv, APP_URL: "nao-e-url" })).toThrow(
       /APP_URL/,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ADMIN_PASSWORD_HASH_PATTERN } from "../security/scrypt-hasher";
 
 /**
  * Esquema canônico de variáveis de ambiente (AGENTS.md §4.1).
@@ -17,7 +18,7 @@ export const envSchema = z.object({
   // Sessão / autenticação
   JWT_SECRET: z.string().min(32, "JWT_SECRET deve ter ao menos 32 caracteres"),
   ADMIN_EMAIL: z.email().optional(),
-  ADMIN_PASSWORD: z.string().min(8).optional(),
+  ADMIN_PASSWORD_HASH: z.string().regex(ADMIN_PASSWORD_HASH_PATTERN, "Hash scrypt administrativo inválido").optional(),
 
   // Redis (rate limiting / sessões)
   REDIS_URL: z.url(),

@@ -1,6 +1,6 @@
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
-import { Transaction } from "@/domain/entities/transaction";
+import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
@@ -9,20 +9,19 @@ import {
   acceptProposalOutputSchema,
   type AcceptProposalOutput,
 } from "@/application/dtos/proposals";
-import { NotFoundError } from "@/application/errors/application-error";
-import type { IdempotencyStorePort } from "@/application/ports/idempotency-store.port";
+import { IdempotencyConflictError, NotFoundError } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
+import { runCheckout } from "../billing/run-checkout";
 
 const SCOPE = "proposal-deposit";
 
 export interface AcceptProposalDeps {
   unitOfWork: UnitOfWorkPort;
   payments: PaymentGatewayPort;
-  idempotency: IdempotencyStorePort;
   logger: LoggerPort;
   idFactory?: () => string;
   now?: () => Date;
@@ -36,80 +35,72 @@ export class AcceptProposalAndCreateDepositUseCase {
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
 
-    const cached = await this.deps.idempotency.get<AcceptProposalOutput>(
-      SCOPE,
-      input.idempotencyKey,
-    );
-    if (cached) {
-      return acceptProposalOutputSchema.parse({ ...cached, duplicate: true });
-    }
+    const customerEmail = input.customerEmail ? Email.create(input.customerEmail) : undefined;
+    const result = await runCheckout<AcceptProposalOutput>({
+      ...this.deps,
+      scope: SCOPE,
+      key: input.idempotencyKey,
+      request: [input.proposalId, input.paymentMethod, customerEmail?.value],
+      exclusiveResource: input.proposalId,
+      parseOutput: (value) => acceptProposalOutputSchema.parse(value),
+      newTransactionId: () => idFactory("transaction"),
+      prepare: async (tx) => {
+        const proposal = await tx.proposals.findById(input.proposalId);
+        if (!proposal) {
+          throw new NotFoundError("Proposta");
+        }
+        if (!proposal.depositAmount.isPositive()) {
+          throw new BusinessRuleError(
+            "Proposta sem sinal não gera cobrança de depósito.",
+          );
+        }
 
-    const result = await this.deps.unitOfWork.run(async (tx) => {
-      const proposal = await tx.proposals.findById(input.proposalId);
-      if (!proposal) {
-        throw new NotFoundError("Proposta");
-      }
-      if (!proposal.depositAmount.isPositive()) {
-        throw new BusinessRuleError(
-          "Proposta sem sinal não gera cobrança de depósito.",
-        );
-      }
+        proposal.assertCanAccept(now);
 
-      proposal.accept(now);
-
-      const orderId = idFactory("order");
-      const order = Order.create({
-        id: orderId,
-        type: OrderType.PACKAGE,
-        items: [
-          OrderItem.create({
-            id: idFactory("item"),
-            description: `Sinal — ${proposal.title}`,
-            unitPrice: proposal.depositAmount,
-            quantity: 1,
-          }),
-        ],
-        clientEmail: input.customerEmail
-          ? Email.create(input.customerEmail)
-          : undefined,
-        createdAt: now,
-      });
-      order.requestPayment(input.paymentMethod);
-      await tx.orders.save(order);
-
-      const charge = await this.deps.payments.createCharge({
-        orderId,
-        amountCents: proposal.depositAmount.toCents(),
-        method: input.paymentMethod,
-        description: `Sinal da proposta ${proposal.id}`,
-        customerEmail: input.customerEmail,
-        idempotencyKey: input.idempotencyKey,
-      });
-
-      const transaction = Transaction.create({
-        id: idFactory("transaction"),
-        orderId,
-        amount: proposal.depositAmount,
-        method: input.paymentMethod,
-        externalId: charge.externalId,
-        createdAt: now,
-      });
-      await tx.transactions.save(transaction);
-      await tx.proposals.save(proposal);
-
-      return acceptProposalOutputSchema.parse({
-        proposalId: proposal.id,
-        proposalStatus: proposal.status,
-        orderId,
-        transactionId: transaction.id,
-        externalId: charge.externalId,
-        amountCents: proposal.depositAmount.toCents(),
-        checkoutUrl: charge.checkoutUrl,
-        duplicate: false,
-      });
+        const orderId = idFactory("order");
+        const order = Order.create({
+          id: orderId,
+          type: OrderType.PACKAGE,
+          items: [
+            OrderItem.create({
+              id: idFactory("item"),
+              description: `Sinal — ${proposal.title}`,
+              unitPrice: proposal.depositAmount,
+              quantity: 1,
+            }),
+          ],
+          clientEmail: customerEmail,
+          createdAt: now,
+        });
+        order.requestPayment(input.paymentMethod);
+        return {
+          order,
+          description: `Sinal da proposta ${proposal.id}`,
+          details: {
+            proposalId: proposal.id,
+            proposalStatus: ProposalStatus.ACCEPTED,
+            orderId,
+            amountCents: proposal.depositAmount.toCents(),
+          },
+        };
+      },
+      beforeFinish: async (tx, order) => {
+        const proposal = await tx.proposals.findById(input.proposalId);
+        if (!proposal) throw new NotFoundError("Proposta");
+        proposal.accept(order.createdAt);
+        await tx.proposals.save(proposal);
+      },
+      replayLegacy: async (tx, value) => {
+        const output = acceptProposalOutputSchema.parse(value);
+        const order = await tx.orders.findById(output.orderId);
+        if (output.proposalId !== input.proposalId || !order ||
+          order.paymentMethod !== input.paymentMethod || order.clientEmail?.value !== customerEmail?.value) {
+          throw new IdempotencyConflictError();
+        }
+        return output;
+      },
     });
 
-    await this.deps.idempotency.set(SCOPE, input.idempotencyKey, result);
     this.deps.logger.info(
       "proposal.deposit.created",
       sanitizeLogContext({

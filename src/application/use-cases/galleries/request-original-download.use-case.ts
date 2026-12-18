@@ -10,14 +10,15 @@ import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
-import type { OrderRepository } from "@/application/ports/order.repository";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
+import type { Order } from "@/domain/entities/order";
 import type { StoragePort } from "@/application/ports/storage.port";
 
 const DOWNLOAD_TTL_SECONDS = 120;
 
 export interface RequestOriginalDownloadDeps {
   galleries: GalleryRepository;
-  orders: OrderRepository;
+  unitOfWork: UnitOfWorkPort;
   storage: StoragePort;
   hasher: HasherPort;
   logger: LoggerPort;
@@ -47,36 +48,43 @@ export class RequestOriginalDownloadUseCase {
       }
     }
 
-    const orderId = input.orderId ?? (gallery.isPrivate ? photo.orderId : null);
-    const order = orderId ? await this.deps.orders.findById(orderId) : null;
-    if (!order || photo.orderId !== order.id) {
-      throw new AccessDeniedError("Recurso de mídia indisponível.");
-    }
-    if (order.galleryId !== gallery.id) {
-      throw new AccessDeniedError("Recurso de mídia indisponível.");
-    }
-
-    MediaAccessPolicy.assertCanAccess({
-      galleryType: gallery.type,
-      galleryStatus: gallery.status,
-      hasValidPin,
-      // O marcador da foto pode sobreviver a um estorno (OWASP API1).
-      photoIsPaid: false,
-      photoBelongsToOrder: photo.orderId === order.id,
-      orderStatus: order.status,
-    });
-
-    const signed = await this.deps.storage.createDownloadUrl({
-      key: photo.originalKey,
-      expiresInSeconds: DOWNLOAD_TTL_SECONDS,
-    });
+    const includedInPackage = gallery.isPrivate && photo.includedInPackage;
+    const authorizeAndSign = (order?: Order) => {
+      MediaAccessPolicy.assertCanAccess({
+        galleryType: gallery.type,
+        galleryStatus: gallery.status,
+        hasValidPin,
+        includedInPackage,
+        photoBelongsToOrder: !!order,
+        orderStatus: order?.status,
+      });
+      return this.deps.storage.createDownloadUrl({
+        key: photo.originalKey,
+        expiresInSeconds: DOWNLOAD_TTL_SECONDS,
+      });
+    };
+    const signed = includedInPackage
+      ? await authorizeAndSign()
+      : await this.deps.unitOfWork.run(async (tx) => {
+          const orderId = gallery.isPrivate
+            ? input.orderId ?? photo.orderId
+            : input.downloadToken && (await tx.orders.findByDownloadToken(input.downloadToken))?.id;
+          if (!orderId || orderId !== photo.orderId) {
+            throw new AccessDeniedError("Recurso de mídia indisponível.");
+          }
+          // Assinatura local serializada com o estorno do mesmo pedido.
+          const order = await tx.orders.findByIdForUpdate(orderId);
+          if (!order || order.galleryId !== gallery.id) {
+            throw new AccessDeniedError("Recurso de mídia indisponível.");
+          }
+          return authorizeAndSign(order);
+        });
 
     this.deps.logger.info(
       "media.download.authorized",
       sanitizeLogContext({
         galleryId: gallery.id,
         photoId: photo.id,
-        orderId: order.id,
       }),
     );
 

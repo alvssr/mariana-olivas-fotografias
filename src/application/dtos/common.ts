@@ -8,6 +8,8 @@ export const idSchema = z
 
 export const optionalIdSchema = idSchema.optional();
 
+export const downloadTokenSchema = z.string().length(64).regex(/^[a-f0-9]+$/);
+
 export const centsSchema = z
   .number()
   .int("Valor deve estar em centavos inteiros.")

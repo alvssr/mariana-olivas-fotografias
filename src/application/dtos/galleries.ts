@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   cursorSchema,
+  downloadTokenSchema,
   idSchema,
   idempotencyKeySchema,
   optionalIdSchema,
@@ -48,7 +49,8 @@ export const galleryDetailsPhotoSchema = z.object({
   previewExpiresAt: z.iso.datetime().nullable(),
   selected: z.boolean(),
   paid: z.boolean(),
-  orderId: z.string().nullable(),
+  includedInPackage: z.boolean(),
+  reserved: z.boolean(),
 });
 
 export type GalleryDetailsPhoto = z.infer<typeof galleryDetailsPhotoSchema>;
@@ -60,6 +62,7 @@ export const getGalleryDetailsOutputSchema = z.object({
   status: z.string(),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  remainingIncludedPhotos: z.number().int().nonnegative(),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   items: z.array(galleryDetailsPhotoSchema),
   nextCursor: z.string().nullable(),
@@ -110,6 +113,7 @@ export const requestOriginalDownloadInputSchema = z.object({
   galleryId: idSchema,
   photoId: idSchema,
   orderId: optionalIdSchema,
+  downloadToken: downloadTokenSchema.optional(),
   pin: galleryPinSchema.optional(),
 });
 

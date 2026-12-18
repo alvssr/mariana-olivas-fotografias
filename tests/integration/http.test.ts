@@ -6,13 +6,19 @@ import { GET as proposalById } from "@/app/api/proposals/[id]/route";
 import { POST as webhook } from "@/app/api/webhooks/payments/route";
 import { POST as unlock } from "@/app/api/galleries/unlock/route";
 import { POST as download } from "@/app/api/galleries/download/route";
+import { POST as checkout } from "@/app/api/galleries/checkout/route";
+import { GET as details } from "@/app/api/galleries/details/route";
+import { POST as purchase } from "@/app/api/store/purchase/route";
 import { GET as dashboard } from "@/app/api/admin/dashboard/route";
+import { POST as uploads } from "@/app/api/admin/uploads/route";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
+import { GalleryType } from "@/domain/enums/gallery-type";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { getContainer } from "@/infrastructure/composition/container";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
 import {
-  aDeliveredGallery, aPhoto, aProposal, anOrder, aPaidOrder, aQuoteRequest, createHarness, InMemoryPortfolioRepository,
+  aDeliveredGallery, aGallery, aPhoto, aProposal, anOrder, aPaidOrder, aQuoteRequest, createHarness, InMemoryPortfolioRepository,
 } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
@@ -117,6 +123,59 @@ it("exige pedido pago e vinculado antes de assinar o original", async () => {
   expect((await download(post(input))).status).toBe(200);
 });
 
+it("bloqueia a consulta de detalhes antes de executar o hash do PIN", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery());
+  for (let i = 0; i < 5; i++) {
+    expect((await unlock(post({ ...credentials, pin: "000000" }))).status).toBe(403);
+  }
+  const verify = vi.spyOn(h.hasher, "verify");
+  const response = await details(new Request("https://studio.test/api/galleries/details?galleryId=gallery-1", {
+    headers: { "x-gallery-pin": credentials.pin },
+  }));
+  expect(response.status).toBe(429);
+  expect(response.headers.get("Retry-After")).toBeTruthy();
+  expect(verify).not.toHaveBeenCalled();
+});
+
+it("mantém o código fora das respostas públicas e exige-o para o original", async () => {
+  const galleryId = "public-gallery";
+  const photoId = "public-photo";
+  const downloadToken = "f".repeat(64);
+  h.repositories.galleries.seedGallery(aDeliveredGallery({
+    id: galleryId, type: GalleryType.PUBLIC_EVENT, pinHash: undefined,
+  }));
+  h.repositories.galleries.seedPhotos(aPhoto({ id: photoId, galleryId }));
+  const checkout = await purchase(post({
+    galleryId, photoIds: [photoId], paymentMethod: "PIX",
+    idempotencyKey: "public-checkout", downloadToken,
+  }));
+  expect(checkout.status).toBe(200);
+  const result = await checkout.json();
+  expect(result).not.toHaveProperty("orderId");
+  expect(JSON.stringify(result)).not.toContain(downloadToken);
+  const orderId = h.repositories.orders.all()[0]!.id;
+  const event = {
+    id: "public-received", event: "PAYMENT_RECEIVED",
+    payment: { id: result.externalId, value: result.amountCents / 100 },
+  };
+  expect((await webhook(post(event, { "asaas-access-token": secret }))).status).toBe(200);
+  const listed = await details(new Request(`https://studio.test/api/galleries/details?galleryId=${galleryId}`));
+  expect(listed.status).toBe(200);
+  expect((await listed.json()).items[0]).not.toHaveProperty("orderId");
+
+  const signedPreviews = h.storage.downloads.length;
+  h.repositories.orders.seed(aPaidOrder({ id: "other-buyer", galleryId }));
+  await h.repositories.orders.setDownloadToken("other-buyer", "b".repeat(64));
+  expect((await download(post({ galleryId, photoId, orderId }))).status).toBe(403);
+  expect((await download(post({ galleryId, photoId, downloadToken: "a".repeat(64) }))).status).toBe(403);
+  expect((await download(post({ galleryId, photoId, downloadToken: "b".repeat(64) }))).status).toBe(403);
+  expect(h.storage.downloads).toHaveLength(signedPreviews);
+  expect((await download(post({ galleryId, photoId, downloadToken }))).status).toBe(200);
+  expect(h.storage.downloads).toHaveLength(signedPreviews + 1);
+  expect(JSON.stringify(h.logger.entries)).not.toContain(orderId);
+  expect(JSON.stringify(h.logger.entries)).not.toContain(downloadToken);
+});
+
 it("exige JWT administrativo válido", async () => {
   expect((await dashboard(new Request("https://studio.test"))).status).toBe(401);
   const token = await new SignJWT({ role: "admin" }).setSubject("studio")
@@ -125,4 +184,128 @@ it("exige JWT administrativo válido", async () => {
     headers: { authorization: `Bearer ${token}` },
   }));
   expect(result.status).toBe(200);
+});
+
+it("emite tickets de upload em lote somente para o administrador", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery());
+  const input = {
+    galleryId: "gallery-1",
+    files: [{
+      fileName: "original.jpg", contentType: "image/jpeg",
+      sizeBytes: 1024, width: 80, height: 60,
+    }],
+  };
+  expect((await uploads(post(input))).status).toBe(401);
+  const token = await new SignJWT({ role: "admin" }).setSubject("studio")
+    .setProtectedHeader({ alg: "HS256" }).setExpirationTime("5m").sign(new TextEncoder().encode(secret));
+  const headers = { authorization: `Bearer ${token}` };
+  const oversized = { ...input, files: [{ ...input.files[0], sizeBytes: 50 * 1024 * 1024 + 1 }] };
+  expect((await uploads(post(oversized, headers))).status).toBe(400);
+  const response = await uploads(post(input, headers));
+  expect(response.status).toBe(200);
+  expect((await response.json()).uploads).toHaveLength(1);
+});
+
+it("reserva uma foto pública antes do Asaas e responde 409 para o segundo comprador", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const input = { galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX" };
+  let onEntered!: () => void;
+  let onRelease!: () => void;
+  const entered = new Promise<void>((resolve) => { onEntered = resolve; });
+  const release = new Promise<void>((resolve) => { onRelease = resolve; });
+  const create = h.payments.createCharge.bind(h.payments);
+  const gateway = vi.spyOn(h.payments, "createCharge").mockImplementation(async (charge) => {
+    onEntered();
+    await release;
+    return create(charge);
+  });
+  const first = purchase(post({ ...input, idempotencyKey: "buyer-one", downloadToken: "a".repeat(64) }));
+  try {
+    await entered;
+    const second = await purchase(post({ ...input, idempotencyKey: "buyer-two", downloadToken: "b".repeat(64) }));
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ error: "PHOTO_RESERVATION_CONFLICT" });
+    expect(gateway).toHaveBeenCalledTimes(1);
+  } finally {
+    onRelease();
+  }
+  expect((await first).status).toBe(200);
+  expect(h.repositories.orders.all()).toHaveLength(1);
+});
+
+it("bloqueia a compra em álbum READY antes de criar cobrança", async () => {
+  h.repositories.galleries.seedGallery(aGallery({ type: GalleryType.PUBLIC_EVENT, status: GalleryStatus.READY }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const response = await purchase(post({
+    galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX",
+    idempotencyKey: "ready-album", downloadToken: "b".repeat(64),
+  }));
+  expect(response.status).toBe(409);
+  expect(h.repositories.orders.all()).toHaveLength(0);
+  expect(h.payments.charges).toHaveLength(0);
+});
+
+it("conta a cota inclusa entre checkouts paralelos e libera apenas a foto inclusa sem pagamento", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ includedPhotos: 1 }));
+  h.repositories.galleries.seedPhotos(aPhoto(), aPhoto({ id: "photo-2" }));
+  const ids = ["photo-1", "photo-2"];
+  const responses = await Promise.all(ids.map((photoId) => checkout(post({
+    ...credentials, photoIds: [photoId], paymentMethod: "PIX", idempotencyKey: `quota-${photoId}`,
+  }))));
+  expect(responses.map((response) => response.status)).toEqual([200, 200]);
+  const outputs = await Promise.all(responses.map((response) => response.json()));
+  const freeIndex = outputs.findIndex((output) => !output.requiresPayment);
+  expect(outputs.filter((output) => !output.requiresPayment)).toHaveLength(1);
+  expect(h.payments.charges).toHaveLength(1);
+  expect(await h.repositories.galleries.countIncludedPhotos(credentials.galleryId)).toBe(1);
+  const photoId = ids[freeIndex];
+  expect((await download(post({ ...credentials, photoId }))).status).toBe(200);
+  expect((await download(post({ galleryId: credentials.galleryId, photoId }))).status).toBe(403);
+  expect((await download(post({ ...credentials, photoId: ids[1 - freeIndex] }))).status).toBe(403);
+});
+
+it("revoga novos downloads após estorno, ignora confirmação tardia e aceita nova compra", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const item = { galleryId: "gallery-1", photoId: "photo-1" };
+  const input = { galleryId: item.galleryId, photoIds: [item.photoId], paymentMethod: "PIX" };
+  const oldToken = "a".repeat(64);
+  const buy = (idempotencyKey: string, downloadToken: string) =>
+    purchase(post({ ...input, idempotencyKey, downloadToken }));
+  const placed = await buy("first-order", oldToken);
+  expect(placed.status).toBe(200);
+  const { externalId, amountCents } = await placed.json();
+  const event = (id: string, type: string) => webhook(post({
+    id, event: type, payment: { id: externalId, value: amountCents / 100 },
+  }, { "asaas-access-token": secret }));
+  expect((await event("paid-first", "PAYMENT_RECEIVED")).status).toBe(200);
+  expect((await download(post({ ...item, downloadToken: oldToken }))).status).toBe(200);
+  expect((await event("refund-first", "PAYMENT_REFUNDED")).status).toBe(200);
+  expect((await download(post({ ...item, downloadToken: oldToken }))).status).toBe(403);
+
+  expect((await buy("second-order", "b".repeat(64))).status).toBe(200);
+  expect((await event("late-confirmation", "PAYMENT_CONFIRMED")).status).toBe(200);
+  expect((await event("duplicate-refund", "PAYMENT_REFUNDED")).status).toBe(200);
+  expect((await download(post({ ...item, downloadToken: oldToken }))).status).toBe(403);
+  expect(h.repositories.galleries.allPhotos()[0]!.orderId).toBe(h.repositories.orders.all()[1]!.id);
+});
+
+it("estorna antes da confirmação sem revogar a foto do pacote nem liberar a extra", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ includedPhotos: 1 }));
+  h.repositories.galleries.seedPhotos(aPhoto(), aPhoto({ id: "photo-2", displayOrder: 1 }));
+  const response = await checkout(post({
+    ...credentials, photoIds: ["photo-1", "photo-2"], paymentMethod: "PIX", idempotencyKey: "mixed-checkout",
+  }));
+  expect(response.status).toBe(200);
+  const { externalId, amountCents } = await response.json();
+  const event = (id: string, type: string) => webhook(post({
+    id, event: type, payment: { id: externalId, value: amountCents / 100 },
+  }, { "asaas-access-token": secret }));
+  const refunded = await event("refund-before-confirm", "PAYMENT_REFUNDED");
+  expect(await refunded.json()).toMatchObject({ orderStatus: "REFUNDED", transactionStatus: "REFUNDED" });
+  expect((await event("confirm-after-refund", "PAYMENT_RECEIVED")).status).toBe(200);
+  expect((await download(post({ ...credentials, photoId: "photo-1" }))).status).toBe(200);
+  expect((await download(post({ ...credentials, photoId: "photo-2" }))).status).toBe(403);
+  expect(h.repositories.galleries.allPhotos().find((photo) => photo.id === "photo-2")?.orderId).toBeNull();
 });

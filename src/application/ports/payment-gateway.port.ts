@@ -23,11 +23,14 @@ export interface RefundInput {
   amountCents: number;
 }
 
+export type ChargeReference = Pick<CreateChargeInput, "orderId" | "amountCents">;
+
 /**
- * Gateway de pagamentos (Asaas). Chamadas são idempotentes por
- * `idempotencyKey` para evitar cobrança duplicada em retentativas.
+ * Gateway de pagamentos. Uma criação de resultado incerto é conciliada
+ * pela referência do pedido antes de qualquer nova tentativa de escrita.
  */
 export interface PaymentGatewayPort {
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
+  findCharge(reference: ChargeReference): Promise<ChargeResult | null>;
   refund(input: RefundInput): Promise<void>;
 }

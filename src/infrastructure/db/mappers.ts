@@ -135,6 +135,7 @@ export function galleryPhotoToRow(photo: GalleryPhoto): GalleryPhotoRow {
     height: photo.height,
     selected: photo.selected,
     paid: photo.paid,
+    includedInPackage: photo.includedInPackage,
     orderId: photo.orderId,
     displayOrder: photo.displayOrder,
   };
@@ -151,12 +152,13 @@ export function galleryPhotoFromRow(row: GalleryPhotoRow): GalleryPhoto {
     height: row.height,
     selected: row.selected,
     paid: row.paid,
+    includedInPackage: row.includedInPackage,
     orderId: row.orderId ?? undefined,
     displayOrder: row.displayOrder,
   });
 }
 
-export function orderToRow(order: Order): OrderRow {
+export function orderToRow(order: Order): Omit<OrderRow, "downloadTokenHash"> {
   return {
     id: order.id,
     type: order.type,

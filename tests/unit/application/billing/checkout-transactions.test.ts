@@ -1,0 +1,166 @@
+import { describe, expect, it, vi } from "vitest";
+import { PaymentChargeNotCreatedError } from "@/application/errors/application-error";
+import { AcceptProposalAndCreateDepositUseCase } from "@/application/use-cases/proposals/accept-proposal-and-create-deposit.use-case";
+import { FinalizeSelectionCheckoutUseCase } from "@/application/use-cases/galleries/finalize-selection-checkout.use-case";
+import { PurchasePublicPhotosUseCase } from "@/application/use-cases/public-store/purchase-public-photos.use-case";
+import { GalleryType } from "@/domain/enums/gallery-type";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { ProposalStatus } from "@/domain/enums/proposal-status";
+import { aDeliveredGallery, aPhoto, aProposal, createHarness } from "../../../support/in-memory";
+
+function latch() {
+  let open!: () => void;
+  const wait = new Promise<void>((resolve) => { open = resolve; });
+  return { wait, open };
+}
+
+const deposit = { proposalId: "proposal-1", paymentMethod: "PIX", idempotencyKey: "deposit-key" };
+const selection = {
+  galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX", idempotencyKey: "selection-key",
+};
+
+function publicCheckout() {
+  const harness = createHarness();
+  harness.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  harness.repositories.galleries.seedPhotos(aPhoto());
+  const checkout = new PurchasePublicPhotosUseCase(harness);
+  return { harness, checkout, input: { ...selection, downloadToken: "a".repeat(64) } };
+}
+
+describe("reserva e conclusão de checkouts", () => {
+  it("libera a UnitOfWork durante o Asaas e impede dois sinais simultâneos", async () => {
+    const harness = createHarness();
+    harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
+    const started = latch();
+    const unblock = latch();
+    const create = harness.payments.createCharge.bind(harness.payments);
+    const gateway = vi.spyOn(harness.payments, "createCharge").mockImplementation(async (input) => {
+      started.open();
+      await unblock.wait;
+      return create(input);
+    });
+
+    const first = useCase.execute(deposit);
+    try {
+      await started.wait;
+      expect(await harness.unitOfWork.run((tx) =>
+        tx.idempotency.get("proposal-deposit", deposit.idempotencyKey),
+      )).toMatchObject({ state: "pending" });
+      await expect(useCase.execute(deposit)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      await expect(useCase.execute({ ...deposit, idempotencyKey: "another-deposit-key" }))
+        .rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      expect(gateway).toHaveBeenCalledTimes(1);
+    } finally {
+      unblock.open();
+    }
+    const result = await first;
+    expect(await useCase.execute(deposit)).toMatchObject({ orderId: result.orderId, duplicate: true });
+    expect(harness.repositories.transactions.all()).toHaveLength(1);
+  });
+
+  it("reconcilia resposta perdida sem enviar um segundo POST ao gateway", async () => {
+    const { harness, checkout, input } = publicCheckout();
+    const create = harness.payments.createCharge.bind(harness.payments);
+    const gateway = vi.spyOn(harness.payments, "createCharge").mockImplementationOnce(async (charge) => {
+      await create(charge);
+      throw new Error("timeout após a criação");
+    });
+    await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    expect(harness.repositories.transactions.all()).toHaveLength(0);
+    const orderId = harness.repositories.orders.all()[0]!.id;
+
+    const result = await checkout.execute(input);
+    expect(result.externalId).toContain(orderId);
+    expect(harness.repositories.transactions.all()[0]!.orderId).toBe(orderId);
+    expect(gateway).toHaveBeenCalledTimes(1);
+  });
+
+  it("não chama o gateway se a reserva do pedido falhar antes do commit", async () => {
+    const { harness, checkout, input } = publicCheckout();
+    const set = harness.idempotency.set.bind(harness.idempotency);
+    vi.spyOn(harness.idempotency, "set").mockImplementation(async (scope, key, value) => {
+      await set(scope, key, value);
+      if ((value as { state?: string }).state === "pending") throw new Error("falha na reserva");
+    });
+
+    await expect(checkout.execute(input)).rejects.toThrow("falha na reserva");
+    expect(harness.repositories.orders.all()).toHaveLength(0);
+    expect(await harness.idempotency.get("public-store-checkout", input.idempotencyKey)).toBeNull();
+    expect(harness.payments.charges).toHaveLength(0);
+  });
+
+  it("mantém o POST único enquanto o resultado ambíguo não aparece na consulta", async () => {
+    const { harness, checkout, input } = publicCheckout();
+    const create = vi.spyOn(harness.payments, "createCharge").mockRejectedValueOnce(new Error("timeout"));
+    await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(harness.repositories.orders.all()).toHaveLength(1);
+  });
+
+  it("permite retentar uma rejeição definitiva usando o mesmo pedido", async () => {
+    const { harness, checkout, input } = publicCheckout();
+    const create = vi.spyOn(harness.payments, "createCharge")
+      .mockRejectedValueOnce(new PaymentChargeNotCreatedError());
+    await expect(checkout.execute(input)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+    const orderId = harness.repositories.orders.all()[0]!.id;
+    expect(harness.repositories.orders.all()[0]!.status).toBe(OrderStatus.FAILED);
+    await checkout.execute(input);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls.every(([charge]) => charge.orderId === orderId && charge.idempotencyKey === orderId)).toBe(true);
+    expect(harness.repositories.orders.all()).toHaveLength(1);
+  });
+
+  it("libera a reserva da proposta após uma rejeição definitiva, mas só aceita um sinal", async () => {
+    const harness = createHarness();
+    harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
+    const create = vi.spyOn(harness.payments, "createCharge")
+      .mockRejectedValueOnce(new PaymentChargeNotCreatedError());
+
+    await expect(useCase.execute(deposit)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+    await useCase.execute({ ...deposit, paymentMethod: "BOLETO", idempotencyKey: "another-deposit-key" });
+    await expect(useCase.execute(deposit)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(harness.payments.charges).toHaveLength(1);
+    expect(harness.repositories.transactions.all()).toHaveLength(1);
+  });
+
+  it("faz rollback da transação e da seleção se o resultado idempotente falhar", async () => {
+    const { harness, checkout, input } = publicCheckout();
+    const set = harness.idempotency.set.bind(harness.idempotency);
+    vi.spyOn(harness.idempotency, "set").mockImplementation(async (scope, key, value) => {
+      await set(scope, key, value);
+      if ((value as { state?: string }).state === "finished") throw new Error("falha ao gravar resultado");
+    });
+    await expect(checkout.execute(input)).rejects.toThrow("falha ao gravar resultado");
+    expect(harness.repositories.transactions.all()).toHaveLength(0);
+    expect(harness.repositories.galleries.allPhotos()[0]!.selected).toBe(false);
+    expect(await harness.idempotency.get("public-store-checkout", input.idempotencyKey))
+      .toMatchObject({ state: "pending" });
+
+    vi.restoreAllMocks();
+    expect(await checkout.execute(input)).toMatchObject({ duplicate: false });
+    expect(await checkout.execute(input)).toMatchObject({ duplicate: true });
+    expect(harness.payments.charges).toHaveLength(1);
+    expect(harness.repositories.transactions.all()).toHaveLength(1);
+  });
+
+  it("grava a seleção gratuita com o resultado idempotente no mesmo rollback", async () => {
+    const harness = createHarness();
+    harness.repositories.galleries.seedGallery(aDeliveredGallery({ includedPhotos: 1 }));
+    harness.repositories.galleries.seedPhotos(aPhoto());
+    const checkout = new FinalizeSelectionCheckoutUseCase(harness);
+    const set = harness.idempotency.set.bind(harness.idempotency);
+    vi.spyOn(harness.idempotency, "set").mockImplementationOnce(async (scope, key, value) => {
+      await set(scope, key, value);
+      throw new Error("rollback");
+    });
+    await expect(checkout.execute(selection)).rejects.toThrow("rollback");
+    expect(harness.repositories.galleries.allPhotos()[0]!.selected).toBe(false);
+    expect(await harness.idempotency.get("gallery-selection-checkout", selection.idempotencyKey)).toBeNull();
+    expect(await checkout.execute(selection)).toMatchObject({ requiresPayment: false, duplicate: false });
+    expect(harness.payments.charges).toHaveLength(0);
+  });
+});

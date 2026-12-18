@@ -3,6 +3,7 @@ import { SignJWT } from "jose";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getEnv } from "@/infrastructure/config/env";
+import { ADMIN_PASSWORD_COST, ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
 import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_MAX_AGE_SECONDS,
@@ -11,8 +12,10 @@ import { UnauthorizedError } from "@/presentation/http/http-error";
 
 const loginInputSchema = z.object({
   email: z.email(),
-  password: z.string().min(1),
+  password: z.string().min(1).max(1024),
 });
+
+const passwordHasher = new ScryptHasher(ADMIN_PASSWORD_COST);
 
 function safeEqual(left: string, right: string): boolean {
   const leftDigest = createHash("sha256").update(left).digest();
@@ -41,8 +44,8 @@ export async function POST(request: Request) {
 
   const env = getEnv();
   const configuredEmail = env.ADMIN_EMAIL?.trim().toLowerCase();
-  const configuredPassword = env.ADMIN_PASSWORD;
-  if (!configuredEmail || !configuredPassword) {
+  const passwordHash = env.ADMIN_PASSWORD_HASH;
+  if (!configuredEmail || !passwordHash) {
     return NextResponse.json(
       {
         error: "ADMIN_NOT_CONFIGURED",
@@ -56,7 +59,7 @@ export async function POST(request: Request) {
     parsed.data.email.trim().toLowerCase(),
     configuredEmail,
   );
-  const passwordMatches = safeEqual(parsed.data.password, configuredPassword);
+  const passwordMatches = await passwordHasher.verify(parsed.data.password, passwordHash);
   if (!emailMatches || !passwordMatches) {
     return NextResponse.json(
       {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  downloadTokenSchema,
   idSchema,
   idempotencyKeySchema,
   paginationInputSchema,
@@ -48,6 +49,7 @@ export const purchasePublicPhotosInputSchema = z.object({
       "Não envie fotos duplicadas.",
     ),
   idempotencyKey: idempotencyKeySchema,
+  downloadToken: downloadTokenSchema,
   paymentMethod: paymentMethodSchema,
   clientEmail: z.email().optional(),
 });
@@ -60,7 +62,6 @@ export const purchasePublicPhotosOutputSchema = z.object({
   galleryId: z.string(),
   photoCount: z.number().int().positive(),
   amountCents: z.number().int().positive(),
-  orderId: z.string(),
   transactionId: z.string(),
   externalId: z.string(),
   checkoutUrl: z.string().optional(),
