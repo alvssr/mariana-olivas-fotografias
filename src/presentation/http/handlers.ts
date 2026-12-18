@@ -1,5 +1,5 @@
 import * as cases from "@/application/use-cases";
-import { requestOriginalDownloadInputSchema, unlockGalleryInputSchema } from "@/application/dtos";
+import { unlockGalleryInputSchema } from "@/application/dtos";
 import { getContainer, type AppContainer } from "@/infrastructure/composition/container";
 import { ADMIN_SESSION_COOKIE } from "./admin-session";
 import { InvalidJsonError, UnauthorizedError } from "./http-error";
@@ -51,6 +51,7 @@ function command(UseCase: Command, admin = false, status = 200) {
 export const quote = command(cases.CreateQuoteRequestUseCase, false, 201);
 export const status = command(cases.UpdateQuoteStatusUseCase, true);
 export const proposal = command(cases.CreateProposalUseCase, true, 201);
+export const sendProposal = command(cases.SendProposalUseCase, true);
 export const accept = command(cases.AcceptProposalAndCreateDepositUseCase);
 export const purchase = command(cases.PurchasePublicPhotosUseCase);
 export const uploads = command(cases.RequestPhotoUploadBatchUseCase, true);
@@ -149,9 +150,7 @@ export const checkout = route(async (deps, request) => {
 });
 
 export const download = route(async (deps, request) => {
-  const input = requestOriginalDownloadInputSchema.parse(await readJson(request));
-  if (input.pin) await verifyPin(deps, input);
-  return json(await new cases.RequestOriginalDownloadUseCase(deps).execute(input));
+  return json(await new cases.RequestOriginalDownloadUseCase(deps).execute(await readJson(request)));
 });
 
 export const webhook = route(async (deps, request) => {

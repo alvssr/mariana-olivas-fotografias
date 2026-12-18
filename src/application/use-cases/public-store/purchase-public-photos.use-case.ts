@@ -14,7 +14,7 @@ import { IdempotencyConflictError, NotFoundError, PhotoReservationConflictError 
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
-import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
+import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
 import { matchesCheckoutOrder, runCheckout } from "../billing/run-checkout";
 
@@ -37,6 +37,12 @@ export class PurchasePublicPhotosUseCase {
     const idFactory = this.deps.idFactory ?? generateId;
 
     const clientEmail = input.clientEmail ? Email.create(input.clientEmail) : undefined;
+    const loadActiveGallery = async (tx: UnitOfWorkContext) => {
+      const gallery = await tx.galleries.findById(input.galleryId);
+      if (!gallery) throw new NotFoundError("Galeria");
+      gallery.assertNotExpired(now);
+      return gallery;
+    };
     const result = await runCheckout<PurchasePublicPhotosOutput>({
       ...this.deps,
       scope: SCOPE,
@@ -45,11 +51,9 @@ export class PurchasePublicPhotosUseCase {
       request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, input.downloadToken],
       parseOutput: (value) => purchasePublicPhotosOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
+      beforeRetry: async (tx) => { await loadActiveGallery(tx); },
       prepare: async (tx) => {
-        const gallery = await tx.galleries.findById(input.galleryId);
-        if (!gallery) {
-          throw new NotFoundError("Galeria");
-        }
+        const gallery = await loadActiveGallery(tx);
         if (gallery.type !== GalleryType.PUBLIC_EVENT) {
           throw new BusinessRuleError("Galeria não é uma loja pública.");
         }

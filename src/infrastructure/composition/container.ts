@@ -68,16 +68,23 @@ export interface AppContainer {
  * Martin, Clean Architecture; ADR-0001).
  */
 export function createContainer(env: Env): AppContainer {
+  const logger = new ConsoleLogger(env.NODE_ENV);
   const pool = new Pool({
     connectionString: env.DATABASE_URL,
     max: 10,
     idleTimeoutMillis: 30_000,
+  });
+  pool.on("error", (error: Error) => {
+    logger.error("postgres.pool.error", { errorName: error.name });
   });
   const db = drizzle(pool, { schema });
   const redis = new Redis(env.REDIS_URL, {
     lazyConnect: true,
     maxRetriesPerRequest: 2,
     enableOfflineQueue: true,
+  });
+  redis.on("error", (error: Error) => {
+    logger.error("redis.connection.error", { errorName: error.name });
   });
   const storage = new R2StorageAdapter(env);
 
@@ -95,7 +102,7 @@ export function createContainer(env: Env): AppContainer {
     watermark: new SharpWatermarkAdapter(storage.s3, storage.bucketName),
     hasher: new ScryptHasher(),
     rateLimiter: new RedisRateLimiter(redis),
-    logger: new ConsoleLogger(env.NODE_ENV),
+    logger,
     webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
     webhookMapper: new AsaasWebhookPayloadMapper(),
     adminAuth: new JwtAdminAuthorization(env.JWT_SECRET),

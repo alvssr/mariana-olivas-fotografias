@@ -22,6 +22,7 @@ export interface UnlockGalleryByPinDeps {
   hasher: HasherPort;
   rateLimiter: RateLimiterPort;
   logger: LoggerPort;
+  now?: () => Date;
 }
 
 export class UnlockGalleryByPinUseCase {
@@ -29,6 +30,12 @@ export class UnlockGalleryByPinUseCase {
 
   async execute(rawInput: unknown): Promise<UnlockGalleryOutput> {
     const input = unlockGalleryInputSchema.parse(rawInput);
+
+    const gallery = await this.deps.galleries.findById(input.galleryId);
+    if (!gallery) {
+      throw new NotFoundError("Galeria");
+    }
+    gallery.assertNotExpired(this.deps.now?.());
 
     const rateKey = `gallery-pin:${input.galleryId}:${input.clientKey}`;
     const limit = await this.deps.rateLimiter.consume({
@@ -48,10 +55,6 @@ export class UnlockGalleryByPinUseCase {
       throw new RateLimitExceededError(limit.retryAfterSeconds);
     }
 
-    const gallery = await this.deps.galleries.findById(input.galleryId);
-    if (!gallery) {
-      throw new NotFoundError("Galeria");
-    }
     if (!gallery.isPrivate || !gallery.pinHash) {
       throw new AccessDeniedError("Galeria não exige PIN.");
     }

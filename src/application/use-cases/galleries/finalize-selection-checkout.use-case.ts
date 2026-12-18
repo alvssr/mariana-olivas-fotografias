@@ -21,11 +21,17 @@ import { matchesCheckoutOrder, runCheckout } from "../billing/run-checkout";
 
 const SCOPE = "gallery-selection-checkout";
 
-async function loadSelection(tx: UnitOfWorkContext, galleryId: string, photoIds: readonly string[]) {
-  // Serialize quota allocation for all keys of this gallery.
-  if (!await tx.idempotency.tryLock("gallery-package-quota", galleryId)) throw new PhotoReservationConflictError();
+async function loadActiveGallery(tx: UnitOfWorkContext, galleryId: string, now: Date) {
   const gallery = await tx.galleries.findById(galleryId);
   if (!gallery) throw new NotFoundError("Galeria");
+  gallery.assertNotExpired(now);
+  return gallery;
+}
+
+async function loadSelection(tx: UnitOfWorkContext, galleryId: string, photoIds: readonly string[], now: Date) {
+  // Serialize quota allocation for all keys of this gallery.
+  if (!await tx.idempotency.tryLock("gallery-package-quota", galleryId)) throw new PhotoReservationConflictError();
+  const gallery = await loadActiveGallery(tx, galleryId, now);
   if (!gallery.isPrivate || gallery.status !== GalleryStatus.DELIVERED) {
     throw new BusinessRuleError("Somente galerias privadas entregues permitem finalizar a seleção.");
   }
@@ -61,8 +67,9 @@ export class FinalizeSelectionCheckoutUseCase {
       request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value],
       parseOutput: (value) => finalizeSelectionCheckoutOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
+      beforeRetry: async (tx) => { await loadActiveGallery(tx, input.galleryId, now); },
       prepare: async (tx) => {
-        const { gallery, remaining, available } = await loadSelection(tx, input.galleryId, input.photoIds);
+        const { gallery, remaining, available } = await loadSelection(tx, input.galleryId, input.photoIds, now);
         const includedIds = available.slice(0, remaining).map((photo) => photo.id);
         const extraIds = available.slice(remaining).map((photo) => photo.id);
 
@@ -139,7 +146,7 @@ export class FinalizeSelectionCheckoutUseCase {
       beforeFinish: (tx, order) => tx.galleries.markPhotosSelected(input.galleryId, order.photoIds),
       beforeReplay: async (tx, output) => {
         if (output.requiresPayment) return;
-        const { gallery, remaining, available } = await loadSelection(tx, input.galleryId, input.photoIds);
+        const { gallery, remaining, available } = await loadSelection(tx, input.galleryId, input.photoIds, now);
         if (available.length > remaining ||
           !await tx.galleries.grantIncludedPhotos(gallery.id, available.map((photo) => photo.id))) {
           throw new PhotoReservationConflictError();

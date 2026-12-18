@@ -77,12 +77,17 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
 export class DrizzleProposalRepository implements ProposalRepository {
   constructor(private readonly db: Database) {}
 
-  async findById(id: string): Promise<Proposal | null> {
-    const [row] = await this.db
-      .select()
-      .from(proposals)
-      .where(eq(proposals.id, id))
-      .limit(1);
+  findById(id: string): Promise<Proposal | null> {
+    return this.findOne(id, false);
+  }
+
+  findByIdForUpdate(id: string): Promise<Proposal | null> {
+    return this.findOne(id, true);
+  }
+
+  private async findOne(id: string, lock: boolean): Promise<Proposal | null> {
+    const query = this.db.select().from(proposals).where(eq(proposals.id, id)).limit(1);
+    const [row] = await (lock ? query.for("update") : query);
     return row ? proposalFromRow(row) : null;
   }
 

@@ -201,6 +201,7 @@ describe("RequestOriginalDownloadUseCase", () => {
       unitOfWork: harness.unitOfWork,
       storage: harness.storage,
       hasher: harness.hasher,
+      rateLimiter: harness.rateLimiter,
       logger: harness.logger,
     });
     return { harness, useCase };

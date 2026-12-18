@@ -12,7 +12,9 @@ import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { Order } from "@/domain/entities/order";
+import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
 import type { StoragePort } from "@/application/ports/storage.port";
+import { UnlockGalleryByPinUseCase } from "./unlock-gallery-by-pin.use-case";
 
 const DOWNLOAD_TTL_SECONDS = 120;
 
@@ -21,7 +23,9 @@ export interface RequestOriginalDownloadDeps {
   unitOfWork: UnitOfWorkPort;
   storage: StoragePort;
   hasher: HasherPort;
+  rateLimiter: RateLimiterPort;
   logger: LoggerPort;
+  now?: () => Date;
 }
 
 export class RequestOriginalDownloadUseCase {
@@ -35,21 +39,25 @@ export class RequestOriginalDownloadUseCase {
       throw new NotFoundError("Galeria");
     }
 
+    gallery.assertNotExpired(this.deps.now?.());
+
+    const hasValidPin = gallery.isPrivate && input.pin
+      ? (await new UnlockGalleryByPinUseCase(this.deps).execute({
+          galleryId: gallery.id,
+          pin: input.pin,
+          clientKey: "http",
+        })).unlocked
+      : false;
+
     const photo = await this.deps.galleries.findPhotoById(input.photoId);
     if (!photo || photo.galleryId !== gallery.id) {
       // Negação uniforme evita enumeração de recursos (OWASP API1 — IDOR).
       throw new AccessDeniedError("Recurso de mídia indisponível.");
     }
 
-    let hasValidPin = false;
-    if (gallery.isPrivate) {
-      if (input.pin && gallery.pinHash) {
-        hasValidPin = await this.deps.hasher.verify(input.pin, gallery.pinHash);
-      }
-    }
-
     const includedInPackage = gallery.isPrivate && photo.includedInPackage;
     const authorizeAndSign = (order?: Order) => {
+      gallery.assertNotExpired(this.deps.now?.());
       MediaAccessPolicy.assertCanAccess({
         galleryType: gallery.type,
         galleryStatus: gallery.status,

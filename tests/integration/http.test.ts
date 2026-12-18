@@ -11,6 +11,11 @@ import { GET as details } from "@/app/api/galleries/details/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
 import { GET as dashboard } from "@/app/api/admin/dashboard/route";
 import { POST as uploads } from "@/app/api/admin/uploads/route";
+import { POST as createProposal } from "@/app/api/admin/proposals/route";
+import { POST as sendProposal } from "@/app/api/admin/proposals/send/route";
+import { GET as publicGalleries } from "@/app/api/store/galleries/route";
+import { GET as publicPhotos } from "@/app/api/store/photos/route";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -50,6 +55,34 @@ it("valida consentimento antes de persistir o orçamento", async () => {
   expect((await quote(post(input))).status).toBe(400);
   expect((await quote(post({ ...input, privacyConsent: true }))).status).toBe(201);
   expect(h.repositories.quoteRequests.all()).toHaveLength(1);
+});
+
+it("envia proposta criada pela API e habilita o aceite do cliente", async () => {
+  h.repositories.quoteRequests.seed(aQuoteRequest());
+  const token = await new SignJWT({ role: "admin" }).setSubject("studio")
+    .setExpirationTime("5m").setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(secret));
+  const headers = { authorization: `Bearer ${token}` };
+  const created = await createProposal(post({
+    quoteRequestId: "quote-1", title: "Casamento", totalCents: 500000,
+    depositCents: 150000, expiresAt: "2030-06-01T12:00:00.000Z",
+  }, headers));
+  expect(created.status).toBe(201);
+  const { id } = await created.json();
+  expect((await sendProposal(post({ proposalId: id }))).status).toBe(401);
+  const acceptance = { proposalId: id, paymentMethod: "PIX", idempotencyKey: "deposit-send" };
+  expect((await accept(post(acceptance))).status).toBe(409);
+  expect(h.payments.charges).toHaveLength(0);
+
+  const sent = await sendProposal(post({ proposalId: id }, headers));
+  expect(sent.status).toBe(200);
+  const body = await sent.json();
+  expect(body).toEqual({ id, status: ProposalStatus.SENT, sentAt: h.now().toISOString() });
+  expect(await (await sendProposal(post({ proposalId: id }, headers))).json()).toEqual(body);
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(QuoteRequestStatus.PROPOSAL_SENT);
+  const accepted = await accept(post(acceptance));
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toMatchObject({ proposalStatus: ProposalStatus.ACCEPTED });
+  expect((await sendProposal(post({ proposalId: id }, headers))).status).toBe(409);
 });
 
 it("aceita proposta, gera sinal e confirma uma única vez via Asaas", async () => {
@@ -99,14 +132,57 @@ it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", a
 
 const credentials = { galleryId: "gallery-1", pin: "123456" };
 
+it("bloqueia detalhes, desbloqueio, seleção e original no instante de expiração", async () => {
+  h.repositories.galleries.seedGallery(aGallery({
+    status: GalleryStatus.DELIVERED, expiresAt: h.now(),
+  }));
+  h.repositories.galleries.seedPhotos(aPhoto({ includedInPackage: true }));
+  const verify = vi.spyOn(h.hasher, "verify");
+  const responses = await Promise.all([
+    details(new Request("https://studio.test/api/galleries/details?galleryId=gallery-1", {
+      headers: { "x-gallery-pin": credentials.pin },
+    })),
+    unlock(post(credentials)),
+    checkout(post({ ...credentials, photoIds: ["photo-1"], paymentMethod: "PIX", idempotencyKey: "expired-selection" })),
+    download(post({ ...credentials, photoId: "photo-1" })),
+  ]);
+  for (const response of responses) {
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ message: "Galeria expirada." });
+  }
+  expect(verify).not.toHaveBeenCalled();
+  expect(h.storage.downloads).toHaveLength(0);
+  expect(h.payments.charges).toHaveLength(0);
+});
+
+it("omite álbum público expirado da vitrine e bloqueia prévias e compra", async () => {
+  h.repositories.galleries.seedGallery(aGallery({
+    type: GalleryType.PUBLIC_EVENT, status: GalleryStatus.DELIVERED, expiresAt: h.now(),
+  }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+
+  expect(await (await publicGalleries(new Request("https://studio.test/api/store/galleries"))).json())
+    .toEqual({ items: [] });
+  expect((await publicPhotos(new Request("https://studio.test/api/store/photos?galleryId=gallery-1"))).status)
+    .toBe(403);
+  expect((await purchase(post({
+    galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX",
+    idempotencyKey: "expired-purchase", downloadToken: "a".repeat(64),
+  }))).status).toBe(403);
+  expect(h.storage.downloads).toHaveLength(0);
+  expect(h.payments.charges).toHaveLength(0);
+});
+
 it("limita PIN mesmo alternando rotas e clientKey", async () => {
   h.repositories.galleries.seedGallery(aDeliveredGallery());
   expect((await unlock(post(credentials))).status).toBe(200);
   for (let i = 0; i < 5; i++) {
     expect((await unlock(post({ ...credentials, pin: "000000", clientKey: String(i) }))).status).toBe(403);
   }
+  const verify = vi.spyOn(h.hasher, "verify");
   const result = await download(post({ ...credentials, photoId: "photo-1" }));
   expect(result.status).toBe(429);
+  expect(verify).not.toHaveBeenCalled();
   expect(result.headers.get("Retry-After")).toBeTruthy();
   expect(JSON.stringify(h.logger)).not.toContain("000000");
 });
@@ -120,7 +196,12 @@ it("exige pedido pago e vinculado antes de assinar o original", async () => {
   expect((await download(post({ ...input, orderId: "another" }))).status).toBe(403);
   expect(h.storage.downloads).toHaveLength(0);
   h.repositories.orders.seed(aPaidOrder());
+  const consume = vi.spyOn(h.rateLimiter, "consume");
+  const verify = vi.spyOn(h.hasher, "verify");
   expect((await download(post(input))).status).toBe(200);
+  expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: "gallery-pin:gallery-1:http" }));
+  expect(verify).toHaveBeenCalledExactlyOnceWith(credentials.pin, "argon2id$123456");
+  expect(consume.mock.invocationCallOrder[0]).toBeLessThan(verify.mock.invocationCallOrder[0]!);
 });
 
 it("bloqueia a consulta de detalhes antes de executar o hash do PIN", async () => {

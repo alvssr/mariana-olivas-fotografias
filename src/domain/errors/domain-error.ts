@@ -79,6 +79,12 @@ export class AccessDeniedError extends DomainError {
   }
 }
 
+export class GalleryExpiredError extends AccessDeniedError {
+  constructor() {
+    super("Galeria expirada.");
+  }
+}
+
 export class ProposalExpiredError extends BusinessRuleError {
   constructor(message = "A proposta está expirada.") {
     super(message, "PROPOSAL_EXPIRED");

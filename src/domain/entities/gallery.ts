@@ -1,6 +1,7 @@
 ﻿import { GalleryStatus } from "../enums/gallery-status";
 import { GalleryType } from "../enums/gallery-type";
 import {
+  GalleryExpiredError,
   InvalidStateTransitionError,
   ValidationError,
 } from "../errors/domain-error";
@@ -137,6 +138,15 @@ export class Gallery {
     return this.statusValue === GalleryStatus.DELIVERED;
   }
 
+  isExpired(at: Date = new Date()): boolean {
+    return this.statusValue === GalleryStatus.EXPIRED ||
+      (this.expiresAtValue !== null && at.getTime() >= this.expiresAtValue.getTime());
+  }
+
+  assertNotExpired(at?: Date): void {
+    if (this.isExpired(at)) throw new GalleryExpiredError();
+  }
+
   private assertTransition(to: GalleryStatus): void {
     if (!GALLERY_TRANSITIONS[this.statusValue].includes(to)) {
       throw new InvalidStateTransitionError("Gallery", this.statusValue, to);
@@ -156,11 +166,8 @@ export class Gallery {
   deliver(at: Date = new Date()): void {
     const when = requireValidDate(at, "Data de entrega");
     this.assertTransition(GalleryStatus.DELIVERED);
-    if (
-      this.expiresAtValue !== null &&
-      when.getTime() > this.expiresAtValue.getTime()
-    ) {
-      throw new ValidationError("Galeria expirada nÃ£o pode ser entregue.");
+    if (this.isExpired(when)) {
+      throw new ValidationError("Galeria expirada não pode ser entregue.");
     }
     this.statusValue = GalleryStatus.DELIVERED;
     this.deliveredAtValue = when;

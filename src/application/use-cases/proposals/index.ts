@@ -2,6 +2,7 @@ export {
   CreateProposalUseCase,
   type CreateProposalDeps,
 } from "./create-proposal.use-case";
+export { SendProposalUseCase, type SendProposalDeps } from "./send-proposal.use-case";
 export {
   AcceptProposalAndCreateDepositUseCase,
   type AcceptProposalDeps,

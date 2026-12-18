@@ -19,6 +19,7 @@ const PUBLISHED_STATUSES: readonly GalleryStatus[] = [
 export interface ListPublicGalleryPhotosDeps {
   galleries: GalleryRepository;
   storage: StoragePort;
+  now?: () => Date;
 }
 
 export class ListPublicGalleryPhotosUseCase {
@@ -31,6 +32,7 @@ export class ListPublicGalleryPhotosUseCase {
     if (!gallery) {
       throw new NotFoundError("Galeria");
     }
+    gallery.assertNotExpired(this.deps.now?.());
     if (gallery.type !== GalleryType.PUBLIC_EVENT) {
       throw new BusinessRuleError("Galeria não é uma loja pública.");
     }

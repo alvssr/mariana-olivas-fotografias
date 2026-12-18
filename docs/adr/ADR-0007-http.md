@@ -10,6 +10,10 @@ Cada rota delega a um caso de uso que valida o DTO Zod. O container fornece as p
 
 Detalhes, desbloqueio, checkout privado e download com PIN compartilham o limite da galeria, consumido antes do scrypt. O download exige pagamento confirmado no pedido vinculado à foto e à galeria, inclusive após estorno. No checkout público, o comprador gera um comprovante aleatório de 256 bits e o envia no corpo da requisição. A aplicação guarda apenas o SHA-256 do comprovante associado ao pedido. A autorização verifica o comprovante e o vínculo da foto com o pedido pago. Essa separação segue mediação completa e a orientação do OWASP API1 para autorização por recurso.
 
+O endpoint administrativo `POST /api/admin/proposals/send` registra a transição para `SENT` e avança o orçamento para `PROPOSAL_SENT` na mesma transação. O bloqueio de linha serializa envios concorrentes. São aplicadas a máquina de estados do domínio (Martin, Clean Architecture) e a atomicidade da transação (Kleppmann, Designing Data-Intensive Applications).
+
+Detalhes, desbloqueio, seleção, compra e download recusam galerias a partir de `expiresAt` com HTTP 403. Álbuns públicos expirados ficam fora da vitrine. O download privado usa a mesma verificação de PIN do desbloqueio, com uma única chamada ao hasher após a consulta da cota no Redis. Essas regras aplicam a mediação completa e a limitação de tentativas do OWASP ASVS.
+
 O webhook verifica o token Asaas antes de interpretar o corpo. Dentro da transação, o PostgreSQL serializa a consulta por evento com um bloqueio consultivo até o commit.
 
 ## Embasamento teórico e científico

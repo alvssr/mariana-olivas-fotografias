@@ -49,6 +49,7 @@ interface CheckoutOptions<T extends CheckoutResult> {
   afterChargeRejected?(tx: UnitOfWorkContext, order: Order): Promise<void>;
   beforeFinish?(tx: UnitOfWorkContext, order: Order): Promise<void>;
   replayLegacy(tx: UnitOfWorkContext, value: unknown): Promise<T>;
+  beforeRetry?(tx: UnitOfWorkContext): Promise<void>;
   beforeReplay?(tx: UnitOfWorkContext, output: T): Promise<void>;
   parseOutput(value: unknown): T;
   newTransactionId(): string;
@@ -99,6 +100,7 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
 
   const prepared = await withCheckoutLock<Preparation<T>>(async (tx) => {
     const stored = await tx.idempotency.get<RecordValue<T> | { checkoutVersion?: never }>(scope, key);
+    if (stored) await options.beforeRetry?.(tx);
     if (stored && stored.checkoutVersion !== 1) {
       const output = await options.replayLegacy(tx, stored);
       if (options.beforeReplay) {

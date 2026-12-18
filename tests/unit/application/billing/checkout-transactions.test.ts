@@ -145,6 +145,25 @@ describe("reserva e conclusão de checkouts", () => {
     }
   });
 
+  it("impede reconciliar uma seleção pendente após expirar a galeria", async () => {
+    const harness = createHarness();
+    const expiresAt = new Date(harness.now().getTime() + 60_000);
+    harness.repositories.galleries.seedGallery(aDeliveredGallery({ includedPhotos: 0, expiresAt }));
+    harness.repositories.galleries.seedPhotos(aPhoto());
+    const checkout = new FinalizeSelectionCheckoutUseCase(harness);
+    const create = vi.spyOn(harness.payments, "createCharge").mockRejectedValueOnce(new Error("timeout"));
+    const lookup = vi.spyOn(harness.payments, "findCharge");
+
+    await expect(checkout.execute(selection)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    harness.clock.date = expiresAt;
+    await expect(checkout.execute(selection)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+      message: "Galeria expirada.",
+    });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("permite retentar uma rejeição definitiva usando o mesmo pedido", async () => {
     const { harness, checkout, input } = publicCheckout();
     const create = vi.spyOn(harness.payments, "createCharge")

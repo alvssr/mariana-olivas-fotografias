@@ -10,6 +10,7 @@ const PREVIEW_TTL_SECONDS = 300;
 export interface ListPublicGalleriesDeps {
   galleries: GalleryRepository;
   storage: StoragePort;
+  now?: () => Date;
 }
 
 /**
@@ -20,7 +21,8 @@ export class ListPublicGalleriesUseCase {
   constructor(private readonly deps: ListPublicGalleriesDeps) {}
 
   async execute(): Promise<ListPublicGalleriesOutput> {
-    const galleries = await this.deps.galleries.listPublic();
+    const now = this.deps.now?.() ?? new Date();
+    const galleries = (await this.deps.galleries.listPublic()).filter((gallery) => !gallery.isExpired(now));
 
     const items = await Promise.all(
       galleries.map(async (gallery) => {

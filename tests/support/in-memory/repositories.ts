@@ -103,6 +103,10 @@ export class InMemoryProposalRepository
     return this.items.get(id) ?? null;
   }
 
+  findByIdForUpdate(id: string): Promise<Proposal | null> {
+    return this.findById(id);
+  }
+
   async findByQuoteRequestId(quoteRequestId: string): Promise<Proposal[]> {
     return [...this.items.values()].filter(
       (proposal) => proposal.quoteRequestId === quoteRequestId,

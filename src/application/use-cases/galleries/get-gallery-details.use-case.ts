@@ -30,6 +30,7 @@ export interface GetGalleryDetailsDeps {
   hasher: HasherPort;
   rateLimiter: RateLimiterPort;
   logger: LoggerPort;
+  now?: () => Date;
 }
 
 /**
@@ -47,6 +48,7 @@ export class GetGalleryDetailsUseCase {
     if (!gallery) {
       throw new NotFoundError("Galeria");
     }
+    gallery.assertNotExpired(this.deps.now?.());
     if (!VISIBLE_STATUSES.includes(gallery.status)) {
       throw new AccessDeniedError("Galeria indisponível.");
     }

@@ -33,6 +33,16 @@ export const createProposalOutputSchema = z.object({
 
 export type CreateProposalOutput = z.infer<typeof createProposalOutputSchema>;
 
+export const sendProposalInputSchema = z.object({ proposalId: idSchema });
+
+export const sendProposalOutputSchema = z.object({
+  id: z.string(),
+  status: proposalStatusSchema,
+  sentAt: z.iso.datetime().nullable(),
+});
+
+export type SendProposalOutput = z.infer<typeof sendProposalOutputSchema>;
+
 export const getProposalInputSchema = z.object({
   id: idSchema,
 });
