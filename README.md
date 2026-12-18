@@ -2,19 +2,24 @@
 
 ## Resumo executivo
 
-Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, galerias privadas, loja de fotos e painel administrativo.
+Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, descoberta unificada de álbuns, área do cliente para álbuns privados, loja de fotos de eventos públicos e painel administrativo.
 
 ## Principais funcionalidades
 
 - Cadastro de pedidos de orçamento com consentimento de privacidade e atualização de status.
 - Criação e aceite de propostas, com geração de cobrança do sinal.
-- Acesso a galerias privadas com PIN e limitação de tentativas.
-- Seleção de fotos, cálculo de extras e checkout idempotente.
-- Listagem e compra de fotos de eventos públicos.
+- Propostas comerciais acessadas por link único e opaco (`/proposta/[token]`), protegidas por PIN alfanumérico enviado separadamente, com validade de 7 dias, revogação/regeneração, versionamento (`v1`, `v2`...) e auditoria de visualização/resposta integrada ao Kanban.
+- Acesso a álbuns privados com PIN exclusivamente numérico e limitação de tentativas.
+- Álbuns privados no modelo cota + excedente: seleção livre além da cota, cálculo automático da diferença e checkout idempotente.
+- Descoberta unificada de álbuns em página única com busca por nome do evento, separando públicos (títulos claros de evento) e privados (desbloqueio por modal de PIN).
+- Álbuns públicos de eventos com venda por valor unitário por foto; todas as imagens públicas e prévias ampliadas (lightbox) exibem marca d’água.
+- Feedback pós-download exclusivo de álbuns privados, com link único sem login e moderação obrigatória no painel administrativo.
 - Upload em lote, geração de prévias com marca d’água e emissão de links temporários para originais.
 - Integração com webhooks de pagamento Asaas, verificação de autenticidade e processamento idempotente.
 - Dashboard financeiro em JSON ou CSV e anonimização de dados de clientes.
 - Autorização JWT para operações administrativas.
+
+As regras normativas de álbuns, propostas/CRM, feedback, privacidade e fidelidade visual estão consolidadas em [`docs/RULES.md`](docs/RULES.md). Itens de evolução aprovada podem estar em implementação; em caso de dúvida, o ADR específico prevalece.
 
 ## Stack tecnológica
 
@@ -57,7 +62,13 @@ src/
 
 `tests/` contém testes unitários, de integração HTTP e cenários de segurança, com fakes em memória para os fluxos que não dependem de serviços externos. As dependências concretas são montadas em `infrastructure/composition`; os casos de uso recebem portas da camada de aplicação. Valores monetários são persistidos em centavos inteiros. As decisões registradas estão em [`docs/adr/`](docs/adr/).
 
-`design/stitch/` mantém os [layouts de referência](design/stitch). Os componentes seguem o [sistema de design](docs/DESIGN_SYSTEM_STITCH.md).
+Decisões de negócio recentes:
+
+- [ADR-0008 — Semântica de álbuns, publicação e descoberta unificada](docs/adr/ADR-0008-semantica-de-albuns.md): status único `PUBLISHED`, álbuns públicos por foto com marca d’água, álbuns privados com cota + excedente e PIN numérico.
+- [ADR-0009 — Propostas versionadas, link seguro e CRM/Kanban](docs/adr/ADR-0009-propostas-versionadas-crm.md): `/proposta/[token]`, PIN alfanumérico separado, 7 dias, versionamento e auditoria.
+- [ADR-0010 — Feedback pós-download e prova social](docs/adr/ADR-0010-feedback-pos-download.md): gatilho exclusivo em álbum privado após download, link sem login e moderação obrigatória.
+
+`design/stitch/` mantém os [layouts de referência](design/stitch). Os componentes seguem o [sistema de design](docs/DESIGN_SYSTEM_STITCH.md) e a fidelidade visual obrigatória aos protótipos aprovados.
 
 ## Como executar localmente
 

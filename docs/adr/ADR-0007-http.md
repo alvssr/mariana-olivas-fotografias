@@ -1,5 +1,7 @@
 # ADR-0007 — Rotas HTTP e autorização de originais
 
+> **Nota de evolução (2026-12-18):** a semântica de status de álbum e a descoberta unificada foram revisadas pelo ADR-0008; o fluxo de propostas por link/PIN/versionamento pelo ADR-0009; o feedback pós-download pelo ADR-0010. Onde houver conflito, prevalecem os ADRs mais recentes. Referências a `READY`/`DELIVERED` descrevem o comportamento legado até a migração para `PUBLISHED`.
+
 ## Contexto
 
 As rotas Next.js compartilham os contratos de aplicação e recebem chamadas externas repetidas.

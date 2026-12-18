@@ -1,6 +1,8 @@
 # AGENTS.md — Mariana Olivas Fotografias
 
 > **Instrução ao Agente de Desenvolvimento:** Leia este documento integralmente antes de criar qualquer diretório, arquivo ou dependência. Este documento estabelece as regras invioláveis de arquitetura, design system (Stitch), segurança, privacidade (LGPD), rastreabilidade científica/teórica e fluxo de desenvolvimento orientado a testes para o sistema **Mariana Olivas Fotografias**.
+>
+> **Regras de negócio consolidadas:** consulte `docs/RULES.md` (normativo) e os ADRs em `docs/adr/`, em especial ADR-0008 (semântica de álbuns e descoberta unificada), ADR-0009 (propostas versionadas, link/PIN e CRM) e ADR-0010 (feedback pós-download e prova social).
 
 ---
 

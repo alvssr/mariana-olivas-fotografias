@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -13,15 +13,21 @@ export function AdminLoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) {
+      return;
+    }
+    submittingRef.current = true;
     setError(null);
     setLoading(true);
     try {
       const response = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({ email: email.trim(), password }),
       });
       if (!response.ok) {
@@ -29,14 +35,17 @@ export function AdminLoginForm() {
           message?: string;
         } | null;
         setError(payload?.message ?? "Não foi possível autenticar.");
+        submittingRef.current = false;
+        setLoading(false);
         return;
       }
+      await response.json().catch(() => null);
       router.replace("/admin");
       router.refresh();
     } catch {
-      setError("Falha de conexão. Tente novamente.");
-    } finally {
+      submittingRef.current = false;
       setLoading(false);
+      setError("Falha de conexão. Tente novamente.");
     }
   }
 

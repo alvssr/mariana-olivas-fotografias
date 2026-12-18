@@ -273,6 +273,16 @@ export function QuoteForm() {
     return nextErrors;
   }
 
+  function validateContactOnBlur(field: "email" | "phone") {
+    const value = values[field].trim();
+    if (!value) return;
+    const message = firstIssueMessage(
+      createQuoteRequestInputSchema.shape[field].safeParse(value),
+    );
+    if (!message) return;
+    setErrors((current) => ({ ...current, [field]: message }));
+  }
+
   function goNext() {
     const stepErrors = validateStep(step);
     setErrors(stepErrors);
@@ -671,10 +681,12 @@ export function QuoteForm() {
                 onChange={(event) =>
                   updateValue("email", event.target.value, "email")
                 }
+                onBlur={() => validateContactOnBlur("email")}
                 autoComplete="email"
                 placeholder="voce@email.com"
                 error={errors.email}
                 required
+                maxLength={254}
               />
               <Input
                 label="Telefone / WhatsApp"
@@ -684,6 +696,7 @@ export function QuoteForm() {
                 onChange={(event) =>
                   updateValue("phone", event.target.value, "phone")
                 }
+                onBlur={() => validateContactOnBlur("phone")}
                 autoComplete="tel"
                 placeholder="(11) 91234-5678"
                 hint="Com DDD."
