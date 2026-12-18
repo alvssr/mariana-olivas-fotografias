@@ -23,6 +23,10 @@ export {
   type CreateGalleryDeps,
 } from "./create-gallery.use-case";
 export {
+  UpdateGalleryUseCase,
+  type UpdateGalleryDeps,
+} from "./update-gallery.use-case";
+export {
   ListAdminGalleriesUseCase,
   type ListAdminGalleriesDeps,
 } from "./list-admin-galleries.use-case";

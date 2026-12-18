@@ -14,6 +14,7 @@ import type {
   CreateGalleryOutput,
   ProcessPhotoDerivativesOutput,
   RequestPhotoUploadBatchOutput,
+  UpdateGalleryOutput,
   UpdateGalleryStatusOutput,
 } from "@/application/dtos/admin";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -25,6 +26,14 @@ import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import {
+  formatCentsForInput,
+  isValidGalleryPin,
+  removeQueueEntries,
+  sanitizePinInput,
+  toggleQueueSelection,
+  type GalleryFormState,
+} from "./gallery-manager-helpers";
 
 type UploadStatus = "pending" | "uploading" | "processing" | "done" | "error";
 
@@ -49,8 +58,8 @@ const TYPE_LABELS: Record<string, string> = {
 const STATUS_LABELS: Record<string, string> = {
   DRAFT: "Rascunho",
   PROCESSING: "Processando",
-  READY: "Pronta",
-  DELIVERED: "Entregue",
+  READY: "Publicado",
+  DELIVERED: "Publicado",
   ARCHIVED: "Arquivada",
   EXPIRED: "Expirada",
 };
@@ -176,6 +185,166 @@ function makeQueueId(file: File, index: number): string {
   return `${Date.now()}-${index}-${file.name}`;
 }
 
+function validateGalleryForm(
+  values: GalleryFormState,
+  options: { privatePinRequired: boolean },
+): {
+  error: string;
+} | {
+  cents: number;
+  includedPhotos?: number;
+  pin?: string;
+} {
+  const isPublicAlbum = values.type === GalleryType.PUBLIC_EVENT;
+  const cents = parsePriceToCents(values.extraPrice);
+  if (cents === null) {
+    return {
+      error: isPublicAlbum
+        ? "Informe um valor unitário válido para a foto."
+        : "Informe um valor válido para a foto extra.",
+    };
+  }
+
+  let includedPhotos: number | undefined;
+  if (!isPublicAlbum) {
+    const rawIncludedPhotos = values.includedPhotos.trim();
+    const parsedIncludedPhotos = Number(rawIncludedPhotos);
+    if (
+      rawIncludedPhotos.length === 0 ||
+      !Number.isInteger(parsedIncludedPhotos) ||
+      parsedIncludedPhotos < 0
+    ) {
+      return {
+        error: "Informe a quantidade de fotos inclusas (inteiro >= 0).",
+      };
+    }
+    includedPhotos = parsedIncludedPhotos;
+  }
+
+  const pin = values.pin.trim();
+  if (!isPublicAlbum && (options.privatePinRequired || pin.length > 0)) {
+    if (!isValidGalleryPin(pin)) {
+      return { error: "PIN deve conter de 4 a 6 dígitos numéricos." };
+    }
+  }
+
+  return {
+    cents,
+    includedPhotos,
+    pin: !isPublicAlbum && pin.length > 0 ? pin : undefined,
+  };
+}
+
+function GalleryFormFields({
+  values,
+  onChange,
+  pinRequired,
+}: {
+  values: GalleryFormState;
+  onChange: (next: GalleryFormState) => void;
+  pinRequired: boolean;
+}) {
+  return (
+    <>
+      <Input
+        label="Título da galeria"
+        name="gallery-title"
+        value={values.title}
+        onChange={(event) =>
+          onChange({ ...values, title: event.target.value })
+        }
+        placeholder="Casamento Ana e João"
+        required
+      />
+
+      <label className="flex flex-col gap-1.5">
+        <span className="font-sans text-label-md text-on-surface">
+          Tipo de galeria
+        </span>
+        <select
+          value={values.type}
+          onChange={(event) =>
+            onChange({
+              ...values,
+              type: event.target.value as GalleryType,
+            })
+          }
+          className="w-full rounded-sm border border-border bg-surface px-3.5 py-2.5 font-sans text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+        >
+          <option value={GalleryType.PRIVATE}>
+            Privada (acesso por PIN)
+          </option>
+          <option value={GalleryType.PUBLIC_EVENT}>
+            Evento público (loja)
+          </option>
+        </select>
+      </label>
+
+      {values.type === GalleryType.PRIVATE ? (
+        <Input
+          label="Fotos inclusas no pacote"
+          name="included-photos"
+          type="number"
+          min={0}
+          value={values.includedPhotos}
+          onChange={(event) =>
+            onChange({ ...values, includedPhotos: event.target.value })
+          }
+          className="tabular-nums"
+          required
+        />
+      ) : null}
+
+      <Input
+        label={
+          values.type === GalleryType.PUBLIC_EVENT
+            ? "Valor unitário da foto (R$)"
+            : "Valor da foto extra (R$)"
+        }
+        name="extra-price"
+        value={values.extraPrice}
+        onChange={(event) =>
+          onChange({ ...values, extraPrice: event.target.value })
+        }
+        inputMode="decimal"
+        placeholder="30,00"
+        className="tabular-nums"
+        hint={
+          values.type === GalleryType.PUBLIC_EVENT
+            ? "Álbum público não tem cota de pacote: cada foto é vendida por este valor unitário."
+            : undefined
+        }
+        required
+      />
+
+      {values.type === GalleryType.PRIVATE ? (
+        <Input
+          label="PIN de acesso privado"
+          name="gallery-pin"
+          value={values.pin}
+          onChange={(event) =>
+            onChange({
+              ...values,
+              pin: sanitizePinInput(event.target.value),
+            })
+          }
+          inputMode="numeric"
+          pattern="\d{4,6}"
+          maxLength={6}
+          autoComplete="off"
+          placeholder="4 a 6 dígitos"
+          hint={
+            pinRequired
+              ? "Apenas dígitos numéricos. Armazenado apenas como hash criptográfico."
+              : "Deixe em branco para manter o PIN atual. Apenas dígitos numéricos."
+          }
+          required={pinRequired}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function GalleryManager() {
   const router = useRouter();
   const [galleries, setGalleries] = useState<AdminGallerySummary[]>([]);
@@ -188,7 +357,17 @@ export function GalleryManager() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [form, setForm] = useState({
+  const [selectedQueueIds, setSelectedQueueIds] = useState<string[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<GalleryFormState>({
+    title: "",
+    type: GalleryType.PRIVATE,
+    includedPhotos: "20",
+    extraPrice: "30,00",
+    pin: "",
+  });
+  const [editForm, setEditForm] = useState<GalleryFormState>({
     title: "",
     type: GalleryType.PRIVATE,
     includedPhotos: "20",
@@ -296,34 +475,48 @@ export function GalleryManager() {
   }, []);
 
   const selected = galleries.find((gallery) => gallery.id === selectedId) ?? null;
+  const editingGallery =
+    galleries.find((gallery) => gallery.id === editingId) ?? null;
+
+  function clearQueue() {
+    for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
+    previewUrlsRef.current = [];
+    setQueue([]);
+    setSelectedQueueIds([]);
+  }
+
+  function startEditing() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    setEditingId(selected.id);
+    setEditForm({
+      title: selected.title,
+      type: selected.type,
+      includedPhotos: String(selected.includedPhotos),
+      extraPrice: formatCentsForInput(selected.extraPhotoUnitPriceCents),
+      pin: "",
+    });
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+  }
+
+  function selectGallery(id: string) {
+    setSelectedId(id);
+    if (editingId && editingId !== id) setEditingId(null);
+  }
 
   async function handleCreateGallery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setNotice(null);
     const isPublicAlbum = form.type === GalleryType.PUBLIC_EVENT;
-    const cents = parsePriceToCents(form.extraPrice);
-    if (cents === null) {
-      setError(
-        isPublicAlbum
-          ? "Informe um valor unitário válido para a foto."
-          : "Informe um valor válido para a foto extra.",
-      );
+    const validated = validateGalleryForm(form, { privatePinRequired: true });
+    if ("error" in validated) {
+      setError(validated.error);
       return;
-    }
-    let includedPhotos: number | undefined;
-    if (!isPublicAlbum) {
-      const rawIncludedPhotos = form.includedPhotos.trim();
-      const parsedIncludedPhotos = Number(rawIncludedPhotos);
-      if (
-        rawIncludedPhotos.length === 0 ||
-        !Number.isInteger(parsedIncludedPhotos) ||
-        parsedIncludedPhotos < 0
-      ) {
-        setError("Informe a quantidade de fotos inclusas (inteiro >= 0).");
-        return;
-      }
-      includedPhotos = parsedIncludedPhotos;
     }
 
     setCreating(true);
@@ -334,9 +527,9 @@ export function GalleryManager() {
         body: JSON.stringify({
           title: form.title.trim(),
           type: form.type,
-          ...(isPublicAlbum ? {} : { includedPhotos }),
-          extraPhotoUnitPriceCents: cents,
-          pin: form.pin.trim() || undefined,
+          ...(isPublicAlbum ? {} : { includedPhotos: validated.includedPhotos }),
+          extraPhotoUnitPriceCents: validated.cents,
+          pin: validated.pin,
         }),
       });
       if (response.status === 401) {
@@ -360,11 +553,73 @@ export function GalleryManager() {
         extraPrice: "30,00",
         pin: "",
       });
+      clearQueue();
       setNotice(`Galeria "${created.title}" criada como rascunho.`);
     } catch {
       setError("Falha de conexão ao criar a galeria.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleUpdateGallery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingId) return;
+    setError(null);
+    setNotice(null);
+    const isPublicAlbum = editForm.type === GalleryType.PUBLIC_EVENT;
+    const pinRequiredForPrivate =
+      !isPublicAlbum && !(editingGallery?.isPrivate ?? false);
+    const validated = validateGalleryForm(editForm, {
+      privatePinRequired: pinRequiredForPrivate,
+    });
+    if ("error" in validated) {
+      setError(validated.error);
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const response = await fetch(
+        `/api/admin/galleries/${encodeURIComponent(editingId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: editForm.title.trim(),
+            type: editForm.type,
+            ...(isPublicAlbum
+              ? {}
+              : { includedPhotos: validated.includedPhotos }),
+            extraPhotoUnitPriceCents: validated.cents,
+            ...(validated.pin ? { pin: validated.pin } : {}),
+          }),
+        },
+      );
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          await errorMessage(response, "Não foi possível atualizar a galeria."),
+        );
+        return;
+      }
+      const updated = (await response.json()) as UpdateGalleryOutput;
+      setGalleries((current) =>
+        current.map((gallery) =>
+          gallery.id === updated.id ? { ...gallery, ...updated } : gallery,
+        ),
+      );
+      setSelectedId(updated.id);
+      setEditingId(null);
+      clearQueue();
+      setNotice(`Galeria "${updated.title}" atualizada.`);
+    } catch {
+      setError("Falha de conexão ao atualizar a galeria.");
+    } finally {
+      setSavingEdit(false);
     }
   }
 

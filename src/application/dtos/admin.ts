@@ -6,6 +6,7 @@ import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { dateInputSchema, idSchema } from "./common";
+import { galleryPinSchema } from "./galleries";
 import { quoteRequestStatusSchema } from "./quotes";
 
 export const financialDashboardInputSchema = z
@@ -215,11 +216,7 @@ export const createGalleryInputSchema = z
       .int()
       .min(0)
       .max(100_000_000),
-    pin: z
-      .string()
-      .trim()
-      .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.")
-      .optional(),
+    pin: galleryPinSchema.optional(),
   })
   .refine(
     (value) => value.type !== GalleryType.PRIVATE || Boolean(value.pin),
@@ -248,6 +245,36 @@ export const createGalleryOutputSchema = z.object({
 });
 
 export type CreateGalleryOutput = z.infer<typeof createGalleryOutputSchema>;
+
+export const updateGalleryInputSchema = z
+  .object({
+    galleryId: idSchema,
+    title: z.string().trim().min(2, "Título muito curto.").max(120).optional(),
+    type: z.enum(GalleryType).optional(),
+    includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    extraPhotoUnitPriceCents: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(100_000_000)
+      .optional(),
+    pin: galleryPinSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.type !== undefined ||
+      value.includedPhotos !== undefined ||
+      value.extraPhotoUnitPriceCents !== undefined ||
+      value.pin !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateGalleryInput = z.infer<typeof updateGalleryInputSchema>;
+
+export const updateGalleryOutputSchema = createGalleryOutputSchema;
+
+export type UpdateGalleryOutput = z.infer<typeof updateGalleryOutputSchema>;
 
 export const adminGallerySummarySchema = z.object({
   id: z.string(),

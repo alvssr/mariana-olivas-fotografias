@@ -6,7 +6,11 @@ import {
   ValidationError,
 } from "../errors/domain-error";
 import { Money } from "../value-objects/money";
-import { requireNonEmptyString, requireValidDate } from "./validation";
+import {
+  requireIntegerAtLeast,
+  requireNonEmptyString,
+  requireValidDate,
+} from "./validation";
 
 export interface GalleryProps {
   id: string;
@@ -35,13 +39,21 @@ const GALLERY_TRANSITIONS: Record<GalleryStatus, readonly GalleryStatus[]> = {
   [GalleryStatus.EXPIRED]: [],
 };
 
+export interface GalleryDetailsUpdate {
+  title?: string;
+  type?: GalleryType;
+  pinHash?: string | null;
+  includedPhotos?: number;
+  extraPhotoUnitPrice?: Money;
+}
+
 export class Gallery {
   private readonly idValue: string;
-  private readonly typeValue: GalleryType;
-  private readonly titleValue: string;
-  private readonly pinHashValue: string | null;
-  private readonly includedPhotosValue: number;
-  private readonly extraPhotoUnitPriceValue: Money;
+  private typeValue: GalleryType;
+  private titleValue: string;
+  private pinHashValue: string | null;
+  private includedPhotosValue: number;
+  private extraPhotoUnitPriceValue: Money;
   private readonly createdAtValue: Date;
   private readonly expiresAtValue: Date | null;
   private deliveredAtValue: Date | null;
@@ -84,6 +96,40 @@ export class Gallery {
 
   static create(props: GalleryProps): Gallery {
     return new Gallery(props);
+  }
+
+  /** Edita metadados e configurações preservando status e histórico. */
+  updateDetails(changes: GalleryDetailsUpdate): void {
+    const nextTitle = requireNonEmptyString(
+      changes.title ?? this.titleValue,
+      "Título da galeria",
+    );
+    const nextType = changes.type ?? this.typeValue;
+    const nextPrice = changes.extraPhotoUnitPrice ?? this.extraPhotoUnitPriceValue;
+    if (nextPrice.isNegative()) {
+      throw new ValidationError("Preço da foto extra não pode ser negativo.");
+    }
+    const nextIncludedPhotos =
+      nextType === GalleryType.PUBLIC_EVENT
+        ? 0
+        : requireIntegerAtLeast(
+            changes.includedPhotos ?? this.includedPhotosValue,
+            0,
+            "Fotos inclusas",
+          );
+    let nextPinHash =
+      changes.pinHash !== undefined ? changes.pinHash : this.pinHashValue;
+    if (nextType === GalleryType.PUBLIC_EVENT) {
+      nextPinHash = null;
+    } else if (!nextPinHash) {
+      throw new ValidationError("Galeria privada exige PIN cadastrado.");
+    }
+
+    this.titleValue = nextTitle;
+    this.typeValue = nextType;
+    this.includedPhotosValue = nextIncludedPhotos;
+    this.extraPhotoUnitPriceValue = nextPrice;
+    this.pinHashValue = nextPinHash;
   }
 
   get id(): string {

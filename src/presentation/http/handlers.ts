@@ -59,6 +59,28 @@ export const derivatives = command(cases.ProcessPhotoDerivativesUseCase, true);
 export const anonymize = command(cases.AnonymizeCustomerDataUseCase, true);
 export const createGallery = command(cases.CreateGalleryUseCase, true, 201);
 
+export const updateGallery = route(async (deps, request) => {
+  const segments = new URL(request.url).pathname.split("/").filter(Boolean);
+  const rawId = segments[segments.length - 1] ?? "";
+  let galleryId = rawId;
+  try {
+    galleryId = decodeURIComponent(rawId);
+  } catch {
+    galleryId = rawId;
+  }
+  const body = await readJson(request);
+  const payload =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : {};
+  return json(
+    await new cases.UpdateGalleryUseCase(deps).execute({
+      ...payload,
+      galleryId,
+    }),
+  );
+}, true);
+
 export const listQuotes = route(async (deps) =>
   json(await new cases.ListQuoteRequestsUseCase(deps).execute()), true);
 
