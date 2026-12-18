@@ -50,20 +50,27 @@ export class SharpWatermarkAdapter implements WatermarkPort {
     const height = Math.max(1, Math.round(sourceHeight * scale));
 
     const opacity = Math.min(1, Math.max(0.05, input.opacity ?? 0.3));
-    const fontSize = Math.max(22, Math.round(width / 28));
+    const tileWidth = Math.min(width, Math.max(160, Math.ceil(width / 4)));
+    const tileHeight = Math.min(height, Math.max(80, Math.ceil(height / 6)));
+    const fontSize = Math.max(1, Math.floor(Math.min(
+      tileWidth / (Math.max(1, input.text.length) * 0.9),
+      tileHeight / 3,
+      28,
+    )));
+    const centerX = tileWidth / 2;
+    const centerY = tileHeight / 2;
     const label = escapeXml(input.text);
-    const rows = [0.22, 0.5, 0.78]
-      .map(
-        (ratio) =>
-          `<text x="50%" y="${Math.round(height * ratio)}" text-anchor="middle" transform="rotate(-24 ${Math.round(width / 2)} ${Math.round(height * ratio)})">${label}</text>`,
-      )
-      .join("");
 
     const overlay = Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-        <g fill="#ffffff" font-family="sans-serif" font-size="${fontSize}" font-weight="700" opacity="${opacity}" letter-spacing="${Math.max(1, Math.round(fontSize / 8))}">
-          ${rows}
-        </g>
+        <defs>
+          <pattern id="watermark" width="${tileWidth}" height="${tileHeight}" patternUnits="userSpaceOnUse">
+            <text x="${centerX}" y="${centerY}" text-anchor="middle" dominant-baseline="central"
+              transform="rotate(-24 ${centerX} ${centerY})" fill="#fff" fill-opacity="${opacity}"
+              font-family="sans-serif" font-size="${fontSize}" font-weight="700">${label}</text>
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#watermark)"/>
       </svg>`,
     );
 

@@ -8,6 +8,8 @@ import {
 import type { ChargeResult, PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 
+const CHECKOUT_RECONCILIATION_WINDOW_MS = 5 * 60 * 1000;
+
 type CheckoutResult = { duplicate: boolean };
 type CheckoutDetails<T> = Omit<T, "externalId" | "checkoutUrl" | "transactionId" | "duplicate">;
 type CheckoutPlan<T> = { output: T } | {
@@ -18,6 +20,7 @@ type CheckoutPlan<T> = { output: T } | {
 type Pending<T> = {
   checkoutVersion: 1;
   state: "pending" | "retryable";
+  chargeAttemptAt?: number;
   fingerprint: string;
   orderId: string;
   description: string;
@@ -118,8 +121,9 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
         order.requestPayment(order.paymentMethod);
         await tx.orders.save(order);
         await options.afterReservation?.(tx, order);
-        await tx.idempotency.set(scope, key, { ...stored, state: "pending" });
-        return { kind: "charge", intent: stored, create, order };
+        const intent: Pending<T> = { ...stored, state: "pending", chargeAttemptAt: Date.now() };
+        await tx.idempotency.set(scope, key, intent);
+        return { kind: "charge", intent, create, order };
       }
       return { kind: "charge", intent: stored, create };
     }
@@ -135,6 +139,7 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
     const intent: Pending<T> = {
       checkoutVersion: 1,
       state: "pending",
+      chargeAttemptAt: Date.now(),
       fingerprint: signature,
       orderId: plan.order.id,
       description: plan.description,
@@ -151,8 +156,36 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
   if (!order || !method) throw new CheckoutPendingError();
 
   const reference = { orderId: order.id, amountCents: order.total.toCents() };
-  let charge: ChargeResult | null;
-  if (create) {
+  let charge: ChargeResult | null = null;
+  let chargeAttemptAt = intent.chargeAttemptAt;
+  if (!create) {
+    charge = await payments.findCharge(reference);
+    if (!charge) {
+      const attemptAt = await withCheckoutLock(async (tx) => {
+        const current = await tx.idempotency.get<RecordValue<T>>(scope, key);
+        if (current?.state === "finished") {
+          await options.beforeReplay?.(tx, current.output);
+          return current;
+        }
+        const now = Date.now();
+        if (
+          current?.state !== "pending" ||
+          current.chargeAttemptAt !== intent.chargeAttemptAt ||
+          now - (current.chargeAttemptAt ?? order.createdAt.getTime()) < CHECKOUT_RECONCILIATION_WINDOW_MS
+        ) {
+          throw new CheckoutPendingError();
+        }
+
+        // A consulta voltou vazia após a janela de conciliação. Apenas quem
+        // renova a reserva pode reenviar a criação com a mesma referência.
+        await tx.idempotency.set(scope, key, { ...current, chargeAttemptAt: now });
+        return now;
+      });
+      if (typeof attemptAt !== "number") return { ...attemptAt.output, duplicate: true };
+      chargeAttemptAt = attemptAt;
+    }
+  }
+  if (!charge) {
     try {
       charge = await payments.createCharge({
         ...reference,
@@ -165,7 +198,7 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
       if (error instanceof PaymentChargeNotCreatedError) {
         await withCheckoutLock(async (tx) => {
           const current = await tx.idempotency.get<RecordValue<T>>(scope, key);
-          if (current?.state === "pending") {
+          if (current?.state === "pending" && current.chargeAttemptAt === chargeAttemptAt) {
             const failedOrder = await tx.orders.findById(current.orderId);
             if (!failedOrder) throw new CheckoutPendingError();
             failedOrder.fail();
@@ -180,10 +213,7 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
       // A resposta pode ter sido perdida após a criação no provedor.
       throw new CheckoutPendingError();
     }
-  } else {
-    charge = await payments.findCharge(reference);
   }
-  if (!charge) throw new CheckoutPendingError();
 
   const confirmedCharge = charge;
   return withCheckoutLock(async (tx) => {

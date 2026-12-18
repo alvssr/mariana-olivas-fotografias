@@ -14,7 +14,9 @@ import type {
   CreateGalleryOutput,
   ProcessPhotoDerivativesOutput,
   RequestPhotoUploadBatchOutput,
+  UpdateGalleryStatusOutput,
 } from "@/application/dtos/admin";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Alert } from "../ui/alert";
 import { Badge, type BadgeTone } from "../ui/badge";
@@ -35,7 +37,8 @@ interface QueueItem {
 }
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const MAX_BATCH_FILES = 50;
+const MAX_TICKET_FILES = 5;
+const DIMENSION_CONCURRENCY = 3;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const TYPE_LABELS: Record<string, string> = {
@@ -106,10 +109,17 @@ async function getImageDimensions(
   file: File,
 ): Promise<{ width: number; height: number }> {
   if (typeof createImageBitmap === "function") {
-    const bitmap = await createImageBitmap(file);
-    const dimensions = { width: bitmap.width, height: bitmap.height };
-    bitmap.close();
-    if (dimensions.width > 0 && dimensions.height > 0) return dimensions;
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(file);
+      if (bitmap.width > 0 && bitmap.height > 0) {
+        return { width: bitmap.width, height: bitmap.height };
+      }
+    } catch {
+      bitmap = null;
+    } finally {
+      bitmap?.close();
+    }
   }
   const url = URL.createObjectURL(file);
   try {
@@ -119,6 +129,9 @@ async function getImageDimensions(
       element.onerror = () => reject(new Error("Imagem inválida."));
       element.src = url;
     });
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+      throw new Error("Imagem inválida.");
+    }
     return {
       width: image.naturalWidth,
       height: image.naturalHeight,
@@ -126,6 +139,27 @@ async function getImageDimensions(
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const runners = Array.from(
+    { length: Math.min(Math.max(1, limit), items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await worker(items[index]!, index);
+      }
+    },
+  );
+  await Promise.all(runners);
+  return results;
 }
 
 async function errorMessage(response: Response, fallback: string) {
@@ -151,6 +185,7 @@ export function GalleryManager() {
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [form, setForm] = useState({
@@ -271,8 +306,13 @@ export function GalleryManager() {
       setError("Informe um valor válido para a foto extra.");
       return;
     }
-    const includedPhotos = Number(form.includedPhotos);
-    if (!Number.isInteger(includedPhotos) || includedPhotos < 0) {
+    const rawIncludedPhotos = form.includedPhotos.trim();
+    const includedPhotos = Number(rawIncludedPhotos);
+    if (
+      rawIncludedPhotos.length === 0 ||
+      !Number.isInteger(includedPhotos) ||
+      includedPhotos < 0
+    ) {
       setError("Informe a quantidade de fotos inclusas (inteiro >= 0).");
       return;
     }
@@ -389,11 +429,71 @@ export function GalleryManager() {
     );
   }
 
+  function retryQueueItem(id: string) {
+    setQueue((current) =>
+      current.map((item) =>
+        item.id === id && item.status === "error"
+          ? { ...item, status: "pending", message: undefined }
+          : item,
+      ),
+    );
+  }
+
+  async function changeSelectedGalleryStatus(status: GalleryStatus) {
+    if (!selectedId) return;
+    const targetId = selectedId;
+    setError(null);
+    setNotice(null);
+    setUpdatingStatus(true);
+    try {
+      const response = await fetch(
+        `/api/admin/galleries/${encodeURIComponent(targetId)}/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        },
+      );
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          await errorMessage(
+            response,
+            "Não foi possível atualizar o status da galeria.",
+          ),
+        );
+        return;
+      }
+      const updated = (await response.json()) as UpdateGalleryStatusOutput;
+      setGalleries((current) =>
+        current.map((gallery) =>
+          gallery.id === updated.id
+            ? { ...gallery, status: updated.status }
+            : gallery,
+        ),
+      );
+      setNotice(
+        updated.status === GalleryStatus.DELIVERED
+          ? "Galeria entregue ao cliente."
+          : "Status da galeria atualizado.",
+      );
+      void loadGalleries();
+    } catch {
+      setError("Falha de conexão ao atualizar o status da galeria.");
+    } finally {
+      setUpdatingStatus(false);
+    }
+  }
+
   async function uploadPending() {
     if (!selectedId) {
       setError("Selecione uma galeria para receber as fotos.");
       return;
     }
+    const targetGalleryId = selectedId;
     const pending = queue.filter((item) => item.status === "pending");
     if (pending.length === 0) return;
 
@@ -404,35 +504,55 @@ export function GalleryManager() {
     let derivativeTotal = 0;
 
     try {
-      for (let offset = 0; offset < pending.length; offset += MAX_BATCH_FILES) {
-        const batch = pending.slice(offset, offset + MAX_BATCH_FILES);
+      for (
+        let offset = 0;
+        offset < pending.length;
+        offset += MAX_TICKET_FILES
+      ) {
+        const batch = pending.slice(offset, offset + MAX_TICKET_FILES);
         const batchIds = batch.map((item) => item.id);
         updateQueueItems(batchIds, (item) => ({ ...item, status: "uploading" }));
 
-        let metadata: Array<{
-          item: QueueItem;
-          width: number;
-          height: number;
-        }>;
-        try {
-          metadata = await Promise.all(
-            batch.map(async (item) => {
+        const dimensionResults = await mapWithConcurrency(
+          batch,
+          DIMENSION_CONCURRENCY,
+          async (
+            item,
+          ): Promise<
+            | { item: QueueItem; width: number; height: number }
+            | { item: QueueItem; error: string }
+          > => {
+            try {
               const dimensions = await getImageDimensions(item.file);
               return {
                 item,
                 width: dimensions.width,
                 height: dimensions.height,
               };
-            }),
-          );
-        } catch {
-          updateQueueItems(batchIds, (item) => ({
-            ...item,
-            status: "error",
-            message: "Não foi possível ler a imagem.",
-          }));
-          continue;
+            } catch {
+              return { item, error: "Não foi possível ler a imagem." };
+            }
+          },
+        );
+
+        const metadata: Array<{
+          item: QueueItem;
+          width: number;
+          height: number;
+        }> = [];
+        for (const result of dimensionResults) {
+          if ("error" in result) {
+            updateQueueItems([result.item.id], (item) => ({
+              ...item,
+              status: "error",
+              message: result.error,
+            }));
+          } else {
+            metadata.push(result);
+          }
         }
+        if (metadata.length === 0) continue;
+        const metadataIds = metadata.map(({ item }) => item.id);
 
         let tickets: RequestPhotoUploadBatchOutput;
         try {
@@ -440,7 +560,7 @@ export function GalleryManager() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              galleryId: selectedId,
+              galleryId: targetGalleryId,
               files: metadata.map(({ item, width, height }) => ({
                 fileName: item.file.name,
                 contentType: item.file.type,
@@ -459,7 +579,7 @@ export function GalleryManager() {
               response,
               "Não foi possível solicitar os uploads.",
             );
-            updateQueueItems(batchIds, (item) => ({
+            updateQueueItems(metadataIds, (item) => ({
               ...item,
               status: "error",
               message,
@@ -469,7 +589,7 @@ export function GalleryManager() {
           }
           tickets = (await response.json()) as RequestPhotoUploadBatchOutput;
         } catch {
-          updateQueueItems(batchIds, (item) => ({
+          updateQueueItems(metadataIds, (item) => ({
             ...item,
             status: "error",
             message: "Falha de conexão ao solicitar upload.",
@@ -478,8 +598,8 @@ export function GalleryManager() {
         }
 
         const uploaded: Array<{ itemId: string; photoId: string }> = [];
-        for (let index = 0; index < batch.length; index += 1) {
-          const item = batch[index]!;
+        for (let index = 0; index < metadata.length; index += 1) {
+          const { item } = metadata[index]!;
           const ticket = tickets.uploads[index];
           if (!ticket) {
             updateQueueItems([item.id], (current) => ({
@@ -529,7 +649,7 @@ export function GalleryManager() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              galleryId: selectedId,
+              galleryId: targetGalleryId,
               photoIds: uploaded.map((entry) => entry.photoId),
             }),
           });
@@ -636,9 +756,10 @@ export function GalleryManager() {
                       key={gallery.id}
                       type="button"
                       onClick={() => setSelectedId(gallery.id)}
+                      disabled={uploading}
                       aria-pressed={active}
                       className={cn(
-                        "flex min-h-11 flex-col gap-1.5 rounded-sm border p-3 text-left transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "flex min-h-11 flex-col gap-1.5 rounded-sm border p-3 text-left transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-70",
                         active
                           ? "border-primary bg-soft-highlight"
                           : "border-border bg-surface hover:border-primary hover:bg-soft-highlight/60",
@@ -741,7 +862,7 @@ export function GalleryManager() {
                 </h3>
                 <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
                   {doneCount} concluído(s) · {pendingCount} aguardando envio ·{" "}
-                  {MAX_BATCH_FILES} arquivos por lote
+                  {MAX_TICKET_FILES} arquivos por lote
                 </p>
               </div>
               <Button
@@ -788,6 +909,16 @@ export function GalleryManager() {
                         <span className="line-clamp-2 text-error">
                           {item.message}
                         </span>
+                      ) : null}
+                      {item.status === "error" ? (
+                        <button
+                          type="button"
+                          onClick={() => retryQueueItem(item.id)}
+                          disabled={uploading}
+                          className="min-h-11 self-start font-label text-label-sm text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Tentar novamente
+                        </button>
                       ) : null}
                       <button
                         type="button"
@@ -836,6 +967,33 @@ export function GalleryManager() {
                   {selected.photoCount} foto(s) · {selected.includedPhotos} inclusa(s)
                   · extra {formatPrice(selected.extraPhotoUnitPriceCents)}
                 </span>
+                {selected.status === GalleryStatus.DRAFT ||
+                selected.status === GalleryStatus.PROCESSING ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    loading={updatingStatus}
+                    disabled={uploading}
+                    onClick={() =>
+                      void changeSelectedGalleryStatus(GalleryStatus.READY)
+                    }
+                  >
+                    Publicar galeria
+                  </Button>
+                ) : null}
+                {selected.status === GalleryStatus.READY ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    loading={updatingStatus}
+                    disabled={uploading}
+                    onClick={() =>
+                      void changeSelectedGalleryStatus(GalleryStatus.DELIVERED)
+                    }
+                  >
+                    Entregar ao cliente
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <p className="rounded-sm border border-border bg-surface-subtle p-3 font-body text-body-sm text-on-surface-muted">

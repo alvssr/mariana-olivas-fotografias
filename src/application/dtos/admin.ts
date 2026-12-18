@@ -229,3 +229,27 @@ export const listAdminGalleriesOutputSchema = z.object({
 export type ListAdminGalleriesOutput = z.infer<
   typeof listAdminGalleriesOutputSchema
 >;
+
+export const updateGalleryStatusInputSchema = z.object({
+  galleryId: idSchema,
+  status: z.enum([
+    GalleryStatus.PROCESSING,
+    GalleryStatus.READY,
+    GalleryStatus.DELIVERED,
+  ]),
+});
+
+export type UpdateGalleryStatusInput = z.infer<
+  typeof updateGalleryStatusInputSchema
+>;
+
+export const updateGalleryStatusOutputSchema = z.object({
+  id: z.string(),
+  status: z.enum(GalleryStatus),
+  deliveredAt: z.iso.datetime().nullable(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type UpdateGalleryStatusOutput = z.infer<
+  typeof updateGalleryStatusOutputSchema
+>;

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { AdminShell } from "@/presentation/components/admin/admin-shell";
 import { GalleryManager } from "@/presentation/components/admin/gallery-manager";
 import { ButtonLink } from "@/presentation/components/ui/button";
@@ -11,7 +12,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AdminGalleriesPage() {
+export default function AdminGalleriesPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuthenticatedGalleryManager />
+    </Suspense>
+  );
+}
+
+async function AuthenticatedGalleryManager() {
   const cookieStore = await cookies();
   const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   if (!token) redirect("/admin/login");

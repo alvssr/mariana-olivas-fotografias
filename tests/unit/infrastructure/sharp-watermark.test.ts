@@ -24,6 +24,18 @@ function probe(header: Buffer, size: number) {
   };
 }
 
+async function renderPreview(original: Buffer): Promise<Buffer> {
+  const { send, adapter } = setup();
+  send
+    .mockResolvedValueOnce(probe(original.subarray(0, 12), original.length))
+    .mockResolvedValueOnce({ Body: Readable.from([original]), ContentLength: original.length })
+    .mockResolvedValueOnce({});
+
+  await adapter.applyWatermark(input);
+  const upload = send.mock.calls[2]![0] as PutObjectCommand;
+  return upload.input.Body as Buffer;
+}
+
 function image(width: number, height: number) {
   return sharp({ create: { width, height, channels: 3, background: "#446655" } });
 }
@@ -106,6 +118,50 @@ describe("SharpWatermarkAdapter", () => {
 
     await expect(adapter.applyWatermark(input)).rejects.toThrow("PreconditionFailed");
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("remove EXIF com coordenadas GPS da prévia", async () => {
+    const original = await image(320, 240).jpeg().withExif({
+      IFD0: { Copyright: "Studio fixture" },
+      IFD3: {
+        GPSLatitudeRef: "N",
+        GPSLatitude: "51/1 30/1 3230/100",
+        GPSLongitudeRef: "W",
+        GPSLongitude: "0/1 7/1 4366/100",
+      },
+    }).toBuffer();
+    const { exif } = await sharp(original).metadata();
+    expect(exif?.includes("Studio fixture")).toBe(true);
+    // A tag 0x8825 aponta para o diretório GPS no EXIF.
+    const gpsPointer = exif?.subarray(6, 8).toString() === "II" ? [0x25, 0x88] : [0x88, 0x25];
+    expect(exif?.includes(Buffer.from(gpsPointer))).toBe(true);
+
+    const preview = await renderPreview(original);
+
+    expect((await sharp(preview).metadata()).exif).toBeUndefined();
+  });
+
+  it("altera os pixels em todos os quadrantes com a marca d'água", async () => {
+    const width = 640;
+    const height = 480;
+    const original = await image(width, height).jpeg().toBuffer();
+    const preview = await renderPreview(original);
+    const [plain, marked] = await Promise.all(
+      [original, preview].map((buffer) => sharp(buffer).greyscale().raw().toBuffer()),
+    );
+    expect(marked).toHaveLength(width * height);
+
+    const changed = [0, 0, 0, 0];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = y * width + x;
+        if (marked[index]! - plain[index]! > 12) {
+          const quadrant = (y < height / 2 ? 0 : 2) + (x < width / 2 ? 0 : 1);
+          changed[quadrant]!++;
+        }
+      }
+    }
+    for (const count of changed) expect(count).toBeGreaterThan(100);
   });
 
   it("orienta e reduz a prévia sem modificar o original", async () => {

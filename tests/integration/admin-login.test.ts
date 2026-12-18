@@ -1,10 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/admin/login/route";
+import { getContainer, type AppContainer } from "@/infrastructure/composition/container";
 import { getEnv, type Env } from "@/infrastructure/config/env";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { ADMIN_PASSWORD_COST, ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
+import { FakeRateLimiter } from "../support/in-memory/fakes";
 
 vi.mock("@/infrastructure/config/env", () => ({ getEnv: vi.fn() }));
+vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
 
 const secret = "s".repeat(32);
 const password = "a test-only admin password";
@@ -30,6 +33,9 @@ describe("login administrativo", () => {
       ADMIN_PASSWORD_HASH: passwordHash,
       JWT_SECRET: secret,
     } as Env);
+    vi.mocked(getContainer).mockReturnValue({
+      rateLimiter: new FakeRateLimiter(),
+    } as unknown as AppContainer);
   });
 
   it("verifica a senha contra o hash e emite uma sessão válida", async () => {
@@ -44,6 +50,30 @@ describe("login administrativo", () => {
     const response = await login(adminEmail, "wrong password");
     expect(response.status).toBe(401);
     expect(response.cookies.get("mo_admin_session")).toBeUndefined();
+  });
+
+  it("bloqueia a sexta tentativa antes de verificar a senha", async () => {
+    const limiter = new FakeRateLimiter(() => new Date(0));
+    vi.mocked(getContainer).mockReturnValue({
+      rateLimiter: limiter,
+    } as unknown as AppContainer);
+    const verify = vi.spyOn(ScryptHasher.prototype, "verify").mockResolvedValue(false);
+
+    try {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await login(`other-${attempt}@example.com`, "wrong password")).status).toBe(401);
+      }
+      expect(verify).toHaveBeenCalledTimes(5);
+      verify.mockClear();
+
+      const response = await login(adminEmail, password);
+      expect(response.status).toBe(429);
+      expect(response.headers.get("Retry-After")).toBe("300");
+      expect(response.cookies.get("mo_admin_session")).toBeUndefined();
+      expect(verify).not.toHaveBeenCalled();
+    } finally {
+      verify.mockRestore();
+    }
   });
 
   it("mantém o login desativado se apenas a configuração legada estiver presente", async () => {

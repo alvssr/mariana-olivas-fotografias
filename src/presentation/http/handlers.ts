@@ -64,6 +64,28 @@ export const listQuotes = route(async (deps) =>
 export const adminGalleries = route(async (deps) =>
   json(await new cases.ListAdminGalleriesUseCase(deps).execute()), true);
 
+export const updateGalleryStatus = route(async (deps, request) => {
+  const segments = new URL(request.url).pathname.split("/").filter(Boolean);
+  const rawId = segments[segments.length - 2] ?? "";
+  let galleryId = rawId;
+  try {
+    galleryId = decodeURIComponent(rawId);
+  } catch {
+    galleryId = rawId;
+  }
+  const body = await readJson(request);
+  const status =
+    typeof body === "object" && body !== null && "status" in body
+      ? (body as { status?: unknown }).status
+      : undefined;
+  return json(
+    await new cases.UpdateGalleryStatusUseCase(deps).execute({
+      galleryId,
+      status,
+    }),
+  );
+}, true);
+
 function query(request: Request) {
   return Object.fromEntries(new URL(request.url).searchParams);
 }

@@ -99,6 +99,52 @@ describe("reserva e conclusão de checkouts", () => {
     expect(harness.repositories.orders.all()).toHaveLength(1);
   });
 
+  it("retoma checkout antigo após consulta vazia com uma única nova criação", async () => {
+    const { harness, checkout, input } = publicCheckout();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(harness.now().getTime());
+    const started = latch();
+    const unblock = latch();
+    const create = harness.payments.createCharge.bind(harness.payments);
+    const gateway = vi.spyOn(harness.payments, "createCharge")
+      .mockRejectedValueOnce(new Error("timeout antes da criação"));
+    const lookup = vi.spyOn(harness.payments, "findCharge");
+
+    try {
+      await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      const orderId = harness.repositories.orders.all()[0]!.id;
+
+      clock.mockReturnValue(harness.now().getTime() + 5 * 60 * 1000 - 1);
+      await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      expect(gateway).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(harness.now().getTime() + 5 * 60 * 1000);
+      gateway.mockImplementationOnce(async (charge) => {
+        started.open();
+        await unblock.wait;
+        return create(charge);
+      });
+      const retry = checkout.execute(input);
+      try {
+        await Promise.race([started.wait, retry]);
+        await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+        expect(lookup).toHaveBeenCalledWith({ orderId, amountCents: expect.any(Number) });
+        expect(gateway).toHaveBeenCalledTimes(2);
+        expect(gateway.mock.calls[1]![0]).toEqual(gateway.mock.calls[0]![0]);
+      } finally {
+        unblock.open();
+        await retry;
+      }
+      expect(await checkout.execute(input)).toMatchObject({
+        externalId: expect.stringContaining(orderId),
+        duplicate: true,
+      });
+      expect(harness.repositories.orders.all()).toHaveLength(1);
+      expect(harness.repositories.transactions.all()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("permite retentar uma rejeição definitiva usando o mesmo pedido", async () => {
     const { harness, checkout, input } = publicCheckout();
     const create = vi.spyOn(harness.payments, "createCharge")

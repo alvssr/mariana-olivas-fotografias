@@ -26,3 +26,7 @@ export {
   ListAdminGalleriesUseCase,
   type ListAdminGalleriesDeps,
 } from "./list-admin-galleries.use-case";
+export {
+  UpdateGalleryStatusUseCase,
+  type UpdateGalleryStatusDeps,
+} from "./update-gallery-status.use-case";

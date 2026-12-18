@@ -165,7 +165,7 @@ export class InMemoryGalleryRepository
 
   async countPhotos(galleryId: string): Promise<number> {
     return [...this.photos.values()].filter(
-      (photo) => photo.galleryId === galleryId,
+      (photo) => photo.galleryId === galleryId && photo.previewKey !== null,
     ).length;
   }
 

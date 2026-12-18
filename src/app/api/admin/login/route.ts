@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { SignJWT } from "jose";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getContainer } from "@/infrastructure/composition/container";
 import { getEnv } from "@/infrastructure/config/env";
 import { ADMIN_PASSWORD_COST, ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
 import {
@@ -14,6 +15,10 @@ const loginInputSchema = z.object({
   email: z.email(),
   password: z.string().min(1).max(1024),
 });
+
+const ADMIN_LOGIN_RATE_KEY = "admin-login";
+const ADMIN_LOGIN_RATE_LIMIT = 5;
+const ADMIN_LOGIN_RATE_WINDOW_SECONDS = 300;
 
 const passwordHasher = new ScryptHasher(ADMIN_PASSWORD_COST);
 
@@ -40,6 +45,25 @@ export async function POST(request: Request) {
       { error: "VALIDATION_ERROR", message: "Informe e-mail e senha válidos." },
       { status: 400 },
     );
+  }
+
+  const { rateLimiter } = getContainer();
+  const limit = await rateLimiter.consume({
+    key: ADMIN_LOGIN_RATE_KEY,
+    limit: ADMIN_LOGIN_RATE_LIMIT,
+    windowSeconds: ADMIN_LOGIN_RATE_WINDOW_SECONDS,
+  });
+  if (!limit.allowed) {
+    const response = NextResponse.json(
+      {
+        error: "RATE_LIMIT_EXCEEDED",
+        message: "Muitas tentativas. Tente novamente mais tarde.",
+      },
+      { status: 429 },
+    );
+    response.headers.set("Retry-After", String(limit.retryAfterSeconds));
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   const env = getEnv();
@@ -69,6 +93,8 @@ export async function POST(request: Request) {
       { status: 401 },
     );
   }
+
+  await rateLimiter.reset(ADMIN_LOGIN_RATE_KEY);
 
   const token = await new SignJWT({ role: "admin" })
     .setProtectedHeader({ alg: "HS256" })

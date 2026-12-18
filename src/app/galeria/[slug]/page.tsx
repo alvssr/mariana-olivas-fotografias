@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { PrivateGallery } from "@/presentation/components/gallery/private-gallery";
 import { Footer } from "@/presentation/components/ui/footer";
 import { Header } from "@/presentation/components/ui/header";
@@ -18,19 +19,21 @@ function safeDecode(value: string): string {
   }
 }
 
-export default async function GaleriaPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+async function GalleryContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const galleryId = safeDecode(slug);
+  return <PrivateGallery galleryId={safeDecode(slug)} />;
+}
 
+export default function GaleriaPage({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <Header />
+      <Suspense fallback={null}>
+        <Header />
+      </Suspense>
       <main className="flex-1">
-        <PrivateGallery galleryId={galleryId} />
+        <Suspense fallback={null}>
+          <GalleryContent params={params} />
+        </Suspense>
       </main>
       <Footer />
     </div>

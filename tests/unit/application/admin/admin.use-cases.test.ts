@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { ZodError } from "zod";
 import { OrderItem } from "@/domain/entities/order-item";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
+import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { Money } from "@/domain/value-objects/money";
 import { InvalidUploadError } from "@/application/errors/application-error";
 import { GetFinancialDashboardUseCase } from "@/application/use-cases/admin/get-financial-dashboard.use-case";
 import { RequestPhotoUploadBatchUseCase } from "@/application/use-cases/admin/request-photo-upload-batch.use-case";
 import { ProcessPhotoDerivativesUseCase } from "@/application/use-cases/admin/process-photo-derivatives.use-case";
 import { AnonymizeCustomerDataUseCase } from "@/application/use-cases/admin/anonymize-customer-data.use-case";
+import { CreateGalleryUseCase } from "@/application/use-cases/admin/create-gallery.use-case";
+import { ListAdminGalleriesUseCase } from "@/application/use-cases/admin/list-admin-galleries.use-case";
+import { ListQuoteRequestsUseCase } from "@/application/use-cases/admin/list-quote-requests.use-case";
+import { UpdateGalleryStatusUseCase } from "@/application/use-cases/admin/update-gallery-status.use-case";
 import {
+  FIXED_NOW,
   aGallery,
   anOrder,
   aPaidOrder,
@@ -197,6 +206,202 @@ describe("ProcessPhotoDerivativesUseCase", () => {
     const output = await useCase.execute({ galleryId: "gallery-1" });
     expect(output.skipped).toBe(1);
     expect(output.processed).toBe(0);
+  });
+});
+
+describe("CreateGalleryUseCase", () => {
+  function setup() {
+    const harness = createHarness();
+    const useCase = new CreateGalleryUseCase({
+      galleries: harness.repositories.galleries,
+      hasher: harness.hasher,
+      logger: harness.logger,
+      idFactory: harness.idFactory,
+    });
+    return { harness, useCase };
+  }
+
+  it("cria galeria pública sem PIN", async () => {
+    const { harness, useCase } = setup();
+
+    const output = await useCase.execute({
+      title: "Evento público",
+      type: GalleryType.PUBLIC_EVENT,
+      includedPhotos: 10,
+      extraPhotoUnitPriceCents: 3000,
+    });
+
+    expect(output.status).toBe(GalleryStatus.DRAFT);
+    expect(output.isPrivate).toBe(false);
+    const saved = harness.repositories.galleries.allGalleries()[0]!;
+    expect(saved.pinHash).toBeNull();
+    expect(saved.type).toBe(GalleryType.PUBLIC_EVENT);
+  });
+
+  it("cria galeria privada com hash de PIN", async () => {
+    const { harness, useCase } = setup();
+
+    const output = await useCase.execute({
+      title: "Casamento Ana e João",
+      type: GalleryType.PRIVATE,
+      includedPhotos: 20,
+      extraPhotoUnitPriceCents: 3000,
+      pin: "123456",
+    });
+
+    expect(output.isPrivate).toBe(true);
+    expect(JSON.stringify(output)).not.toContain("123456");
+    const saved = harness.repositories.galleries.allGalleries()[0]!;
+    expect(saved.pinHash).toBe("argon2id$123456");
+  });
+
+  it("rejeita galeria privada sem PIN", async () => {
+    const { harness, useCase } = setup();
+
+    await expect(
+      useCase.execute({
+        title: "Galeria sem PIN",
+        type: GalleryType.PRIVATE,
+        includedPhotos: 20,
+        extraPhotoUnitPriceCents: 3000,
+      }),
+    ).rejects.toBeInstanceOf(ZodError);
+    expect(harness.repositories.galleries.allGalleries()).toHaveLength(0);
+  });
+});
+
+describe("ListAdminGalleriesUseCase", () => {
+  it("lista galerias por data decrescente e conta apenas fotos com prévia", async () => {
+    const harness = createHarness();
+    harness.repositories.galleries.seedGallery(
+      aGallery({
+        id: "gallery-old",
+        status: GalleryStatus.DRAFT,
+        createdAt: FIXED_NOW,
+      }),
+      aGallery({
+        id: "gallery-new",
+        status: GalleryStatus.READY,
+        createdAt: new Date("2026-05-02T12:00:00.000Z"),
+      }),
+    );
+    harness.repositories.galleries.seedPhotos(
+      aPhoto({ id: "photo-1", galleryId: "gallery-old" }),
+      aPhoto({
+        id: "photo-2",
+        galleryId: "gallery-old",
+        previewKey: undefined,
+      }),
+    );
+    const useCase = new ListAdminGalleriesUseCase({
+      galleries: harness.repositories.galleries,
+      logger: harness.logger,
+    });
+
+    const output = await useCase.execute();
+
+    expect(output.items.map((item) => item.id)).toEqual([
+      "gallery-new",
+      "gallery-old",
+    ]);
+    expect(output.items[1]).toMatchObject({
+      id: "gallery-old",
+      status: GalleryStatus.DRAFT,
+      photoCount: 1,
+      includedPhotos: 2,
+      extraPhotoUnitPriceCents: 2500,
+    });
+  });
+});
+
+describe("ListQuoteRequestsUseCase", () => {
+  it("lista solicitações por data decrescente", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({ id: "quote-old", createdAt: FIXED_NOW }),
+      aQuoteRequest({
+        id: "quote-new",
+        clientName: "Bruno Lima",
+        createdAt: new Date("2026-05-02T12:00:00.000Z"),
+      }),
+    );
+    const useCase = new ListQuoteRequestsUseCase({
+      quoteRequests: harness.repositories.quoteRequests,
+    });
+
+    const output = await useCase.execute();
+
+    expect(output.items.map((item) => item.id)).toEqual([
+      "quote-new",
+      "quote-old",
+    ]);
+    expect(output.items[0]).toMatchObject({
+      clientName: "Bruno Lima",
+      email: "ana@example.com",
+      createdAt: "2026-05-02T12:00:00.000Z",
+    });
+  });
+});
+
+describe("UpdateGalleryStatusUseCase", () => {
+  function setup() {
+    const harness = createHarness();
+    harness.repositories.galleries.seedGallery(
+      aGallery({ id: "gallery-draft" }),
+      aGallery({ id: "gallery-archived", status: GalleryStatus.ARCHIVED }),
+    );
+    const useCase = new UpdateGalleryStatusUseCase({
+      galleries: harness.repositories.galleries,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    return { harness, useCase };
+  }
+
+  it("publica galeria em rascunho percorrendo DRAFT -> PROCESSING -> READY", async () => {
+    const { harness, useCase } = setup();
+
+    const output = await useCase.execute({
+      galleryId: "gallery-draft",
+      status: GalleryStatus.READY,
+    });
+
+    expect(output.status).toBe(GalleryStatus.READY);
+    const saved = await harness.repositories.galleries.findById(
+      "gallery-draft",
+    );
+    expect(saved?.status).toBe(GalleryStatus.READY);
+  });
+
+  it("entrega galeria publicada registrando deliveredAt", async () => {
+    const { harness, useCase } = setup();
+    await useCase.execute({
+      galleryId: "gallery-draft",
+      status: GalleryStatus.READY,
+    });
+
+    const output = await useCase.execute({
+      galleryId: "gallery-draft",
+      status: GalleryStatus.DELIVERED,
+    });
+
+    expect(output.status).toBe(GalleryStatus.DELIVERED);
+    expect(output.deliveredAt).toBe(FIXED_NOW.toISOString());
+    const saved = await harness.repositories.galleries.findById(
+      "gallery-draft",
+    );
+    expect(saved?.isDelivered).toBe(true);
+  });
+
+  it("rejeita transição inválida de galeria arquivada", async () => {
+    const { useCase } = setup();
+
+    await expect(
+      useCase.execute({
+        galleryId: "gallery-archived",
+        status: GalleryStatus.READY,
+      }),
+    ).rejects.toBeInstanceOf(InvalidStateTransitionError);
   });
 });
 

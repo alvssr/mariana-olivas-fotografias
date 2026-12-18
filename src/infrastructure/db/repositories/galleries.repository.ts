@@ -1,4 +1,15 @@
-import { and, asc, count, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Gallery } from "@/domain/entities/gallery";
 import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -58,7 +69,12 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     const [row] = await this.db
       .select({ total: count() })
       .from(galleryPhotos)
-      .where(eq(galleryPhotos.galleryId, galleryId));
+      .where(
+        and(
+          eq(galleryPhotos.galleryId, galleryId),
+          isNotNull(galleryPhotos.previewKey),
+        ),
+      );
     return row?.total ?? 0;
   }
 

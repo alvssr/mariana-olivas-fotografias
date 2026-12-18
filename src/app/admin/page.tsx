@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import type { FinancialDashboard } from "@/application/dtos/admin";
 import { AdminLogoutButton } from "@/presentation/components/admin/admin-logout-button";
 import { FinancialDashboardView } from "@/presentation/components/admin/financial-dashboard";
@@ -33,7 +34,15 @@ async function loadDashboard(token: string): Promise<FinancialDashboard | null> 
   return (await response.json()) as FinancialDashboard;
 }
 
-export default async function AdminDashboardPage() {
+export default function AdminDashboardPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuthenticatedDashboard />
+    </Suspense>
+  );
+}
+
+async function AuthenticatedDashboard() {
   const cookieStore = await cookies();
   const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   if (!token) redirect("/admin/login");
