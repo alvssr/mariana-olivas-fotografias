@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { OrderType } from "@/domain/enums/order-type";
 import {
   DONUT_CIRCUMFERENCE,
+  EVOLUTION_CHART,
   buildMonthlyRevenueBars,
   buildOriginSegments,
   formatMonthLabel,
@@ -34,8 +35,8 @@ describe("dashboard chart data", () => {
     expect(segments[0]!.segmentLength).toBe(0);
   });
 
-  it("calcula a altura das barras da evolução líquida relativa ao maior mês", () => {
-    const { bars, maxCents } = buildMonthlyRevenueBars([
+  it("calcula a altura das barras da evolução líquida relativa ao maior valor absoluto", () => {
+    const { bars, maxCents, peakMagnitude } = buildMonthlyRevenueBars([
       { month: "2026-01", netCents: 1000, netFormatted: "R$ 10,00" },
       { month: "2026-02", netCents: 500, netFormatted: "R$ 5,00" },
       { month: "2026-03", netCents: 0, netFormatted: "R$ 0,00" },
@@ -43,11 +44,30 @@ describe("dashboard chart data", () => {
     ]);
 
     expect(maxCents).toBe(1000);
+    expect(peakMagnitude).toBe(1000);
     expect(bars.map((bar) => bar.heightPercent)).toEqual([100, 50, 0, -20]);
-    expect(bars.map((bar) => bar.barHeight)).toEqual([150, 75, 0, 12]);
-    expect(bars.map((bar) => bar.y)).toEqual([20, 95, 170, 170]);
+    expect(bars.map((bar) => bar.barHeight)).toEqual([90, 45, 0, 18]);
+    expect(bars.map((bar) => bar.y)).toEqual([50, 95, 140, 140]);
     expect(bars.map((bar) => bar.x)).toEqual([60, 150, 240, 330]);
     expect(bars.map((bar) => bar.label)).toEqual(["Jan", "Fev", "Mar", "Abr"]);
+  });
+
+  it("usa escala simétrica: +R$ 100 e -R$ 100 têm a mesma altura", () => {
+    const { bars, peakMagnitude } = buildMonthlyRevenueBars([
+      { month: "2026-05", netCents: 10000, netFormatted: "R$ 100,00" },
+      { month: "2026-06", netCents: -10000, netFormatted: "-R$ 100,00" },
+    ]);
+
+    expect(peakMagnitude).toBe(10000);
+    expect(bars.map((bar) => bar.heightPercent)).toEqual([100, -100]);
+    expect(bars.map((bar) => bar.barHeight)).toEqual([
+      EVOLUTION_CHART.height,
+      EVOLUTION_CHART.height,
+    ]);
+    expect(bars.map((bar) => bar.y)).toEqual([
+      EVOLUTION_CHART.baselineY - EVOLUTION_CHART.height,
+      EVOLUTION_CHART.baselineY,
+    ]);
   });
 
   it("desenha meses negativos abaixo da linha de base sem achatá-los em zero", () => {
@@ -57,8 +77,8 @@ describe("dashboard chart data", () => {
     ]);
 
     expect(bars.map((bar) => bar.heightPercent)).toEqual([-50, -100]);
-    expect(bars.map((bar) => bar.barHeight)).toEqual([30, 60]);
-    expect(bars.every((bar) => bar.y === 170)).toBe(true);
+    expect(bars.map((bar) => bar.barHeight)).toEqual([45, 90]);
+    expect(bars.every((bar) => bar.y === EVOLUTION_CHART.baselineY)).toBe(true);
   });
 
   it("trata meses sem movimentação e rótulos consistentes", () => {

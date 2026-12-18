@@ -76,6 +76,8 @@ export const financialDashboardSchema = z.object({
   paidOrders: z.number().int().nonnegative(),
   revenueByOrigin: z.array(revenueByOriginSchema),
   monthlyNetRevenue: z.array(monthlyNetRevenueSchema),
+  statementLimit: z.number().int().positive(),
+  statementTruncated: z.boolean(),
   statement: z.array(statementEntrySchema),
 });
 
@@ -87,6 +89,9 @@ export const financialDashboardOutputSchema = z.discriminatedUnion("format", [
     format: z.literal("csv"),
     filename: z.string(),
     csv: z.string(),
+    truncated: z.boolean(),
+    limitReached: z.boolean(),
+    limit: z.number().int().positive(),
   }),
 ]);
 

@@ -72,12 +72,11 @@ export function formatMonthLabel(month: string): string {
 }
 
 export const EVOLUTION_CHART = {
-  topY: 20,
-  baselineY: 170,
-  height: 150,
-  negativeHeight: 60,
-  labelY: 248,
-  viewBoxHeight: 260,
+  topY: 30,
+  baselineY: 140,
+  height: 90,
+  labelY: 262,
+  viewBoxHeight: 276,
   firstX: 60,
   groupSpacing: 90,
   barWidth: 24,
@@ -93,7 +92,7 @@ export type MonthlyRevenueBar = FinancialDashboard["monthlyNetRevenue"][number] 
 
 export function buildMonthlyRevenueBars(
   points: FinancialDashboard["monthlyNetRevenue"],
-): { bars: MonthlyRevenueBar[]; maxCents: number } {
+): { bars: MonthlyRevenueBar[]; maxCents: number; peakMagnitude: number } {
   const maxCents = points.reduce(
     (max, point) => Math.max(max, point.netCents),
     0,
@@ -106,10 +105,7 @@ export function buildMonthlyRevenueBars(
 
   const bars = points.map((point, index) => {
     const ratio = peakMagnitude > 0 ? point.netCents / peakMagnitude : 0;
-    const barHeight =
-      ratio < 0
-        ? Math.abs(ratio) * EVOLUTION_CHART.negativeHeight
-        : ratio * EVOLUTION_CHART.height;
+    const barHeight = Math.abs(ratio) * EVOLUTION_CHART.height;
     return {
       ...point,
       label: formatMonthLabel(point.month),
@@ -122,5 +118,5 @@ export function buildMonthlyRevenueBars(
       heightPercent: Math.round(ratio * 100),
     };
   });
-  return { bars, maxCents };
+  return { bars, maxCents, peakMagnitude };
 }

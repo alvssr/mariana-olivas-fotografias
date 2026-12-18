@@ -44,7 +44,7 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
   }
 
   async findByEmail(email: string): Promise<QuoteRequest[]> {
-    const normalized = Email.create(email).value;
+    const normalized = Email.reconstitute(email).value;
     const rows = await this.db
       .select()
       .from(quoteRequests)

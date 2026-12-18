@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  lt,
   lte,
   sql,
   type SQL,
@@ -113,7 +114,7 @@ export class DrizzleOrderRepository implements OrderRepository {
   }
 
   async findByClientEmail(email: string): Promise<Order[]> {
-    const normalized = Email.create(email).value;
+    const normalized = Email.reconstitute(email).value;
     const rows = await this.db
       .select()
       .from(orders)
@@ -198,7 +199,7 @@ export class DrizzleOrderRepository implements OrderRepository {
         and(
           isNotNull(orders.paidAt),
           gte(orders.paidAt, range.from),
-          lte(orders.paidAt, range.to),
+          lt(orders.paidAt, range.to),
         ),
       )
       .groupBy(orders.id)
@@ -374,7 +375,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
         and(
           eq(transactions.status, TransactionStatus.REFUNDED),
           gte(transactions.createdAt, range.from),
-          lte(transactions.createdAt, range.to),
+          lt(transactions.createdAt, range.to),
         ),
       )
       .groupBy(month);

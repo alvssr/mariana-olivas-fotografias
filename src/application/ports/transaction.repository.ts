@@ -8,6 +8,12 @@ export interface TransactionListFilter {
   to?: Date;
 }
 
+export interface MonthlyPeriod {
+  from: Date;
+  /** Limite superior exclusivo (`<`): início do período seguinte. */
+  to: Date;
+}
+
 export interface TransactionStatementFilter extends TransactionListFilter {
   status?: TransactionStatus;
   method?: PaymentMethod;
@@ -33,9 +39,8 @@ export interface TransactionRepository {
   list(filter?: TransactionListFilter): Promise<Transaction[]>;
   listStatement(filter?: TransactionStatementFilter): Promise<StatementRow[]>;
   sumRefundedCents(filter?: TransactionListFilter): Promise<number>;
-  summarizeMonthlyRefundedCents(filter: {
-    from: Date;
-    to: Date;
-  }): Promise<MonthlyRefundTotals[]>;
+  summarizeMonthlyRefundedCents(
+    filter: MonthlyPeriod,
+  ): Promise<MonthlyRefundTotals[]>;
   save(transaction: Transaction): Promise<void>;
 }

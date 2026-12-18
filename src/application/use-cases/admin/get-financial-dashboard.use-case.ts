@@ -50,22 +50,15 @@ function lastMonthKeys(reference: Date, count: number): string[] {
   );
 }
 
-function evolutionRange(reference: Date): { from: Date; to: Date } {
+function evolutionRange(
+  reference: Date,
+  cutoff?: Date,
+): { from: Date; to: Date } {
   const from = addUtcMonths(
     startOfUtcMonth(reference),
     -(EVOLUTION_MONTHS - 1),
   );
-  const to = new Date(
-    Date.UTC(
-      reference.getUTCFullYear(),
-      reference.getUTCMonth() + 1,
-      0,
-      23,
-      59,
-      59,
-      999,
-    ),
-  );
+  const to = cutoff ?? addUtcMonths(startOfUtcMonth(reference), 1);
   return { from, to };
 }
 
@@ -135,10 +128,13 @@ export class GetFinancialDashboardUseCase {
     const filter = { from: input.from, to: input.to };
 
     if (input.format === "csv") {
-      const rows = await this.deps.transactions.listStatement({
+      const fetchedRows = await this.deps.transactions.listStatement({
         ...statementFilters(input),
-        limit: CSV_EXPORT_LIMIT,
+        limit: CSV_EXPORT_LIMIT + 1,
       });
+      const truncated = fetchedRows.length > CSV_EXPORT_LIMIT;
+      const limitReached = fetchedRows.length >= CSV_EXPORT_LIMIT;
+      const rows = fetchedRows.slice(0, CSV_EXPORT_LIMIT);
       this.logGenerated(
         input.format,
         new Set(rows.map(({ transaction }) => transaction.orderId)).size,
@@ -176,22 +172,32 @@ export class GetFinancialDashboardUseCase {
         format: "csv",
         filename: `extrato-financeiro-${new Date().toISOString().slice(0, 10)}.csv`,
         csv: [header, ...csvRows].join("\n"),
+        truncated,
+        limitReached,
+        limit: CSV_EXPORT_LIMIT,
       });
     }
 
     const reference = input.to ?? (this.deps.now?.() ?? new Date());
-    const range = evolutionRange(reference);
-    const [ordersSummary, refundedCents, paidBuckets, refundedBuckets, rows] =
-      await Promise.all([
-        this.deps.orders.summarizeForDashboard(filter),
-        this.deps.transactions.sumRefundedCents(filter),
-        this.deps.orders.summarizeMonthlyPaidRevenue(range),
-        this.deps.transactions.summarizeMonthlyRefundedCents(range),
-        this.deps.transactions.listStatement({
-          ...statementFilters(input),
-          limit: STATEMENT_RECENT_LIMIT,
-        }),
-      ]);
+    const range = evolutionRange(reference, input.to);
+    const [
+      ordersSummary,
+      refundedCents,
+      paidBuckets,
+      refundedBuckets,
+      fetchedRows,
+    ] = await Promise.all([
+      this.deps.orders.summarizeForDashboard(filter),
+      this.deps.transactions.sumRefundedCents(filter),
+      this.deps.orders.summarizeMonthlyPaidRevenue(range),
+      this.deps.transactions.summarizeMonthlyRefundedCents(range),
+      this.deps.transactions.listStatement({
+        ...statementFilters(input),
+        limit: STATEMENT_RECENT_LIMIT + 1,
+      }),
+    ]);
+    const statementTruncated = fetchedRows.length > STATEMENT_RECENT_LIMIT;
+    const rows = fetchedRows.slice(0, STATEMENT_RECENT_LIMIT);
 
     const { grossCents, receivableCents, paidOrders, revenueByOrigin } =
       ordersSummary;
@@ -226,6 +232,8 @@ export class GetFinancialDashboardUseCase {
           paidBuckets,
           refundedBuckets,
         ),
+        statementLimit: STATEMENT_RECENT_LIMIT,
+        statementTruncated,
         statement: buildStatement(rows),
       },
     });

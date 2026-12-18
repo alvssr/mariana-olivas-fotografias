@@ -202,6 +202,14 @@ export function orderItemToRow(
   };
 }
 
+function persistedEmail(raw: string): Email {
+  try {
+    return Email.create(raw);
+  } catch {
+    return Email.reconstitute(raw);
+  }
+}
+
 export function orderFromRow(
   row: OrderRow,
   items: readonly OrderItemRow[],
@@ -219,7 +227,7 @@ export function orderFromRow(
         quantity: item.quantity,
       }),
     ),
-    clientEmail: row.clientEmail ? Email.create(row.clientEmail) : undefined,
+    clientEmail: row.clientEmail ? persistedEmail(row.clientEmail) : undefined,
     galleryId: row.galleryId ?? undefined,
     photoIds: row.photoIds ?? [],
     paymentMethod: (row.paymentMethod as PaymentMethod | null) ?? undefined,

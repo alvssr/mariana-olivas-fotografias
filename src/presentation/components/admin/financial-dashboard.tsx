@@ -81,9 +81,18 @@ export function FinancialDashboardView({
     (origin) => origin.origin === "EXTRA_PHOTOS",
   );
   const donutSegments = buildOriginSegments(dashboard.revenueByOrigin);
-  const { bars, maxCents } = buildMonthlyRevenueBars(
+  const { bars, peakMagnitude } = buildMonthlyRevenueBars(
     dashboard.monthlyNetRevenue,
   );
+  const evolutionTopY = EVOLUTION_CHART.baselineY - EVOLUTION_CHART.height;
+  const evolutionBottomY = EVOLUTION_CHART.baselineY + EVOLUTION_CHART.height;
+  const gridLines = [
+    evolutionTopY,
+    evolutionTopY + EVOLUTION_CHART.height / 2,
+    EVOLUTION_CHART.baselineY,
+    EVOLUTION_CHART.baselineY + EVOLUTION_CHART.height / 2,
+    evolutionBottomY,
+  ];
 
   return (
     <AdminShell
@@ -131,7 +140,8 @@ export function FinancialDashboardView({
                   Evolução de Receita
                 </h2>
                 <p className="font-body text-body-sm text-on-surface-muted">
-                  Últimos 6 meses · Receita líquida
+                  Últimos 6 meses · Receita líquida · Estornos contabilizados
+                  no mês de criação da cobrança
                 </p>
               </div>
               <Badge tone="soft">
@@ -146,7 +156,7 @@ export function FinancialDashboardView({
                 role="img"
                 aria-label="Gráfico de barras da evolução da receita líquida mensal"
               >
-                {[20, 70, 120, 170].map((y) => (
+                {gridLines.map((y) => (
                   <line
                     key={y}
                     x1="40"
@@ -157,8 +167,33 @@ export function FinancialDashboardView({
                     strokeWidth="1"
                   />
                 ))}
-                <text x="0" y="24" fill="#5C6661" fontSize="9">
-                  {maxCents > 0 ? formatCents(maxCents) : "R$ 0,00"}
+                <text
+                  x="0"
+                  y={evolutionTopY - 8}
+                  fill="#5C6661"
+                  fontSize="9"
+                >
+                  {peakMagnitude > 0
+                    ? `+${formatCents(peakMagnitude)}`
+                    : "R$ 0,00"}
+                </text>
+                <text
+                  x="0"
+                  y={EVOLUTION_CHART.baselineY + 3}
+                  fill="#5C6661"
+                  fontSize="9"
+                >
+                  R$ 0,00
+                </text>
+                <text
+                  x="0"
+                  y={evolutionBottomY + 14}
+                  fill="#5C6661"
+                  fontSize="9"
+                >
+                  {peakMagnitude > 0
+                    ? formatCents(-peakMagnitude)
+                    : "R$ 0,00"}
                 </text>
                 {bars.map((bar) => (
                   <g key={bar.month}>
@@ -171,7 +206,11 @@ export function FinancialDashboardView({
                         rx="2"
                         fill={bar.netCents < 0 ? "#9EA7AD" : "#1B3B2B"}
                       >
-                        <title>{`${bar.label}: ${bar.netFormatted}`}</title>
+                        <title>{`${bar.label}: ${bar.netFormatted}${
+                          bar.netCents < 0
+                            ? " · estorno contabilizado no mês de criação da cobrança"
+                            : ""
+                        }`}</title>
                       </rect>
                     ) : null}
                     <text
@@ -187,6 +226,10 @@ export function FinancialDashboardView({
                 ))}
               </svg>
             </div>
+            <p className="font-body text-body-sm text-on-surface-muted">
+              Estornos são contabilizados no mês de criação da cobrança
+              (created_at), conforme ADR-0005.
+            </p>
           </Card>
 
           <Card className="flex flex-col justify-between gap-gutter-md p-gutter-lg lg:col-span-5">
@@ -298,7 +341,11 @@ export function FinancialDashboardView({
           </Card>
         </section>
 
-        <FinancialStatement statement={dashboard.statement} />
+        <FinancialStatement
+          statement={dashboard.statement}
+          statementLimit={dashboard.statementLimit}
+          statementTruncated={dashboard.statementTruncated}
+        />
 
         <section className="overflow-hidden rounded-sm border border-border bg-surface">
           <div className="flex flex-col justify-between gap-gutter-md border-b border-border p-gutter-lg md:flex-row md:items-center">

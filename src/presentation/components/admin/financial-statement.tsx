@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FinancialDashboard } from "@/application/dtos/admin";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { Alert } from "../ui/alert";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
@@ -53,23 +54,55 @@ function buildCsvHref(status: string, method: string, origin: string): string {
 
 export function FinancialStatement({
   statement,
+  statementLimit = 100,
+  statementTruncated = false,
 }: {
   statement: FinancialDashboard["statement"];
+  statementLimit?: number;
+  statementTruncated?: boolean;
 }) {
   const [status, setStatus] = useState("");
   const [method, setMethod] = useState("");
   const [origin, setOrigin] = useState("");
+  const [entries, setEntries] = useState(statement);
+  const [limit, setLimit] = useState(statementLimit);
+  const [truncated, setTruncated] = useState(statementTruncated);
+  const [failed, setFailed] = useState(false);
 
-  const filtered = useMemo(
-    () =>
-      statement.filter(
-        (entry) =>
-          (!status || entry.status === status) &&
-          (!method || entry.method === method) &&
-          (!origin || entry.origin === origin),
-      ),
-    [statement, status, method, origin],
-  );
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (method) params.set("method", method);
+    if (origin) params.set("origin", origin);
+    const query = params.toString();
+
+    fetch(`/api/admin/dashboard${query ? `?${query}` : ""}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`dashboard:${response.status}`);
+        }
+        return (await response.json()) as FinancialDashboard;
+      })
+      .then((dashboard) => {
+        if (!active) return;
+        setEntries(dashboard.statement);
+        setLimit(dashboard.statementLimit);
+        setTruncated(dashboard.statementTruncated);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [status, method, origin]);
+
   const csvHref = buildCsvHref(status, method, origin);
 
   return (
@@ -133,6 +166,24 @@ export function FinancialStatement({
         </div>
       </div>
 
+      {truncated || failed ? (
+        <div className="flex flex-col gap-2 border-b border-border px-gutter-lg py-3">
+          {truncated ? (
+            <Alert tone="info" title="Exibição limitada">
+              Exibindo apenas as {limit} movimentações mais recentes para os
+              filtros selecionados. Refine os filtros ou exporte o CSV para
+              consultar o histórico completo.
+            </Alert>
+          ) : null}
+          {failed ? (
+            <Alert tone="error">
+              Não foi possível atualizar o extrato com os filtros selecionados.
+              Tente novamente.
+            </Alert>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
@@ -146,7 +197,7 @@ export function FinancialStatement({
             </tr>
           </thead>
           <tbody className="divide-y divide-border font-body text-body-md">
-            {filtered.length === 0 ? (
+            {entries.length === 0 ? (
               <tr>
                 <td
                   colSpan={6}
@@ -156,7 +207,7 @@ export function FinancialStatement({
                 </td>
               </tr>
             ) : (
-              filtered.map((entry) => (
+              entries.map((entry) => (
                 <tr key={entry.id} className="hover:bg-background">
                   <td className="px-gutter-lg py-3.5 text-on-surface-muted tabular-nums">
                     {dateFormatter.format(new Date(entry.createdAt))}

@@ -55,6 +55,14 @@ function inRange(date: Date, filter?: { from?: Date; to?: Date }): boolean {
   return true;
 }
 
+function inExclusiveRange(
+  date: Date,
+  range: { from: Date; to: Date },
+): boolean {
+  const time = date.getTime();
+  return time >= range.from.getTime() && time < range.to.getTime();
+}
+
 function utcMonthKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
@@ -69,7 +77,7 @@ export class InMemoryQuoteRequestRepository
   }
 
   async findByEmail(email: string): Promise<QuoteRequest[]> {
-    const target = Email.create(email).value;
+    const target = Email.reconstitute(email).value;
     return [...this.items.values()].filter(
       (quote) => quote.email.value === target,
     );
@@ -370,7 +378,7 @@ export class InMemoryOrderRepository
   }
 
   async findByClientEmail(email: string): Promise<Order[]> {
-    const target = Email.create(email).value;
+    const target = Email.reconstitute(email).value;
     return [...this.items.values()].filter(
       (order) => order.clientEmail?.value === target,
     );
@@ -413,7 +421,7 @@ export class InMemoryOrderRepository
   }): Promise<MonthlyRevenueTotals[]> {
     const totals = new Map<string, number>();
     for (const order of this.items.values()) {
-      if (!order.paidAt || !inRange(order.paidAt, range)) continue;
+      if (!order.paidAt || !inExclusiveRange(order.paidAt, range)) continue;
       const month = utcMonthKey(order.paidAt);
       totals.set(month, (totals.get(month) ?? 0) + order.total.toCents());
     }
@@ -523,7 +531,7 @@ export class InMemoryTransactionRepository
     for (const transaction of this.items.values()) {
       if (
         transaction.status !== TransactionStatus.REFUNDED ||
-        !inRange(transaction.createdAt, range)
+        !inExclusiveRange(transaction.createdAt, range)
       ) {
         continue;
       }

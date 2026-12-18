@@ -286,8 +286,127 @@ describe("GetFinancialDashboardUseCase", () => {
     expect(monthlyRefunded).toHaveBeenCalledTimes(1);
     expect(monthlyPaid.mock.calls[0]![0]).toEqual({
       from: new Date("2025-12-01T00:00:00.000Z"),
-      to: new Date("2026-05-31T23:59:59.999Z"),
+      to: FIXED_NOW,
     });
+  });
+
+  it("aplica filtros no banco na consulta JSON mesmo com mais de 100 transações", async () => {
+    const harness = createHarness();
+    const useCase = new GetFinancialDashboardUseCase({
+      orders: harness.repositories.orders,
+      transactions: harness.repositories.transactions,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    harness.repositories.orders.seed(aPaidOrder({ id: "order-pix" }));
+    const cardTransactions = Array.from({ length: 100 }, (_, index) => {
+      const transaction = aTransaction({
+        id: `tx-card-${index}`,
+        orderId: "order-pix",
+        method: PaymentMethod.CREDIT_CARD,
+        externalId: `pay-card-${index}`,
+        createdAt: new Date(FIXED_NOW.getTime() + (index + 1) * 60_000),
+      });
+      transaction.markPaid(FIXED_NOW);
+      return transaction;
+    });
+    const olderPix = aTransaction({
+      id: "tx-pix-old",
+      orderId: "order-pix",
+      method: PaymentMethod.PIX,
+      externalId: "pay-pix-old",
+      createdAt: new Date(FIXED_NOW.getTime() - 60_000),
+    });
+    olderPix.markPaid(FIXED_NOW);
+    harness.repositories.transactions.seed(...cardTransactions, olderPix);
+
+    const unfiltered = await useCase.execute({ format: "json" });
+    if (unfiltered.format !== "json") throw new Error("formato inesperado");
+    expect(unfiltered.dashboard.statement).toHaveLength(100);
+    expect(unfiltered.dashboard.statementTruncated).toBe(true);
+    expect(unfiltered.dashboard.statement.map((entry) => entry.id)).not.toContain(
+      "tx-pix-old",
+    );
+
+    const filtered = await useCase.execute({
+      format: "json",
+      method: PaymentMethod.PIX,
+    });
+    if (filtered.format !== "json") throw new Error("formato inesperado");
+    expect(filtered.dashboard.statement).toHaveLength(1);
+    expect(filtered.dashboard.statement[0]).toMatchObject({
+      id: "tx-pix-old",
+      method: PaymentMethod.PIX,
+    });
+  });
+
+  it("respeita o instante exato de to na evolução mensal", async () => {
+    const harness = createHarness();
+    const useCase = new GetFinancialDashboardUseCase({
+      orders: harness.repositories.orders,
+      transactions: harness.repositories.transactions,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    const before = anOrder({
+      id: "order-before-to",
+      createdAt: new Date("2026-04-01T12:00:00.000Z"),
+    });
+    before.requestPayment(PaymentMethod.PIX);
+    before.confirmPayment(new Date("2026-05-10T11:59:59.999Z"));
+    const after = anOrder({
+      id: "order-after-to",
+      createdAt: new Date("2026-04-01T12:00:00.000Z"),
+    });
+    after.requestPayment(PaymentMethod.PIX);
+    after.confirmPayment(new Date("2026-05-10T12:00:01.000Z"));
+    harness.repositories.orders.seed(before, after);
+
+    const output = await useCase.execute({
+      format: "json",
+      to: new Date("2026-05-10T12:00:00.000Z").toISOString(),
+    });
+    if (output.format !== "json") throw new Error("formato inesperado");
+    const may = output.dashboard.monthlyNetRevenue.find(
+      (month) => month.month === "2026-05",
+    );
+    expect(may?.netCents).toBe(5000);
+  });
+
+  it("usa limite superior exclusivo no início do mês seguinte", async () => {
+    const { harness, useCase } = setup();
+    const monthlyPaid = vi.spyOn(
+      harness.repositories.orders,
+      "summarizeMonthlyPaidRevenue",
+    );
+    const monthlyRefunded = vi.spyOn(
+      harness.repositories.transactions,
+      "summarizeMonthlyRefundedCents",
+    );
+
+    await useCase.execute({ format: "json" });
+
+    const expectedRange = {
+      from: new Date("2025-12-01T00:00:00.000Z"),
+      to: new Date("2026-06-01T00:00:00.000Z"),
+    };
+    expect(monthlyPaid.mock.calls[0]![0]).toEqual(expectedRange);
+    expect(monthlyRefunded.mock.calls[0]![0]).toEqual(expectedRange);
+
+    const boundaryHarness = createHarness();
+    const mayBoundary = anOrder({ id: "order-may-boundary" });
+    mayBoundary.requestPayment(PaymentMethod.PIX);
+    mayBoundary.confirmPayment(new Date("2026-05-31T23:59:59.999Z"));
+    const juneBoundary = anOrder({ id: "order-june-boundary" });
+    juneBoundary.requestPayment(PaymentMethod.PIX);
+    juneBoundary.confirmPayment(new Date("2026-06-01T00:00:00.000Z"));
+    boundaryHarness.repositories.orders.seed(mayBoundary, juneBoundary);
+
+    const buckets =
+      await boundaryHarness.repositories.orders.summarizeMonthlyPaidRevenue(
+        expectedRange,
+      );
+    expect(buckets).toEqual([{ month: "2026-05", cents: 5000 }]);
   });
 });
 
@@ -645,6 +764,34 @@ describe("AnonymizeCustomerDataUseCase", () => {
     expect(quote.clientName).toBe("Cliente anonimizado");
     expect(quote.email.value).toMatch(/@example\.invalid$/);
     expect(quote.message).toBe("");
+    expect(harness.repositories.orders.all()[0]!.clientEmail).toBeNull();
+  });
+
+  it("anonimiza solicitação por ID com e-mail legado e pedidos relacionados", async () => {
+    const harness = createHarness();
+    const legacyEmail = Email.reconstitute(".ana@example.com");
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({ id: "quote-legacy", email: legacyEmail }),
+    );
+    harness.repositories.orders.seed(
+      aPaidOrder({ id: "order-legacy", clientEmail: legacyEmail }),
+    );
+    const useCase = new AnonymizeCustomerDataUseCase({
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+      idFactory: harness.idFactory,
+    });
+
+    const output = await useCase.execute({ quoteRequestId: "quote-legacy" });
+
+    expect(output).toEqual({
+      anonymizedQuoteRequests: 1,
+      anonymizedOrders: 1,
+    });
+    const quote = harness.repositories.quoteRequests.all()[0]!;
+    expect(quote.clientName).toBe("Cliente anonimizado");
+    expect(quote.email.value).toMatch(/@example\.invalid$/);
+    expect(quote.email.value).not.toBe(".ana@example.com");
     expect(harness.repositories.orders.all()[0]!.clientEmail).toBeNull();
   });
 });

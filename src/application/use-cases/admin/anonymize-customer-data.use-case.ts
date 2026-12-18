@@ -43,6 +43,7 @@ export class AnonymizeCustomerDataUseCase {
         emails.add(Email.create(input.email).value);
       }
       for (const quote of quotes.values()) {
+        // Mantém o endereço persistido (inclusive legado) para buscar registros relacionados.
         emails.add(quote.email.value);
       }
 

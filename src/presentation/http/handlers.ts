@@ -130,6 +130,9 @@ export const dashboard = route(async (deps, request) => {
       "Cache-Control": "no-store",
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${result.filename}"`,
+      "X-Export-Limit": String(result.limit),
+      "X-Export-Truncated": String(result.truncated),
+      "X-Export-Limit-Reached": String(result.limitReached),
     },
   });
 }, true);
