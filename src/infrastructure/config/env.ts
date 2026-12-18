@@ -35,7 +35,7 @@ export const envSchema = z.object({
   // Gateway de pagamentos (Asaas)
   ASAAS_API_KEY: z.string().min(1),
   ASAAS_WEBHOOK_SECRET: z.string().min(1),
-  ASAAS_BASE_URL: z.url().default("https://api-sandbox.asaas.com/v3"),
+  ASAAS_BASE_URL: z.string().transform((url) => url.replace(/\/$/, "")).pipe(z.enum(["https://api-sandbox.asaas.com/v3", "https://api.asaas.com/v3"])).default("https://api-sandbox.asaas.com/v3"),
 });
 
 const runtimeEnvSchema = envSchema.refine((env) => env.S3_ENDPOINT || env.R2_ACCOUNT_ID, {

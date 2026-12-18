@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "../ui/phone-input";
+
 import { useState, type FormEvent } from "react";
 import {
   createQuoteRequestInputSchema,
@@ -688,21 +690,16 @@ export function QuoteForm() {
                 required
                 maxLength={254}
               />
-              <Input
+              <PhoneInput
                 label="Telefone / WhatsApp"
                 name="phone"
-                type="tel"
                 value={values.phone}
-                onChange={(event) =>
-                  updateValue("phone", event.target.value, "phone")
-                }
+                onValueChange={(value) => updateValue("phone", value, "phone")}
                 onBlur={() => validateContactOnBlur("phone")}
-                autoComplete="tel"
                 placeholder="(11) 91234-5678"
                 hint="Com DDD."
                 error={errors.phone}
                 required
-                maxLength={20}
               />
             </div>
 

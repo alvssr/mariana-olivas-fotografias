@@ -6,7 +6,9 @@ import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { dateInputSchema, idSchema } from "./common";
-import { galleryPinSchema } from "./galleries";
+import { GalleryPin } from "@/domain/value-objects/gallery-pin";
+
+const newPinSchema = z.string().refine(GalleryPin.isValid, "Use 6 ou mais caracteres alfanuméricos, evitando repetições e sequências.");
 import { quoteRequestStatusSchema } from "./quotes";
 
 export const financialDashboardInputSchema = z
@@ -211,16 +213,17 @@ export const createGalleryInputSchema = z
     title: z.string().trim().min(2, "Título muito curto.").max(120),
     type: z.enum(GalleryType),
     includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    discountPercent: z.number().int().min(0).max(99).optional(),
     extraPhotoUnitPriceCents: z.coerce
       .number()
       .int()
       .min(0)
       .max(100_000_000),
-    pin: galleryPinSchema.optional(),
+    pin: newPinSchema.optional(),
   })
   .refine(
     (value) => value.type !== GalleryType.PRIVATE || Boolean(value.pin),
-    { message: "Galeria privada exige PIN de 4 a 6 dígitos.", path: ["pin"] },
+    { message: "Galeria privada exige PIN de pelo menos 6 caracteres alfanuméricos.", path: ["pin"] },
   )
   .refine(
     (value) =>
@@ -240,6 +243,7 @@ export const createGalleryOutputSchema = z.object({
   status: z.enum(GalleryStatus),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  discountPercent: z.number().int().default(0),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
 });
@@ -252,13 +256,14 @@ export const updateGalleryInputSchema = z
     title: z.string().trim().min(2, "Título muito curto.").max(120).optional(),
     type: z.enum(GalleryType).optional(),
     includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    discountPercent: z.number().int().min(0).max(99).optional(),
     extraPhotoUnitPriceCents: z.coerce
       .number()
       .int()
       .min(0)
       .max(100_000_000)
       .optional(),
-    pin: galleryPinSchema.optional(),
+    pin: z.preprocess((value) => value === "" ? undefined : value, newPinSchema.optional()),
   })
   .refine(
     (value) =>
@@ -266,6 +271,7 @@ export const updateGalleryInputSchema = z
       value.type !== undefined ||
       value.includedPhotos !== undefined ||
       value.extraPhotoUnitPriceCents !== undefined ||
+      value.discountPercent !== undefined ||
       value.pin !== undefined,
     { message: "Informe ao menos um campo para atualizar." },
   );
@@ -283,6 +289,7 @@ export const adminGallerySummarySchema = z.object({
   status: z.enum(GalleryStatus),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  discountPercent: z.number().int().default(0),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   photoCount: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),

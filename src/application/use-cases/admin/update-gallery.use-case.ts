@@ -38,6 +38,7 @@ export class UpdateGalleryUseCase {
       type: input.type,
       pinHash,
       includedPhotos: input.includedPhotos,
+      discountPercent: input.discountPercent,
       extraPhotoUnitPrice:
         input.extraPhotoUnitPriceCents !== undefined
           ? Money.fromCents(input.extraPhotoUnitPriceCents)
@@ -60,6 +61,7 @@ export class UpdateGalleryUseCase {
       status: gallery.status,
       isPrivate: gallery.isPrivate,
       includedPhotos: gallery.includedPhotos,
+      discountPercent: gallery.discountPercent,
       extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
       createdAt: gallery.createdAt.toISOString(),
     });

@@ -1,3 +1,5 @@
+import { quotePhoneSchema } from "./quotes";
+import { Phone } from "@/domain/value-objects/phone";
 import { z } from "zod";
 import {
   downloadTokenSchema,
@@ -51,6 +53,8 @@ export const purchasePublicPhotosInputSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
   downloadToken: downloadTokenSchema,
   paymentMethod: paymentMethodSchema,
+  phone: quotePhoneSchema.transform((value) => Phone.create(value).value).optional(),
+  cpfCnpj: z.string().regex(/^(?:\d{11}|\d{14})$/).optional(),
   clientEmail: z.email().optional(),
 });
 

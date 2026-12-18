@@ -7,6 +7,7 @@ import { galleryPinSchema } from "@/application/dtos/galleries";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { NotFoundError, RateLimitExceededError } from "@/application/errors/application-error";
+import { GetGalleryDetailsUseCase } from "@/application/use-cases/galleries/get-gallery-details.use-case";
 import { UnlockGalleryByPinUseCase } from "@/application/use-cases/galleries/unlock-gallery-by-pin.use-case";
 import { FinalizeSelectionCheckoutUseCase } from "@/application/use-cases/galleries/finalize-selection-checkout.use-case";
 import { RequestOriginalDownloadUseCase } from "@/application/use-cases/galleries/request-original-download.use-case";
@@ -18,11 +19,11 @@ import {
 } from "../../../support/in-memory";
 
 describe("Formato do PIN de álbum", () => {
-  it.each(["0194", "01948", "019482"])("aceita %s preservando zeros à esquerda", (pin) => {
+  it.each(["0194", "01948", "019482", "DomPizza7"])("aceita %s preservando zeros à esquerda", (pin) => {
     expect(galleryPinSchema.parse(pin)).toBe(pin);
   });
 
-  it.each(["123", "1234567", "12a4", "12-4", "12 4", " 1234", "1234 ", "1234\n", "１２３４", 1234])(
+  it.each(["123", "12345!", "12a4", "12-4", "12 4", " 1234", "1234 ", "1234\n", "１２３４", 1234])(
     "rejeita %j no cliente e no servidor",
     async (pin) => {
       expect(galleryPinSchema.safeParse(pin).success).toBe(false);
@@ -42,6 +43,19 @@ describe("Formato do PIN de álbum", () => {
 });
 
 describe("UnlockGalleryByPinUseCase", () => {
+  it("carrega somente as prévias do ID desbloqueado pelo nome", async () => {
+    const harness = createHarness();
+    const galleries = harness.repositories.galleries;
+    galleries.seedGallery(aDeliveredGallery({ title: "Dom Pizzaria", pinHash: await harness.hasher.hash("Dom007") }));
+    galleries.seedPhotos(aPhoto(), aPhoto({ id: "outra", galleryId: "outro" }));
+    const deps = { ...harness, galleries };
+    const { galleryId } = await new UnlockGalleryByPinUseCase(deps)
+      .executeByEventName({ eventName: "Dom Pizzaria", pin: "Dom007" });
+    const details = await new GetGalleryDetailsUseCase(deps).execute({ galleryId, pin: "Dom007" });
+    expect(details.items).toHaveLength(1);
+    expect(details.items[0]).toMatchObject({ photoId: "photo-1", previewUrl: expect.stringContaining("/previews/IMG_0001.jpg") });
+  });
+
   it("abre álbum privado pelo nome do evento somente com o PIN correspondente", async () => {
     const harness = createHarness();
     harness.repositories.galleries.seedGallery(aDeliveredGallery({ title: "Formatura de João" }));
@@ -173,6 +187,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     const output = await useCase.execute({
       galleryId: "gallery-1",
       photoIds: ["photo-1", "photo-2", "photo-3"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "selection-key-0001",
       paymentMethod: "PIX",
     });
@@ -193,6 +209,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     const output = await useCase.execute({
       galleryId: "gallery-1",
       photoIds: ["photo-1", "photo-2"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "selection-key-0002",
       paymentMethod: "PIX",
     });
@@ -207,6 +225,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     const input = {
       galleryId: "gallery-1",
       photoIds: ["photo-1", "photo-2", "photo-3"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "selection-key-0003",
       paymentMethod: "PIX" as const,
     };
@@ -230,6 +250,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
       useCase.execute({
         galleryId: "gallery-1",
         photoIds: ["foreign"],
+        phone: "11987654321",
+        cpfCnpj: "00000000000",
         idempotencyKey: "selection-key-0004",
         paymentMethod: "PIX",
       }),

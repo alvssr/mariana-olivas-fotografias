@@ -105,6 +105,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_public_photo_rights_by_order.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0004_album_discount.sql
 ```
 
 No PowerShell:
@@ -115,6 +116,7 @@ psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
 psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_public_photo_rights_by_order.sql
+psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0004_album_discount.sql
 ```
 
 Execute `npm run seed` se quiser carregar os dados de demonstração. O [seed](src/infrastructure/db/seed.ts) preserva registros existentes e grava referências de mídia. Adicione os arquivos ao R2 para exercitar a entrega dos originais. Inicie o servidor com `npm run dev` e abra `http://localhost:3000`.

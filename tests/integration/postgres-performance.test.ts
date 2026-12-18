@@ -35,7 +35,7 @@ describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQ
     await client.query("BEGIN");
     await client.query(`CREATE SCHEMA ${namespace}`);
     await client.query(`SET LOCAL search_path TO ${namespace}`);
-    for (const migration of ["0000_init.sql", "0001_public_download_token.sql", "0002_gallery_original_access.sql"]) {
+    for (const migration of ["0000_init.sql", "0001_public_download_token.sql", "0002_gallery_original_access.sql", "0004_album_discount.sql"]) {
       const sql = await readFile(new URL(`../../drizzle/${migration}`, import.meta.url), "utf8");
       // Keep the test-owned transaction when a migration includes its own boundaries.
       await client.query(sql.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""));

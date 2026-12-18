@@ -88,6 +88,8 @@ describe("PurchasePublicPhotosUseCase", () => {
     const output = await useCase.execute({
       galleryId: "gallery-public",
       photoIds: ["p1", "p2"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "public-key-0001",
       downloadToken: "a".repeat(64),
       paymentMethod: "CREDIT_CARD",
@@ -106,6 +108,8 @@ describe("PurchasePublicPhotosUseCase", () => {
     const input = {
       galleryId: "gallery-public",
       photoIds: ["p1"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "public-key-0002",
       downloadToken: "b".repeat(64),
       paymentMethod: "PIX" as const,

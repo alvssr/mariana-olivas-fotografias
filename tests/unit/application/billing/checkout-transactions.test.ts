@@ -16,7 +16,7 @@ function latch() {
 
 const deposit = { proposalId: "proposal-1", paymentMethod: "PIX", idempotencyKey: "deposit-key" };
 const selection = {
-  galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX", idempotencyKey: "selection-key",
+  galleryId: "gallery-1", photoIds: ["photo-1"], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX", idempotencyKey: "selection-key",
 };
 
 function publicCheckout() {

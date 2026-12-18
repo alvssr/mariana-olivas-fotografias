@@ -40,7 +40,7 @@ export class ListPublicGalleriesUseCase {
           galleryId: gallery.id,
           title: gallery.title,
           status: gallery.status,
-          extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+          extraPhotoUnitPriceCents: gallery.saleUnitPrice.toCents(),
           createdAt: gallery.createdAt.toISOString(),
           coverPreviewUrl: signed?.url ?? null,
           coverPreviewExpiresAt: signed ? signed.expiresAt.toISOString() : null,

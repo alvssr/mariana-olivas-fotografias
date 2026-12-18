@@ -77,6 +77,7 @@ export const galleries = pgTable("galleries", {
   status: text("status").notNull(),
   pinHash: text("pin_hash"),
   includedPhotos: integer("included_photos").notNull().default(0),
+  discountPercent: integer("discount_percent").notNull().default(0),
   extraPhotoUnitPriceCents: bigint("extra_photo_unit_price_cents", {
     mode: "number",
   })

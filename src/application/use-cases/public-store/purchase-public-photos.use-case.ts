@@ -48,7 +48,9 @@ export class PurchasePublicPhotosUseCase {
       scope: SCOPE,
       key: input.idempotencyKey,
       exclusiveResource: input.downloadToken,
-      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, input.downloadToken],
+      phone: input.phone,
+      cpfCnpj: input.cpfCnpj,
+      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, input.downloadToken, ...(input.phone || input.cpfCnpj ? [input.phone, input.cpfCnpj] : [])],
       parseOutput: (value) => purchasePublicPhotosOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       beforeRetry: async (tx) => { await loadActiveGallery(tx); },
@@ -62,7 +64,7 @@ export class PurchasePublicPhotosUseCase {
             "O álbum estará disponível para compra quando for liberado para entrega.",
           );
         }
-        if (!gallery.extraPhotoUnitPrice.isPositive()) {
+        if (!gallery.saleUnitPrice.isPositive()) {
           throw new BusinessRuleError(
             "Preço unitário da foto não configurado para a galeria.",
           );
@@ -78,7 +80,10 @@ export class PurchasePublicPhotosUseCase {
           );
         }
 
-        const amount = gallery.extraPhotoUnitPrice.multiply(photos.length);
+        const amount = gallery.saleUnitPrice.multiply(photos.length);
+        if (!input.phone || !input.cpfCnpj) {
+          throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
+        }
         const orderId = idFactory("order");
         const order = Order.create({
           id: orderId,
@@ -89,7 +94,7 @@ export class PurchasePublicPhotosUseCase {
             OrderItem.create({
               id: idFactory("item"),
               description: `Fotos do álbum — ${gallery.title}`,
-              unitPrice: gallery.extraPhotoUnitPrice,
+              unitPrice: gallery.saleUnitPrice,
               quantity: photos.length,
             }),
           ],

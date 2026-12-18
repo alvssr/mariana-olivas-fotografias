@@ -1,5 +1,8 @@
 "use client";
 
+import { PhoneInput } from "../ui/phone-input";
+import { quotePhoneSchema } from "@/application/dtos/quotes";
+
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -68,12 +71,14 @@ export function PublicStore() {
   const [cart, setCart] = useState<Set<string>>(() => new Set());
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
+  const [phone, setPhone] = useState("");
+  const [cpfCnpj, setCpfCnpj] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutResult, setCheckoutResult] =
     useState<PurchasePublicPhotosOutput | null>(null);
-  const [downloadCode, setDownloadCode] = useState("");
+  const [downloadTokens, setDownloadTokens] = useState<Record<string, string>>({});
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadLink, setDownloadLink] = useState<{ photoId: string; url: string } | null>(null);
@@ -157,6 +162,15 @@ export function PublicStore() {
       if (!parsed.success) {
         throw new Error("Resposta inesperada ao carregar as fotos do álbum.");
       }
+      const tokens: Record<string, string> = {};
+      for (const photo of parsed.data.items) {
+        const key = "album-download:" + album.galleryId + ":" + photo.photoId;
+        let saved: string | null = null;
+        try { saved = sessionStorage.getItem(key); } catch { /* Armazenamento desativado no navegador. */ }
+        const token = downloadTokenSchema.safeParse(saved);
+        if (token.success) tokens[photo.photoId] = token.data;
+      }
+      setDownloadTokens(tokens);
       setPhotos(parsed.data.items);
       setPhotosTitle(parsed.data.galleryTitle);
     } catch (error) {
@@ -242,13 +256,20 @@ export function PublicStore() {
   const unitPriceCents = selectedAlbum?.extraPhotoUnitPriceCents ?? 0;
   const totalCents = cart.size * unitPriceCents;
   const cartPhotos = photos.filter((photo) => cart.has(photo.photoId));
-  const canRequestDownload = downloadTokenSchema.safeParse(downloadCode.trim()).success;
   const filteredAlbums = searchAlbumsByEventName(albums, query);
 
   async function handleCheckout() {
     if (!selectedAlbum) return;
     if (cart.size === 0) {
       setCheckoutError("Selecione ao menos uma foto para continuar.");
+      return;
+    }
+    if (!quotePhoneSchema.safeParse(phone).success) {
+      setCheckoutError("Informe um telefone válido com DDD.");
+      return;
+    }
+    if (!/^(?:\d{11}|\d{14})$/.test(cpfCnpj)) {
+      setCheckoutError("Informe o CPF ou CNPJ do pagador para a cobrança.");
       return;
     }
     const email = clientEmail.trim();
@@ -272,6 +293,8 @@ export function PublicStore() {
           photoIds: Array.from(cart),
           ...checkoutAttempt,
           paymentMethod,
+          phone,
+          cpfCnpj,
           ...(email ? { clientEmail: email } : {}),
         }),
       });
@@ -288,7 +311,14 @@ export function PublicStore() {
         return;
       }
       setCheckoutResult(parsed.data);
-      setDownloadCode(checkoutAttempt.downloadToken);
+      const tokens = { ...downloadTokens };
+      for (const photoId of cart) {
+        tokens[photoId] = checkoutAttempt.downloadToken;
+        try {
+          sessionStorage.setItem("album-download:" + selectedAlbum.galleryId + ":" + photoId, checkoutAttempt.downloadToken);
+        } catch { /* A autorização continua disponível na memória da página. */ }
+      }
+      setDownloadTokens(tokens);
       setDownloadLink(null);
       checkoutAttemptRef.current = null;
       setCart(new Set());
@@ -303,7 +333,7 @@ export function PublicStore() {
 
   async function prepareDownload(photoId: string) {
     if (!selectedAlbum) return;
-    const token = downloadTokenSchema.safeParse(downloadCode.trim());
+    const token = downloadTokenSchema.safeParse(downloadTokens[photoId]);
     if (!token.success) return;
     setDownloading(true);
     setDownloadError(null);
@@ -528,18 +558,6 @@ export function PublicStore() {
 
                 {!photosLoading && !photosError && photos.length > 0 ? (
                   <div className="mb-4">
-                    <Input
-                      label="Código de download"
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={downloading}
-                      value={downloadCode}
-                      onChange={(event) => {
-                        setDownloadCode(event.target.value);
-                        setDownloadLink(null);
-                        setDownloadError(null);
-                      }}
-                    />
                     {downloadError ? <Alert tone="error">{downloadError}</Alert> : null}
                   </div>
                 ) : null}
@@ -617,7 +635,7 @@ export function PublicStore() {
                             <ButtonLink href={downloadLink.url} target="_blank" rel="noopener noreferrer" size="sm">
                               Baixar original
                             </ButtonLink>
-                          ) : canRequestDownload ? (
+                          ) : downloadTokens[photo.photoId] ? (
                             <Button size="sm" variant="secondary" disabled={downloading} onClick={() => void prepareDownload(photo.photoId)}>
                               Solicitar original
                             </Button>
@@ -733,6 +751,9 @@ export function PublicStore() {
                     </div>
                   </fieldset>
 
+                  <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
+                  <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
+                    value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
                   <Input
                     label="E-mail para envio dos arquivos (opcional)"
                     name="storeClientEmail"
@@ -773,7 +794,7 @@ export function PublicStore() {
                         </ButtonLink>
                       ) : null}
                       <p className="font-body text-body-sm text-on-surface-muted">
-                        Guarde seu código de download. Use-o neste álbum após a confirmação do pagamento.
+                        Após a confirmação do pagamento, baixe suas fotos neste álbum.
                       </p>
                     </Alert>
                   ) : null}

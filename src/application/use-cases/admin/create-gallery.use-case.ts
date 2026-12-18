@@ -40,6 +40,7 @@ export class CreateGalleryUseCase {
       title: input.title,
       pinHash,
       includedPhotos,
+      discountPercent: input.discountPercent,
       extraPhotoUnitPrice: Money.fromCents(input.extraPhotoUnitPriceCents),
     });
 
@@ -60,6 +61,7 @@ export class CreateGalleryUseCase {
       status: gallery.status,
       isPrivate: gallery.isPrivate,
       includedPhotos: gallery.includedPhotos,
+      discountPercent: gallery.discountPercent,
       extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
       createdAt: gallery.createdAt.toISOString(),
     });

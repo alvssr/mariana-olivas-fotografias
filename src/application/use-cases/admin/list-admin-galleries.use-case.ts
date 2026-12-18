@@ -30,6 +30,7 @@ export class ListAdminGalleriesUseCase {
             status: gallery.status,
             isPrivate: gallery.isPrivate,
             includedPhotos: gallery.includedPhotos,
+            discountPercent: gallery.discountPercent,
             extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
             photoCount: await this.deps.galleries.countPhotos(gallery.id),
             createdAt: gallery.createdAt.toISOString(),

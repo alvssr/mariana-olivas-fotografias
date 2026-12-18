@@ -58,6 +58,18 @@ describe("HandlePaymentWebhookUseCase", () => {
     expect(harness.repositories.webhookEvents.all()).toHaveLength(1);
   });
 
+  it("conclui evento pendente uma vez ao reprocessar", async () => {
+    const { harness, useCase, confirmedInput } = setup();
+    await harness.repositories.webhookEvents.save({
+      id: "pending", provider: "asaas", eventType: confirmedInput.eventType,
+      gatewayEventId: confirmedInput.gatewayEventId, receivedAt: harness.now(), processedAt: null,
+    });
+    expect(await useCase.execute(confirmedInput)).toMatchObject({ processed: true });
+    expect(await useCase.execute(confirmedInput)).toMatchObject({ duplicate: true });
+    expect(harness.repositories.webhookEvents.all()).toHaveLength(1);
+    expect(harness.repositories.webhookEvents.all()[0]?.id).toBe("pending");
+  });
+
   it("ignora reenvio do mesmo gatewayEventId", async () => {
     const { harness, useCase, confirmedInput } = setup();
 

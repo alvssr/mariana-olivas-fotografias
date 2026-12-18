@@ -11,8 +11,7 @@ const NAV_ITEMS = [
   { label: "Como funciona", href: "/#como-funciona" },
   { label: "Depoimentos", href: "/#depoimentos" },
   { label: "Sobre", href: "/#sobre" },
-  { label: "Loja", href: "/loja" },
-  { label: "Galeria privada", href: "/galeria" },
+  { label: "Galeria", href: "/galeria" },
 ] as const;
 
 function MenuIcon() {
@@ -53,7 +52,6 @@ export function Header() {
 
   const isActive = (href: string) =>
     (href === "/portfolio" && pathname.startsWith("/portfolio")) ||
-    (href === "/loja" && pathname.startsWith("/loja")) ||
     (href === "/galeria" && pathname.startsWith("/galeria"));
 
   return (

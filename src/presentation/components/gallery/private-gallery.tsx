@@ -1,5 +1,8 @@
 "use client";
 
+import { PhoneInput } from "../ui/phone-input";
+import { quotePhoneSchema } from "@/application/dtos/quotes";
+
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -116,6 +119,8 @@ export function PrivateGallery({
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
+  const [phone, setPhone] = useState("");
+  const [cpfCnpj, setCpfCnpj] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
@@ -181,6 +186,17 @@ export function PrivateGallery({
           throw new Error("Resposta inesperada ao carregar a galeria.");
         }
         const data = parsed.data;
+        while (data.nextCursor) {
+          url.searchParams.set("cursor", data.nextCursor);
+          const next = await fetch(url, { cache: "no-store", headers: { "x-gallery-pin": pinToUse } });
+          if (!next.ok) throw new Error("Não foi possível carregar as demais fotos do álbum.");
+          const page = getGalleryDetailsOutputSchema.parse(await next.json());
+          if (page.galleryId !== data.galleryId || page.nextCursor === data.nextCursor) {
+            throw new Error("Resposta de paginação inválida.");
+          }
+          data.items.push(...page.items);
+          data.nextCursor = page.nextCursor;
+        }
         setGallery(data);
         setUnlockedPin(pinToUse);
         setPinError(null);
@@ -311,6 +327,15 @@ export function PrivateGallery({
       setCheckoutError("Selecione ao menos uma foto para finalizar.");
       return;
     }
+    const paidCheckout = selectedIds.size > gallery.remainingIncludedPhotos;
+    if (paidCheckout && !quotePhoneSchema.safeParse(phone).success) {
+      setCheckoutError("Informe um telefone válido com DDD.");
+      return;
+    }
+    if (paidCheckout && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj)) {
+      setCheckoutError("Informe o CPF ou CNPJ do pagador para a cobrança.");
+      return;
+    }
     const email = clientEmail.trim();
     if (email && !emailSchema.safeParse(email).success) {
       setCheckoutError("Informe um e-mail válido ou deixe o campo em branco.");
@@ -331,6 +356,7 @@ export function PrivateGallery({
           photoIds: Array.from(selectedIds),
           idempotencyKey: idempotencyKeyRef.current,
           paymentMethod,
+          ...(paidCheckout ? { phone, cpfCnpj } : {}),
           ...(email ? { clientEmail: email } : {}),
         }),
       });
@@ -461,7 +487,7 @@ export function PrivateGallery({
             label="PIN de acesso"
             name="pin"
             type={showPin ? "text" : "password"}
-            inputMode="numeric"
+            inputMode="text"
             autoComplete="one-time-code"
             value={pin}
             onChange={(event) => {
@@ -469,7 +495,7 @@ export function PrivateGallery({
               setPinError(null);
             }}
             error={pinError ?? undefined}
-            hint="Digite os 4 a 6 dígitos enviados pelo estúdio."
+            hint="Digite o PIN enviados pelo estúdio."
           />
           {rateLimitSeconds ? (
             <Alert tone="error" title="Muitas tentativas de PIN">
@@ -521,9 +547,6 @@ export function PrivateGallery({
           </p>
           <div className="flex flex-wrap gap-3">
             <ButtonLink href="/galeria">Tentar outro código</ButtonLink>
-            <ButtonLink href="/loja" variant="secondary">
-              Ver loja de álbuns
-            </ButtonLink>
           </div>
         </Card>
       </section>
@@ -944,7 +967,10 @@ export function PrivateGallery({
                   </div>
                 </fieldset>
 
-                <Input
+                <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
+                  <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
+                    value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
+                  <Input
                   label="E-mail para recibo (opcional)"
                   name="galleryClientEmail"
                   type="email"

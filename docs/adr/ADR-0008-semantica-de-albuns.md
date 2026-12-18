@@ -49,9 +49,7 @@ Regras:
 
 ### 4. PIN de álbum privado
 
-- Aceita **exclusivamente dígitos numéricos** (`0-9`).
-- Formato: 4 a 6 dígitos, rejeitando sequências e repetições fracas.
-- Letras, símbolos e espaços não são aceitos.
+- A criação e a troca exigem pelo menos 6 caracteres alfanuméricos, rejeitando sequências numéricas e repetições fracas. O desbloqueio preserva PINs numéricos legados.
 - O PIN é armazenado apenas como hash forte, comparado em tempo constante e nunca registrado em logs ou URLs.
 - O PIN de álbum privado é independente do PIN alfanumérico de propostas comerciais (ADR-0009).
 
@@ -87,3 +85,9 @@ Regras:
 - (−) O feedback pós-download deixa de poder depender de um estado "entregue"; o gatilho passa a ser o evento de download concluído (ADR-0010).
 - (−) A descoberta unificada exige que a busca diferencie título público de álbum privado bloqueado sem vazar conteúdo.
 - **Nota de implementação:** esta decisão é normativa. O código atual ainda pode usar `READY`/`DELIVERED`; qualquer evolução deve convergir para `PUBLISHED` e não criar novos estados de entrega.
+
+## Atualização sobre edição e preço
+
+O estúdio pode alterar metadados de álbuns publicados. A criação e a troca de PIN usam o formato alfanumérico descrito em RULES. O desbloqueio também aceita credenciais numéricas antigas, que não podem ser convertidas a partir do hash.
+
+O desconto inteiro de 0 a 99% incide no preço unitário das fotos cobradas. A cota privada continua sendo medida em fotos. O pedido registra o preço no momento da compra, seguindo o padrão Money de Fowler. A migração 0004 atribui desconto zero aos álbuns existentes.

@@ -3,15 +3,15 @@ import { InvalidGalleryPinError } from "@/domain/errors/domain-error";
 import { GalleryPin } from "@/domain/value-objects/gallery-pin";
 
 describe("GalleryPin", () => {
-  it("aceita PIN de 4 a 6 dígitos", () => {
-    expect(GalleryPin.create("1948").length).toBe(4);
+  it("aceita PIN alfanumérico", () => {
+    expect(GalleryPin.create("Ab1948").length).toBe(6);
     expect(GalleryPin.create(" 194827 ").value).toBe("194827");
   });
 
   it("mascara o valor em toString para não vazar em logs", () => {
-    const pin = GalleryPin.create("1948");
-    expect(pin.toString()).toBe("••••");
-    expect(pin.value).toBe("1948");
+    const pin = GalleryPin.create("Ab1948");
+    expect(pin.toString()).toBe("••••••");
+    expect(pin.value).toBe("Ab1948");
   });
 
   it("rejeita tamanho fora do intervalo", () => {
@@ -33,7 +33,7 @@ describe("GalleryPin", () => {
   });
 
   it("compara por valor", () => {
-    expect(GalleryPin.create("1948").equals(GalleryPin.create("1948"))).toBe(true);
-    expect(GalleryPin.create("1948").equals(GalleryPin.create("1949"))).toBe(false);
+    expect(GalleryPin.create("Ab1948").equals(GalleryPin.create("Ab1948"))).toBe(true);
+    expect(GalleryPin.create("Ab1948").equals(GalleryPin.create("Ab1949"))).toBe(false);
   });
 });

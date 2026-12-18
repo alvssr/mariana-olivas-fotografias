@@ -45,12 +45,12 @@
 - Cota, excedente e totais são calculados em **centavos inteiros** (`Money`), nunca em ponto flutuante.
 - O checkout e o download privados exigem PIN válido e obedecem à política de acesso do ADR-0006/ADR-0007.
 
+O desconto do álbum (0 a 99%, inteiro) incide em cada foto cobrada, após a cota inclusa. O preço unitário é arredondado ao centavo, com mínimo de um centavo para fotos à venda. Pedidos já emitidos conservam os valores registrados (Fowler, *Patterns of Enterprise Application Architecture*, Money).
+
 ### 1.4 PIN de álbum privado
 
-- Aceita **exclusivamente dígitos numéricos** (`0-9`).
-- Formato de 4 a 6 dígitos.
-- São rejeitados PINs repetidos e sequências numéricas fracas.
-- Letras, símbolos e espaços são inválidos.
+- Novos PINs aceitam letras ASCII e dígitos, com pelo menos 6 caracteres. Sequências numéricas e valores compostos de um único caractere repetido são rejeitados.
+- PINs numéricos legados continuam válidos para acesso. Na edição, deixar o campo vazio preserva o hash.
 - Armazenamento apenas como hash forte; comparação em tempo constante; nunca em logs, URLs ou respostas.
 - Tentativas são limitadas por taxa compartilhada por galeria.
 - O PIN de álbum privado é independente do PIN alfanumérico de propostas (ADR-0009).

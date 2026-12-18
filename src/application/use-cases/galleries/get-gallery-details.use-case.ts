@@ -114,7 +114,7 @@ export class GetGalleryDetailsUseCase {
       remainingIncludedPhotos: gallery.isPrivate
         ? Math.max(0, gallery.includedPhotos - await this.deps.galleries.countIncludedPhotos(gallery.id))
         : 0,
-      extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+      extraPhotoUnitPriceCents: gallery.saleUnitPrice.toCents(),
       items,
       nextCursor: page.nextCursor,
     });

@@ -32,6 +32,8 @@ describe("Segurança — idempotência do webhook", () => {
     const checkout = await purchase.execute({
       galleryId: "gallery-public",
       photoIds: ["p1"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "security-checkout-1",
       downloadToken: "a".repeat(64),
       paymentMethod: "PIX",

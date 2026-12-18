@@ -64,7 +64,9 @@ export class FinalizeSelectionCheckoutUseCase {
       ...this.deps,
       scope: SCOPE,
       key: input.idempotencyKey,
-      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value],
+      phone: input.phone,
+      cpfCnpj: input.cpfCnpj,
+      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, ...(input.phone || input.cpfCnpj ? [input.phone, input.cpfCnpj] : [])],
       parseOutput: (value) => finalizeSelectionCheckoutOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       beforeRetry: async (tx) => { await loadActiveGallery(tx, input.galleryId, now); },
@@ -77,10 +79,10 @@ export class FinalizeSelectionCheckoutUseCase {
           packagePrice: Money.zero(),
           includedPhotos: input.photoIds.length - extraIds.length,
           selectedPhotos: input.photoIds.length,
-          extraPhotoUnitPrice: gallery.extraPhotoUnitPrice,
+          extraPhotoUnitPrice: gallery.saleUnitPrice,
         });
 
-        if (breakdown.extraPhotos > 0 && !gallery.extraPhotoUnitPrice.isPositive()) {
+        if (breakdown.extraPhotos > 0 && !gallery.saleUnitPrice.isPositive()) {
           throw new BusinessRuleError(
             "Preço da foto extra não configurado para a galeria.",
           );
@@ -105,6 +107,9 @@ export class FinalizeSelectionCheckoutUseCase {
           return { output: free };
         }
 
+        if (!input.phone || !input.cpfCnpj) {
+          throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
+        }
         const orderId = idFactory("order");
         const order = Order.create({
           id: orderId,
@@ -115,7 +120,7 @@ export class FinalizeSelectionCheckoutUseCase {
             OrderItem.create({
               id: idFactory("item"),
               description: `Fotos extras — ${gallery.title}`,
-              unitPrice: gallery.extraPhotoUnitPrice,
+              unitPrice: gallery.saleUnitPrice,
               quantity: breakdown.extraPhotos,
             }),
           ],

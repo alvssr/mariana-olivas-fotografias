@@ -168,6 +168,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
           status: row.status,
           pinHash: row.pinHash,
           includedPhotos: row.includedPhotos,
+          discountPercent: row.discountPercent,
           extraPhotoUnitPriceCents: row.extraPhotoUnitPriceCents,
           createdAt: row.createdAt,
           deliveredAt: row.deliveredAt,

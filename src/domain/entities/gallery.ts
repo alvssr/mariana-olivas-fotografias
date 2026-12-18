@@ -19,6 +19,7 @@ export interface GalleryProps {
   status?: GalleryStatus;
   pinHash?: string;
   includedPhotos?: number;
+  discountPercent?: number;
   extraPhotoUnitPrice?: Money;
   createdAt?: Date;
   deliveredAt?: Date;
@@ -44,6 +45,7 @@ export interface GalleryDetailsUpdate {
   type?: GalleryType;
   pinHash?: string | null;
   includedPhotos?: number;
+  discountPercent?: number;
   extraPhotoUnitPrice?: Money;
 }
 
@@ -53,6 +55,7 @@ export class Gallery {
   private titleValue: string;
   private pinHashValue: string | null;
   private includedPhotosValue: number;
+  private discountPercentValue: number;
   private extraPhotoUnitPriceValue: Money;
   private readonly createdAtValue: Date;
   private readonly expiresAtValue: Date | null;
@@ -70,6 +73,7 @@ export class Gallery {
       : null;
     this.includedPhotosValue =
       this.typeValue === GalleryType.PUBLIC_EVENT ? 0 : includedPhotos;
+    this.discountPercentValue = validateDiscount(props.discountPercent ?? 0);
     this.extraPhotoUnitPriceValue =
       props.extraPhotoUnitPrice ?? Money.zero();
     this.createdAtValue = requireValidDate(
@@ -125,6 +129,7 @@ export class Gallery {
       throw new ValidationError("Galeria privada exige PIN cadastrado.");
     }
 
+    this.discountPercentValue = validateDiscount(changes.discountPercent ?? this.discountPercentValue);
     this.titleValue = nextTitle;
     this.typeValue = nextType;
     this.includedPhotosValue = nextIncludedPhotos;
@@ -154,6 +159,15 @@ export class Gallery {
 
   get includedPhotos(): number {
     return this.includedPhotosValue;
+  }
+
+  get discountPercent(): number {
+    return this.discountPercentValue;
+  }
+
+  get saleUnitPrice(): Money {
+    const cents = this.extraPhotoUnitPrice.toCents();
+    return Money.fromCents(cents === 0 ? 0 : Math.max(1, Math.round(cents * (100 - this.discountPercent) / 100)));
   }
 
   get extraPhotoUnitPrice(): Money {
@@ -227,4 +241,11 @@ export class Gallery {
     this.assertTransition(GalleryStatus.EXPIRED);
     this.statusValue = GalleryStatus.EXPIRED;
   }
+}
+
+function validateDiscount(value: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > 99) {
+    throw new ValidationError("Desconto deve estar entre 0 e 99%.");
+  }
+  return value;
 }

@@ -1,23 +1,21 @@
+import { GalleryPin } from "@/domain/value-objects/gallery-pin";
 import type { GalleryType } from "@/domain/enums/gallery-type";
 
 export type GalleryFormState = {
   title: string;
   type: GalleryType;
   includedPhotos: string;
+  discountPercent: string;
   extraPrice: string;
   pin: string;
 };
 
-const NUMERIC_PIN_PATTERN = /^\d{4,6}$/;
-
-/** Mantém apenas dígitos no campo de PIN, limitado a 6 caracteres. */
 export function sanitizePinInput(raw: string): string {
-  return raw.replace(/\D/g, "").slice(0, 6);
+  return raw.replace(/[^a-zA-Z0-9]/g, "");
 }
 
-/** Valida PIN de álbum privado: somente 4 a 6 dígitos numéricos. */
 export function isValidGalleryPin(raw: string): boolean {
-  return NUMERIC_PIN_PATTERN.test(raw);
+  return GalleryPin.isValid(raw);
 }
 
 export function formatCentsForInput(cents: number): string {

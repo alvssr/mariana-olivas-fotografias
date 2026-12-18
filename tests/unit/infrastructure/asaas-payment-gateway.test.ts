@@ -4,7 +4,7 @@ import type { Env } from "@/infrastructure/config/env";
 import { AsaasPaymentGateway } from "@/infrastructure/payments/asaas-payment-gateway";
 
 const gateway = new AsaasPaymentGateway({
-  ASAAS_BASE_URL: "https://asaas.test/v3",
+  ASAAS_BASE_URL: "https://api-sandbox.asaas.com/v3",
   ASAAS_API_KEY: "test-api-key",
 } as Env);
 const charge = {
@@ -72,18 +72,21 @@ describe("contratos e falhas do gateway Asaas", () => {
       .mockResolvedValueOnce(Response.json({ id: "customer-1" }))
       .mockResolvedValueOnce(Response.json({ id: "pay-1", status: "CONFIRMED" }));
     vi.stubGlobal("fetch", fetch);
-    const input = { ...charge, customerEmail: "buyer+studio@example.test", idempotencyKey: "operation-1" };
+    const input = { ...charge, cpfCnpj: "00000000000", phone: "11987654321", customerEmail: "buyer+studio@example.test", idempotencyKey: "operation-1" };
 
     await expect(gateway.createCharge(input)).resolves.toMatchObject({ externalId: "pay-1", status: "PAID" });
     expect(fetch).toHaveBeenNthCalledWith(1,
-      "https://asaas.test/v3/customers?email=buyer%2Bstudio%40example.test",
+      "https://api-sandbox.asaas.com/v3/customers?cpfCnpj=00000000000",
       expect.objectContaining({ method: "GET" }));
-    expect(fetch).toHaveBeenNthCalledWith(2, "https://asaas.test/v3/customers", expect.objectContaining({
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://api-sandbox.asaas.com/v3/customers", expect.objectContaining({
       method: "POST", headers: expect.objectContaining({ "Idempotency-Key": "operation-1:customer" }),
     }));
-    expect(fetch).toHaveBeenNthCalledWith(3, "https://asaas.test/v3/payments", expect.objectContaining({
+    expect(fetch).toHaveBeenNthCalledWith(3, "https://api-sandbox.asaas.com/v3/payments", expect.objectContaining({
       method: "POST", headers: expect.objectContaining({ "Idempotency-Key": "operation-1" }),
     }));
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toMatchObject({
+      cpfCnpj: input.cpfCnpj, mobilePhone: input.phone,
+    });
     expect(JSON.parse(fetch.mock.calls[2]![1].body)).toMatchObject({ customer: "customer-1" });
   });
 
@@ -92,7 +95,7 @@ describe("contratos e falhas do gateway Asaas", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(gateway.findCharge(charge)).resolves.toBeNull();
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      "https://asaas.test/v3/payments?externalReference=order-1&limit=2",
+      "https://api-sandbox.asaas.com/v3/payments?externalReference=order-1&limit=2",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -155,7 +158,7 @@ describe("contratos e falhas do gateway Asaas", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(gateway.createCharge(charge)).rejects.toBe(failure);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(fetch).toHaveBeenNthCalledWith(2, "https://asaas.test/v3/payments", expect.objectContaining({ method: "POST" }));
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://api-sandbox.asaas.com/v3/payments", expect.objectContaining({ method: "POST" }));
   });
 
   it("interrompe o fluxo se o cadastro retornar sem um identificador de cliente válido", async () => {

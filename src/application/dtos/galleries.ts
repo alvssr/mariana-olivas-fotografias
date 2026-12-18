@@ -1,3 +1,5 @@
+import { quotePhoneSchema } from "./quotes";
+import { Phone } from "@/domain/value-objects/phone";
 import { z } from "zod";
 import {
   cursorSchema,
@@ -10,7 +12,7 @@ import { paymentMethodSchema } from "./proposals";
 
 export const galleryPinSchema = z
   .string()
-  .regex(/^[0-9]{4,6}$/, "PIN deve conter de 4 a 6 dígitos numéricos.");
+  .regex(/^(?:[0-9]{4,5}|[a-zA-Z0-9]{6,})$/, "Informe o PIN enviado pelo estúdio.");
 
 export const unlockGalleryInputSchema = z.object({
   galleryId: idSchema,
@@ -88,6 +90,8 @@ export const finalizeSelectionCheckoutInputSchema = z.object({
     ),
   idempotencyKey: idempotencyKeySchema,
   paymentMethod: paymentMethodSchema,
+  phone: quotePhoneSchema.transform((value) => Phone.create(value).value).optional(),
+  cpfCnpj: z.string().regex(/^(?:\d{11}|\d{14})$/).optional(),
   clientEmail: z.email().optional(),
 });
 

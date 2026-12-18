@@ -565,13 +565,13 @@ describe("CreateGalleryUseCase", () => {
       type: GalleryType.PRIVATE,
       includedPhotos: 20,
       extraPhotoUnitPriceCents: 3000,
-      pin: "123456",
+      pin: "Dom007",
     });
 
     expect(output.isPrivate).toBe(true);
-    expect(JSON.stringify(output)).not.toContain("123456");
+    expect(JSON.stringify(output)).not.toContain("Dom007");
     const saved = harness.repositories.galleries.allGalleries()[0]!;
-    expect(saved.pinHash).toBe("argon2id$123456");
+    expect(saved.pinHash).toBe("argon2id$Dom007");
   });
 
   it("rejeita galeria privada sem PIN", async () => {

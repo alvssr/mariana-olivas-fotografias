@@ -147,7 +147,7 @@ it("bloqueia detalhes, desbloqueio, seleção e original no instante de expiraç
       headers: { "x-gallery-pin": credentials.pin },
     })),
     unlock(post(credentials)),
-    checkout(post({ ...credentials, photoIds: ["photo-1"], paymentMethod: "PIX", idempotencyKey: "expired-selection" })),
+    checkout(post({ ...credentials, photoIds: ["photo-1"], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX", idempotencyKey: "expired-selection" })),
     download(post({ ...credentials, photoId: "photo-1" })),
   ]);
   for (const response of responses) {
@@ -170,7 +170,7 @@ it("omite álbum público expirado da vitrine e bloqueia prévias e compra", asy
   expect((await publicPhotos(new Request("https://studio.test/api/store/photos?galleryId=gallery-1"))).status)
     .toBe(403);
   expect((await purchase(post({
-    galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX",
+    galleryId: "gallery-1", photoIds: ["photo-1"], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX",
     idempotencyKey: "expired-purchase", downloadToken: "a".repeat(64),
   }))).status).toBe(403);
   expect(h.storage.downloads).toHaveLength(0);
@@ -231,7 +231,7 @@ it("mantém o código fora das respostas públicas e exige-o para o original", a
   }));
   h.repositories.galleries.seedPhotos(aPhoto({ id: photoId, galleryId }));
   const checkout = await purchase(post({
-    galleryId, photoIds: [photoId], paymentMethod: "PIX",
+    galleryId, photoIds: [photoId], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX",
     idempotencyKey: "public-checkout", downloadToken,
   }));
   expect(checkout.status).toBe(200);
@@ -344,7 +344,7 @@ it("permite compras paralelas da mesma foto com pedidos e tokens independentes",
   h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
   h.repositories.galleries.seedPhotos(aPhoto());
   const item = { galleryId: "gallery-1", photoId: "photo-1" };
-  const input = { galleryId: item.galleryId, photoIds: [item.photoId], paymentMethod: "PIX" };
+  const input = { galleryId: item.galleryId, photoIds: [item.photoId], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX" };
   const buyers = [
     { ...input, idempotencyKey: "buyer-one", downloadToken: "a".repeat(64) },
     { ...input, idempotencyKey: "buyer-two", downloadToken: "b".repeat(64) },
@@ -399,7 +399,7 @@ it("bloqueia a compra em álbum READY antes de criar cobrança", async () => {
   h.repositories.galleries.seedGallery(aGallery({ type: GalleryType.PUBLIC_EVENT, status: GalleryStatus.READY }));
   h.repositories.galleries.seedPhotos(aPhoto());
   const response = await purchase(post({
-    galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX",
+    galleryId: "gallery-1", photoIds: ["photo-1"], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX",
     idempotencyKey: "ready-album", downloadToken: "b".repeat(64),
   }));
   expect(response.status).toBe(409);
@@ -412,7 +412,7 @@ it("conta a cota inclusa entre checkouts paralelos e libera apenas a foto inclus
   h.repositories.galleries.seedPhotos(aPhoto(), aPhoto({ id: "photo-2" }));
   const ids = ["photo-1", "photo-2"];
   const responses = await Promise.all(ids.map((photoId) => checkout(post({
-    ...credentials, photoIds: [photoId], paymentMethod: "PIX", idempotencyKey: `quota-${photoId}`,
+    ...credentials, photoIds: [photoId], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX", idempotencyKey: `quota-${photoId}`,
   }))));
   expect(responses.map((response) => response.status)).toEqual([200, 200]);
   const outputs = await Promise.all(responses.map((response) => response.json()));
@@ -430,7 +430,7 @@ it("isola o estorno público e ignora uma confirmação atrasada", async () => {
   h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
   h.repositories.galleries.seedPhotos(aPhoto());
   const item = { galleryId: "gallery-1", photoId: "photo-1" };
-  const input = { galleryId: item.galleryId, photoIds: [item.photoId], paymentMethod: "PIX" };
+  const input = { galleryId: item.galleryId, photoIds: [item.photoId], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX" };
   const firstToken = "a".repeat(64);
   const secondToken = "b".repeat(64);
   const buy = (idempotencyKey: string, downloadToken: string) =>
@@ -468,7 +468,7 @@ it("estorna antes da confirmação sem revogar a foto do pacote nem liberar a ex
   h.repositories.galleries.seedGallery(aDeliveredGallery({ includedPhotos: 1 }));
   h.repositories.galleries.seedPhotos(aPhoto(), aPhoto({ id: "photo-2", displayOrder: 1 }));
   const response = await checkout(post({
-    ...credentials, photoIds: ["photo-1", "photo-2"], paymentMethod: "PIX", idempotencyKey: "mixed-checkout",
+    ...credentials, photoIds: ["photo-1", "photo-2"], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX", idempotencyKey: "mixed-checkout",
   }));
   expect(response.status).toBe(200);
   const { externalId, amountCents } = await response.json();

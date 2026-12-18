@@ -1,6 +1,6 @@
 import { InvalidGalleryPinError } from "../errors/domain-error";
 
-const PIN_PATTERN = /^\d{4,6}$/;
+const PIN_PATTERN = /^[a-zA-Z0-9]{6,}$/;
 
 /**
  * Value Object do PIN de galeria privada.
@@ -11,15 +11,19 @@ const PIN_PATTERN = /^\d{4,6}$/;
 export class GalleryPin {
   private constructor(private readonly rawValue: string) {}
 
+  static isValid(value: string): boolean {
+    return PIN_PATTERN.test(value) && !/^(.)\1+$/.test(value) && !GalleryPin.isSequential(value);
+  }
+
   static create(raw: string): GalleryPin {
     if (typeof raw !== "string") {
       throw new InvalidGalleryPinError();
     }
     const value = raw.trim();
     if (!PIN_PATTERN.test(value)) {
-      throw new InvalidGalleryPinError("PIN deve conter de 4 a 6 dígitos.");
+      throw new InvalidGalleryPinError("PIN deve conter pelo menos 6 caracteres alfanuméricos.");
     }
-    if (/^(\d)\1+$/.test(value)) {
+    if (/^(.)\1+$/.test(value)) {
       throw new InvalidGalleryPinError("PIN repetido é fraco.");
     }
     if (GalleryPin.isSequential(value)) {

@@ -42,6 +42,8 @@ interface CheckoutOptions<T extends CheckoutResult> {
   payments: PaymentGatewayPort;
   scope: string;
   key: string;
+  phone?: string;
+  cpfCnpj?: string;
   request: readonly unknown[];
   exclusiveResource?: string;
   prepare(tx: UnitOfWorkContext): Promise<CheckoutPlan<T>>;
@@ -193,6 +195,8 @@ export async function runCheckout<T extends CheckoutResult>(options: CheckoutOpt
         ...reference,
         method,
         description: intent.description,
+        phone: options.phone,
+        cpfCnpj: options.cpfCnpj,
         customerEmail: order.clientEmail?.value,
         idempotencyKey: order.id,
       });

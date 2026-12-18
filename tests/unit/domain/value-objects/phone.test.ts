@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InvalidPhoneError } from "@/domain/errors/domain-error";
-import { Phone } from "@/domain/value-objects/phone";
+import { Phone, formatPhoneBr, normalizePhoneDigits } from "@/domain/value-objects/phone";
 
 describe("Phone", () => {
   it("normaliza celular com máscara", () => {
@@ -48,4 +48,12 @@ describe("Phone", () => {
       true,
     );
   });
+});
+
+it("formata números parciais, fixos e celulares colados", () => {
+  expect(normalizePhoneDigits("a(11) 98765-4321 ext 23")).toBe("11987654321");
+  expect(formatPhoneBr("1198")).toBe("(11) 98");
+  expect(formatPhoneBr("1134567890")).toBe("(11) 3456-7890");
+  expect(formatPhoneBr("11987654321")).toBe("(11) 98765-4321");
+  expect(() => Phone.create("119876543211")).toThrow();
 });

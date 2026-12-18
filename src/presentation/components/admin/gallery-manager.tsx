@@ -29,9 +29,7 @@ import { Spinner } from "../ui/spinner";
 import {
   formatCentsForInput,
   isValidGalleryPin,
-  removeQueueEntries,
   sanitizePinInput,
-  toggleQueueSelection,
   type GalleryFormState,
 } from "./gallery-manager-helpers";
 
@@ -224,7 +222,7 @@ function validateGalleryForm(
   const pin = values.pin.trim();
   if (!isPublicAlbum && (options.privatePinRequired || pin.length > 0)) {
     if (!isValidGalleryPin(pin)) {
-      return { error: "PIN deve conter de 4 a 6 dígitos numéricos." };
+      return { error: "PIN deve conter de pelo menos 6 caracteres alfanuméricos." };
     }
   }
 
@@ -280,6 +278,10 @@ function GalleryFormFields({
         </select>
       </label>
 
+      <Input label="Desconto por foto (%)" type="number" min={0} max={99} step={1}
+        value={values.discountPercent}
+        onChange={(event) => onChange({ ...values, discountPercent: event.target.value })} />
+
       {values.type === GalleryType.PRIVATE ? (
         <Input
           label="Fotos inclusas no pacote"
@@ -328,15 +330,15 @@ function GalleryFormFields({
               pin: sanitizePinInput(event.target.value),
             })
           }
-          inputMode="numeric"
-          pattern="\d{4,6}"
-          maxLength={6}
+          inputMode="text"
+          pattern="[A-Za-z0-9]{6,}"
+          minLength={6}
           autoComplete="off"
-          placeholder="4 a 6 dígitos"
+          placeholder="pelo menos 6 caracteres"
           hint={
             pinRequired
-              ? "Apenas dígitos numéricos. Armazenado apenas como hash criptográfico."
-              : "Deixe em branco para manter o PIN atual. Apenas dígitos numéricos."
+              ? "Use letras e números. Armazenado apenas como hash criptográfico."
+              : "Deixe em branco para manter o PIN atual. Use letras e números."
           }
           required={pinRequired}
         />
@@ -357,13 +359,13 @@ export function GalleryManager() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [selectedQueueIds, setSelectedQueueIds] = useState<string[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<GalleryFormState>({
     title: "",
     type: GalleryType.PRIVATE,
     includedPhotos: "20",
+    discountPercent: "0",
     extraPrice: "30,00",
     pin: "",
   });
@@ -371,6 +373,7 @@ export function GalleryManager() {
     title: "",
     type: GalleryType.PRIVATE,
     includedPhotos: "20",
+    discountPercent: "0",
     extraPrice: "30,00",
     pin: "",
   });
@@ -482,7 +485,6 @@ export function GalleryManager() {
     for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
     previewUrlsRef.current = [];
     setQueue([]);
-    setSelectedQueueIds([]);
   }
 
   function startEditing() {
@@ -494,6 +496,7 @@ export function GalleryManager() {
       title: selected.title,
       type: selected.type,
       includedPhotos: String(selected.includedPhotos),
+      discountPercent: String(selected.discountPercent),
       extraPrice: formatCentsForInput(selected.extraPhotoUnitPriceCents),
       pin: "",
     });
@@ -504,6 +507,7 @@ export function GalleryManager() {
   }
 
   function selectGallery(id: string) {
+    if (selectedId !== id) clearQueue();
     setSelectedId(id);
     if (editingId && editingId !== id) setEditingId(null);
   }
@@ -528,6 +532,7 @@ export function GalleryManager() {
           title: form.title.trim(),
           type: form.type,
           ...(isPublicAlbum ? {} : { includedPhotos: validated.includedPhotos }),
+          discountPercent: Number(form.discountPercent),
           extraPhotoUnitPriceCents: validated.cents,
           pin: validated.pin,
         }),
@@ -550,6 +555,7 @@ export function GalleryManager() {
         title: "",
         type: GalleryType.PRIVATE,
         includedPhotos: "20",
+        discountPercent: "0",
         extraPrice: "30,00",
         pin: "",
       });
@@ -591,6 +597,7 @@ export function GalleryManager() {
             ...(isPublicAlbum
               ? {}
               : { includedPhotos: validated.includedPhotos }),
+            discountPercent: Number(editForm.discountPercent),
             extraPhotoUnitPriceCents: validated.cents,
             ...(validated.pin ? { pin: validated.pin } : {}),
           }),
@@ -1019,7 +1026,7 @@ export function GalleryManager() {
                     <button
                       key={gallery.id}
                       type="button"
-                      onClick={() => setSelectedId(gallery.id)}
+                      onClick={() => selectGallery(gallery.id)}
                       disabled={uploading}
                       aria-pressed={active}
                       className={cn(
@@ -1269,6 +1276,15 @@ export function GalleryManager() {
               </p>
             )}
 
+            {selected && !editingId && <Button onClick={startEditing}>Editar álbum</Button>}
+            {editingGallery && (
+              <form onSubmit={handleUpdateGallery} className="flex flex-col gap-4">
+                <GalleryFormFields values={editForm} onChange={setEditForm} pinRequired={!editingGallery.isPrivate} />
+                <Button type="submit" loading={savingEdit}>Salvar alterações</Button>
+                <Button type="button" onClick={cancelEditing}>Cancelar</Button>
+              </form>
+            )}
+
             <form
               className="flex flex-col gap-gutter-md"
               onSubmit={handleCreateGallery}
@@ -1280,105 +1296,7 @@ export function GalleryManager() {
                 </h3>
               </div>
 
-              <Input
-                label="Título da galeria"
-                name="gallery-title"
-                value={form.title}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    title: event.target.value,
-                  }))
-                }
-                placeholder="Casamento Ana e João"
-                required
-              />
-
-              <label className="flex flex-col gap-1.5">
-                <span className="font-sans text-label-md text-on-surface">
-                  Tipo de galeria
-                </span>
-                <select
-                  value={form.type}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      type: event.target.value as GalleryType,
-                    }))
-                  }
-                  className="w-full rounded-sm border border-border bg-surface px-3.5 py-2.5 font-sans text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value={GalleryType.PRIVATE}>
-                    Privada (acesso por PIN)
-                  </option>
-                  <option value={GalleryType.PUBLIC_EVENT}>
-                    Evento público (loja)
-                  </option>
-                </select>
-              </label>
-
-              {form.type === GalleryType.PRIVATE ? (
-                <Input
-                  label="Fotos inclusas no pacote"
-                  name="included-photos"
-                  type="number"
-                  min={0}
-                  value={form.includedPhotos}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      includedPhotos: event.target.value,
-                    }))
-                  }
-                  className="tabular-nums"
-                  required
-                />
-              ) : null}
-
-              <Input
-                label={
-                  form.type === GalleryType.PUBLIC_EVENT
-                    ? "Valor unitário da foto (R$)"
-                    : "Valor da foto extra (R$)"
-                }
-                name="extra-price"
-                value={form.extraPrice}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    extraPrice: event.target.value,
-                  }))
-                }
-                inputMode="decimal"
-                placeholder="30,00"
-                className="tabular-nums"
-                hint={
-                  form.type === GalleryType.PUBLIC_EVENT
-                    ? "Álbum público não tem cota de pacote: cada foto é vendida por este valor unitário."
-                    : undefined
-                }
-                required
-              />
-
-              {form.type === GalleryType.PRIVATE ? (
-                <Input
-                  label="PIN de acesso privado"
-                  name="gallery-pin"
-                  value={form.pin}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      pin: event.target.value.replace(/\D/g, "").slice(0, 6),
-                    }))
-                  }
-                  inputMode="numeric"
-                  pattern="\d{4,6}"
-                  placeholder="4 a 6 dígitos"
-                  hint="Armazenado apenas como hash criptográfico."
-                  required
-                />
-              ) : null}
-
+              <GalleryFormFields values={form} onChange={setForm} pinRequired />
               <Button type="submit" fullWidth loading={creating}>
                 Criar Galeria
               </Button>
