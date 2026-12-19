@@ -31,6 +31,7 @@ describe("CreateProposalUseCase", () => {
     harness.repositories.quoteRequests.seed(aQuoteRequest());
     const useCase = new CreateProposalUseCase({
       unitOfWork: harness.unitOfWork,
+      hasher: harness.hasher,
       logger: harness.logger,
       idFactory: () => "proposal-1",
       now: harness.now,
@@ -47,6 +48,9 @@ describe("CreateProposalUseCase", () => {
     expect(output.id).toBe("proposal-1");
     expect(output.status).toBe(ProposalStatus.DRAFT);
     expect(output.totalCents).toBe(500000);
+    expect(output.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    const storedProposal = harness.repositories.proposals.all()[0]!;
+    expect(storedProposal.pinHash).toBe(`argon2id$${output.pin}`);
     expect(
       harness.repositories.quoteRequests.all()[0]!.linkedProposalId,
     ).toBe("proposal-1");
@@ -57,6 +61,7 @@ describe("CreateProposalUseCase", () => {
     const harness = createHarness();
     const useCase = new CreateProposalUseCase({
       unitOfWork: harness.unitOfWork,
+      hasher: harness.hasher,
       logger: harness.logger,
     });
 
@@ -79,6 +84,7 @@ describe("CreateProposalUseCase", () => {
     harness.repositories.proposals.seed(aProposal());
     const useCase = new CreateProposalUseCase({
       unitOfWork: harness.unitOfWork,
+      hasher: harness.hasher,
       logger: harness.logger,
       now: harness.now,
     });
@@ -231,6 +237,7 @@ describe("CreateProposalUseCase com plano comercial e código público", () => {
     harness.repositories.quoteRequests.seed(aQuoteRequest());
     const useCase = new CreateProposalUseCase({
       unitOfWork: harness.unitOfWork,
+      hasher: harness.hasher,
       logger: harness.logger,
       idFactory: () => "proposal-1",
       now: harness.now,
@@ -270,6 +277,7 @@ describe("CreateProposalUseCase com plano comercial e código público", () => {
     harness.repositories.quoteRequests.seed(aQuoteRequest());
     const useCase = new CreateProposalUseCase({
       unitOfWork: harness.unitOfWork,
+      hasher: harness.hasher,
       logger: harness.logger,
       now: harness.now,
     });
@@ -313,6 +321,7 @@ describe("CreateProposalUseCase com plano comercial e código público", () => {
     try {
       const useCase = new CreateProposalUseCase({
         unitOfWork: harness.unitOfWork,
+        hasher: harness.hasher,
         logger: harness.logger,
         idFactory: () => "proposal-1",
         now: harness.now,
@@ -632,6 +641,7 @@ describe("SendProposalUseCase com rascunho e PIN", () => {
     harness.repositories.quoteRequests.seed(aQuoteRequest());
     const create = new CreateProposalUseCase({
       unitOfWork: harness.unitOfWork,
+      hasher: harness.hasher,
       logger: harness.logger,
       idFactory: () => "proposal-1",
       now: harness.now,

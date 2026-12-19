@@ -19,11 +19,13 @@ export function toProposalItemOutput(item: ProposalItem): ProposalItemOutput {
 
 export function toCreateProposalOutput(
   proposal: Proposal,
+  pin: string | null = null,
 ): CreateProposalOutput {
   return createProposalOutputSchema.parse({
     id: proposal.id,
     quoteRequestId: proposal.quoteRequestId,
     publicCode: proposal.publicCode,
+    pin,
     title: proposal.title,
     status: proposal.status,
     items: proposal.items.map(toProposalItemOutput),

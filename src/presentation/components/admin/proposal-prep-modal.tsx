@@ -76,6 +76,15 @@ export interface ProposalPrepModalProps {
   onSaved: () => Promise<void> | void;
   /** Chamado somente após a resposta de sucesso do envio real da proposta. */
   onProposalSent?: () => Promise<void> | void;
+  /**
+   * Recebe o código público e o PIN em claro sempre que um PIN é emitido
+   * (criação, envio ou regeneração) para persistência na sessão admin.
+   */
+  onProposalAccess?: (access: {
+    proposalId: string;
+    publicCode: string;
+    pin: string;
+  }) => void;
 }
 
 interface PreparedResult {
@@ -93,6 +102,7 @@ export function ProposalPrepModal({
   onClose,
   onSaved,
   onProposalSent,
+  onProposalAccess,
 }: ProposalPrepModalProps) {
   const initialValues = useMemo(
     () => proposalPrepValuesFrom(quote, proposal),
@@ -205,6 +215,7 @@ export function ProposalPrepModal({
 
       let proposalId = savedProposalId;
       let publicCode = result?.publicCode ?? "";
+      let pin: string | null = null;
       if (savedProposalId) {
         const parsed = adminProposalSchema.parse(await response.json());
         proposalId = parsed.id;
@@ -213,10 +224,10 @@ export function ProposalPrepModal({
         const parsed = createProposalOutputSchema.parse(await response.json());
         proposalId = parsed.id;
         publicCode = parsed.publicCode;
+        pin = parsed.pin;
         setSavedProposalId(parsed.id);
       }
 
-      let pin: string | null = null;
       let status: string =
         action === "draft"
           ? currentStatus ?? ProposalStatus.DRAFT
@@ -270,6 +281,9 @@ export function ProposalPrepModal({
         path,
         link: origin ? buildProposalPublicUrl(publicCode, origin) : path,
       });
+      if (proposalId && pin) {
+        onProposalAccess?.({ proposalId, publicCode, pin });
+      }
       if (sentConfirmed) {
         if (onProposalSent) {
           await onProposalSent();
@@ -311,6 +325,13 @@ export function ProposalPrepModal({
           ? { ...current, pin: issued.pin, status: issued.status }
           : current,
       );
+      if (issued.pin) {
+        onProposalAccess?.({
+          proposalId: savedProposalId,
+          publicCode: result?.publicCode ?? "",
+          pin: issued.pin,
+        });
+      }
     } catch {
       setError("Falha ao gerar um novo PIN da proposta.");
     } finally {

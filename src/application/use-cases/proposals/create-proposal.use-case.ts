@@ -6,10 +6,12 @@ import {
   type CreateProposalOutput,
 } from "@/application/dtos/proposals";
 import { NotFoundError } from "@/application/errors/application-error";
+import type { HasherPort } from "@/application/ports/hasher.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
+import { generateProposalPin } from "./proposal-access";
 import { toCreateProposalOutput } from "./proposal-mappers";
 
 const PUBLIC_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -26,6 +28,7 @@ export function randomPublicCode(): string {
 
 export interface CreateProposalDeps {
   unitOfWork: UnitOfWorkPort;
+  hasher: HasherPort;
   logger: LoggerPort;
   idFactory?: () => string;
   now?: () => Date;
@@ -39,7 +42,7 @@ export class CreateProposalUseCase {
     const now = this.deps.now?.() ?? new Date();
     const id = (this.deps.idFactory ?? (() => generateId("proposal")))();
 
-    const proposal = await this.deps.unitOfWork.run(async (tx) => {
+    const { proposal, pin } = await this.deps.unitOfWork.run(async (tx) => {
       const quote = await tx.quoteRequests.findById(input.quoteRequestId);
       if (!quote) {
         throw new NotFoundError("Solicitação de orçamento");
@@ -75,6 +78,8 @@ export class CreateProposalUseCase {
         );
       }
 
+      const pin = generateProposalPin();
+
       const created = Proposal.create({
         id,
         quoteRequestId: quote.id,
@@ -84,6 +89,7 @@ export class CreateProposalUseCase {
         expiresAt: input.expiresAt,
         createdAt: now,
         publicCode,
+        pinHash: await this.deps.hasher.hash(pin),
         items,
         discount: Money.fromCents(input.discountCents),
         paymentTerms: input.paymentTerms,
@@ -100,7 +106,7 @@ export class CreateProposalUseCase {
       quote.linkProposal(created.id);
       await tx.proposals.save(created);
       await tx.quoteRequests.save(quote);
-      return created;
+      return { proposal: created, pin };
     });
 
     this.deps.logger.info(
@@ -111,6 +117,6 @@ export class CreateProposalUseCase {
       }),
     );
 
-    return toCreateProposalOutput(proposal);
+    return toCreateProposalOutput(proposal, pin);
   }
 }

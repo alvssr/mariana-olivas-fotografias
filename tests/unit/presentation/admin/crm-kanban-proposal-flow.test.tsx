@@ -155,6 +155,7 @@ describe("CrmKanban — transição estrita para Proposta Enviada", () => {
           quotesState = [{ ...baseQuote, status: QuoteRequestStatus.NEW, linkedProposalId: "proposal-1" }];
           return Response.json({
             ...draftProposal,
+            pin: "K7M2Q9",
             sentAt: undefined,
             acceptedAt: undefined,
             declinedAt: undefined,
@@ -180,6 +181,11 @@ describe("CrmKanban — transição estrita para Proposta Enviada", () => {
 
     expect(section(container, "Novo Orçamento").textContent).toContain("Ana Souza");
     expect(section(container, "Novo Orçamento").textContent).toContain("Editar / Enviar proposta");
+    expect(section(container, "Novo Orçamento").textContent).toContain("PROP-ABC123");
+    expect(section(container, "Novo Orçamento").textContent).toContain("K7M2Q9");
+    expect(
+      section(container, "Novo Orçamento").querySelector('[data-proposal-total="proposal-1"]')?.textContent,
+    ).toBe(new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(4000));
     expect(section(container, "Proposta Enviada").textContent).not.toContain("Ana Souza");
     const urls = fetchMock.mock.calls.map(([path]) => path);
     expect(urls).not.toContain("/api/admin/proposals/send");
@@ -237,6 +243,8 @@ describe("CrmKanban — transição estrita para Proposta Enviada", () => {
     await flush();
 
     expect(section(container, "Proposta Enviada").textContent).toContain("Ana Souza");
+    expect(section(container, "Proposta Enviada").textContent).toContain("PROP-ABC123");
+    expect(section(container, "Proposta Enviada").textContent).toContain("A2B3C4");
     expect(section(container, "Em Análise").textContent).not.toContain("Ana Souza");
     const urlsAfterSend = fetchMock.mock.calls.slice(requestsBeforeSend).map(([path]) => path);
     expect(urlsAfterSend).toContain("/api/admin/quotes");

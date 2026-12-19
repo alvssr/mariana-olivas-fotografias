@@ -296,12 +296,17 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
     discountCents: 50000,
   });
   expect(proposal.publicCode).toMatch(/^PROP-[A-Z0-9]{6}$/);
+  expect(proposal.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
 
   expect((await listProposals(new Request("https://studio.test/api/admin/proposals"))).status).toBe(401);
   const listed = await listProposals(new Request("https://studio.test/api/admin/proposals", { headers }));
   expect(listed.status).toBe(200);
   const crm = await listed.json();
   expect(crm.items).toHaveLength(1);
+  expect(crm.items[0].publicCode).toBe(proposal.publicCode);
+  // O PIN em claro só é retornado na emissão (criação/envio/regeneração), nunca na listagem.
+  expect(JSON.stringify(crm)).not.toContain(proposal.pin);
+  expect(JSON.stringify(crm)).not.toContain("pinHash");
   expect(crm.metrics).toMatchObject({
     totalProposals: 1,
     openCount: 0,
@@ -469,7 +474,8 @@ it("prepara proposta com PIN de rascunho, compartilha link e reflete recusa no C
 
   const pub = await proposalById(new Request(publicUrl, { headers: customerHeaders }));
   expect(pub.status).toBe(200);
-  expect(await pub.json()).toMatchObject({
+  const publicBody = await pub.json();
+  expect(publicBody).toMatchObject({
     publicCode: proposal.publicCode,
     serviceType: "Casamento",
     durationMinutes: 480,
@@ -480,6 +486,9 @@ it("prepara proposta com PIN de rascunho, compartilha link e reflete recusa no C
     paymentCondition: "Pix",
     paymentTerms: "Sinal via Pix e saldo na entrega",
   });
+  expect(publicBody).not.toHaveProperty("pin");
+  expect(publicBody).not.toHaveProperty("pinHash");
+  expect(JSON.stringify(publicBody)).not.toContain(sentBody.pin);
 
   expect((await declineProposal(post({ proposalId: proposal.id }))).status).toBe(403);
   const declined = await declineProposal(

@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listAdminProposalsOutputSchema, type ListAdminProposalsOutput, type AdminProposal } from "@/application/dtos/proposals";
+import {
+  listAdminProposalsOutputSchema,
+  sendProposalOutputSchema,
+  type ListAdminProposalsOutput,
+  type AdminProposal,
+} from "@/application/dtos/proposals";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { Alert } from "../ui/alert";
@@ -18,6 +23,7 @@ import {
   shouldOpenProposalModalOnMove,
 } from "./proposal-prep";
 import { ProposalPrepModal } from "./proposal-prep-modal";
+import { readProposalPinCache, saveProposalPin } from "./proposal-pin-cache";
 
 interface ColumnDefinition {
   status: QuoteRequestStatus;
@@ -135,7 +141,12 @@ export function CrmKanban() {
   const [proposalModalQuote, setProposalModalQuote] = useState<AdminQuoteRequest | null>(null);
   const [pendingMoveStatus, setPendingMoveStatus] = useState<QuoteRequestStatus | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [copiedProtocol, setCopiedProtocol] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [proposalPins, setProposalPins] = useState<Record<string, string>>(
+    () => readProposalPinCache(),
+  );
+  const [hiddenPins, setHiddenPins] = useState<Record<string, boolean>>({});
+  const [regeneratingPinId, setRegeneratingPinId] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
@@ -226,16 +237,68 @@ export function CrmKanban() {
     setSearchQuery("");
   }
 
-  async function copyProtocol(protocol: string) {
+  async function copyText(key: string, value: string) {
     try {
-      await navigator.clipboard.writeText(protocol);
-      setCopiedProtocol(protocol);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => {
-        setCopiedProtocol((current) => (current === protocol ? null : current));
+        setCopiedKey((current) => (current === key ? null : current));
       }, 2000);
     } catch {
-      setCopiedProtocol(null);
+      setCopiedKey(null);
+    }
+  }
+
+  const handleProposalAccess = useCallback(
+    (access: { proposalId: string; publicCode: string; pin: string }) => {
+      saveProposalPin(access.proposalId, access.pin);
+      setProposalPins((current) => ({
+        ...current,
+        [access.proposalId]: access.pin,
+      }));
+      setHiddenPins((current) => ({ ...current, [access.proposalId]: false }));
+    },
+    [],
+  );
+
+  async function regeneratePin(proposal: AdminProposal) {
+    if (regeneratingPinId) return;
+    setRegeneratingPinId(proposal.id);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/proposals/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposalId: proposal.id, issuePin: true }),
+      });
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          await errorMessage(
+            response,
+            "Não foi possível gerar um novo PIN da proposta.",
+          ),
+        );
+        return;
+      }
+      const issued = sendProposalOutputSchema.parse(await response.json());
+      if (!issued.pin) {
+        setError("Não foi possível gerar um novo PIN da proposta.");
+        return;
+      }
+      handleProposalAccess({
+        proposalId: proposal.id,
+        publicCode: proposal.publicCode,
+        pin: issued.pin,
+      });
+    } catch {
+      setError("Falha ao gerar um novo PIN da proposta.");
+    } finally {
+      setRegeneratingPinId(null);
     }
   }
 
@@ -465,6 +528,10 @@ export function CrmKanban() {
                       const busy = busyId === quote.id;
                       const proposal = proposalsById.get(quote.linkedProposalId ?? "");
                       const canPrepare = isProposalPrepColumn(column.status);
+                      const proposalPin = proposal ? proposalPins[proposal.id] : undefined;
+                      const pinHidden = proposal ? hiddenPins[proposal.id] === true : false;
+                      const codeCopyKey = `proposal-code:${proposal?.id ?? ""}`;
+                      const pinCopyKey = `proposal-pin:${proposal?.id ?? ""}`;
                       return (
                         <article
                           key={quote.id}
@@ -527,13 +594,146 @@ export function CrmKanban() {
                               title="Copiar protocolo"
                               onClick={(event) => {
                                 event.stopPropagation();
-                                void copyProtocol(quote.id);
+                                void copyText(`protocol:${quote.id}`, quote.id);
                               }}
                               className="shrink-0 rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
                             >
-                              {copiedProtocol === quote.id ? "Copiado" : "Copiar"}
+                              {copiedKey === `protocol:${quote.id}` ? "Copiado" : "Copiar"}
                             </button>
                           </div>
+                          {proposal ? (
+                            <div
+                              data-proposal-block={proposal.id}
+                              className="flex flex-col gap-2 rounded-xs border border-border bg-surface-subtle p-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="min-w-0 break-all font-body text-body-sm text-on-surface"
+                                  title={`Código público ${proposal.publicCode}`}
+                                >
+                                  <span className="font-label text-label-sm uppercase tracking-wider text-on-surface-muted">
+                                    Proposta{" "}
+                                  </span>
+                                  <span
+                                    data-proposal-code={proposal.id}
+                                    className="font-semibold tabular-nums"
+                                  >
+                                    {proposal.publicCode}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Copiar código da proposta ${proposal.publicCode}`}
+                                  title="Copiar código da proposta"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void copyText(codeCopyKey, proposal.publicCode);
+                                  }}
+                                  className="shrink-0 rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                                >
+                                  {copiedKey === codeCopyKey ? "Copiado" : "Copiar"}
+                                </button>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-body text-body-sm text-on-surface tabular-nums">
+                                  <span className="font-label text-label-sm uppercase tracking-wider text-on-surface-muted">
+                                    PIN de acesso{" "}
+                                  </span>
+                                  <span
+                                    data-proposal-pin={proposal.id}
+                                    className="font-semibold"
+                                  >
+                                    {proposalPin
+                                      ? pinHidden
+                                        ? "••••••"
+                                        : proposalPin
+                                      : "—"}
+                                  </span>
+                                </span>
+                                {proposalPin ? (
+                                  <span className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      aria-label={`${pinHidden ? "Mostrar" : "Ocultar"} PIN de ${proposal.publicCode}`}
+                                      title={pinHidden ? "Mostrar PIN" : "Ocultar PIN"}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setHiddenPins((current) => ({
+                                          ...current,
+                                          [proposal.id]: !pinHidden,
+                                        }));
+                                      }}
+                                      className="rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                                    >
+                                      {pinHidden ? "Mostrar" : "Ocultar"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Copiar PIN de ${proposal.publicCode}`}
+                                      title="Copiar PIN"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void copyText(pinCopyKey, proposalPin);
+                                      }}
+                                      className="rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                                    >
+                                      {copiedKey === pinCopyKey ? "Copiado" : "Copiar"}
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    aria-label={`${proposal.status === "DRAFT" ? "Gerar" : "Regenerar"} PIN de ${proposal.publicCode}`}
+                                    title="Gerar novo PIN para a proposta"
+                                    disabled={regeneratingPinId === proposal.id}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      void regeneratePin(proposal);
+                                    }}
+                                    className="shrink-0 rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-wait disabled:opacity-60"
+                                  >
+                                    {regeneratingPinId === proposal.id
+                                      ? "Gerando..."
+                                      : proposal.status === "DRAFT"
+                                        ? "Gerar PIN"
+                                        : "Regenerar PIN"}
+                                  </button>
+                                )}
+                              </div>
+                              {!proposalPin ? (
+                                <p className="font-body text-body-sm text-on-surface-muted">
+                                  PIN protegido nesta sessão. Gere um novo PIN para
+                                  exibir e compartilhar.
+                                </p>
+                              ) : null}
+                              <dl className="flex flex-col gap-1 border-t border-border pt-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <dt className="font-body text-body-sm text-on-surface-muted">
+                                    Valor total
+                                  </dt>
+                                  <dd
+                                    data-proposal-total={proposal.id}
+                                    className="font-label text-label-md text-on-surface tabular-nums"
+                                  >
+                                    {currencyFormatter.format(proposal.totalCents / 100)}
+                                  </dd>
+                                </div>
+                                {proposal.depositCents > 0 ? (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <dt className="font-body text-body-sm text-on-surface-muted">
+                                      Sinal / entrada
+                                    </dt>
+                                    <dd
+                                      data-proposal-deposit={proposal.id}
+                                      className="font-body text-body-sm text-on-surface tabular-nums"
+                                    >
+                                      {currencyFormatter.format(proposal.depositCents / 100)}
+                                    </dd>
+                                  </div>
+                                ) : null}
+                              </dl>
+                            </div>
+                          ) : null}
                           <h3 className="font-title text-title-md text-on-surface">
                             {quote.clientName}
                           </h3>
@@ -646,6 +846,7 @@ export function CrmKanban() {
           onClose={closeProposalModal}
           onSaved={handleProposalSaved}
           onProposalSent={handleProposalSent}
+          onProposalAccess={handleProposalAccess}
         />
       ) : null}
     </div>

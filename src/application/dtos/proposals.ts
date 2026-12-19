@@ -83,6 +83,8 @@ export const createProposalOutputSchema = z.object({
   paymentCondition: z.string(),
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
+  /** PIN em claro retornado apenas na criação administrativa (o banco guarda só o hash). */
+  pin: z.string().nullable().default(null),
 });
 
 export type CreateProposalOutput = z.infer<typeof createProposalOutputSchema>;

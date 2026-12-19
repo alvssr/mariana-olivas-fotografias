@@ -92,15 +92,17 @@ describe("ProposalPrepModal", () => {
     vi.clearAllMocks();
   });
 
-  it("salva rascunho sem chamar o envio e sem exibir ação de e-mail", async () => {
+  it("salva rascunho com PIN na criação sem chamar o envio e sem exibir ação de e-mail", async () => {
     const onSaved = vi.fn();
     const onProposalSent = vi.fn();
+    const onProposalAccess = vi.fn();
     const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
       if (path === "/api/admin/proposals" && init?.method === "POST") {
         return Response.json({
           id: "proposal-1",
           quoteRequestId: "quote-1",
           publicCode: "PROP-ABC123",
+          pin: "K7M2Q9",
           title: "Pacote Casamento",
           status: ProposalStatus.DRAFT,
           items: draftProposal.items,
@@ -133,6 +135,7 @@ describe("ProposalPrepModal", () => {
           onClose={vi.fn()}
           onSaved={onSaved}
           onProposalSent={onProposalSent}
+          onProposalAccess={onProposalAccess}
         />,
       );
     });
@@ -152,7 +155,13 @@ describe("ProposalPrepModal", () => {
 
     expect(container.textContent).toContain("Copiar link / código / PIN");
     expect(container.textContent).toContain("Enviar por WhatsApp");
-    expect(container.textContent).toContain("O PIN será emitido ao enviar a proposta.");
+    expect(container.textContent).toContain("K7M2Q9");
+    expect(container.textContent).toContain("Copiar PIN");
+    expect(onProposalAccess).toHaveBeenCalledWith({
+      proposalId: "proposal-1",
+      publicCode: "PROP-ABC123",
+      pin: "K7M2Q9",
+    });
     expect(container.textContent).not.toContain("Enviar por E-mail");
     expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
   });
@@ -200,6 +209,7 @@ describe("ProposalPrepModal", () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Copiar código");
     expect(container.textContent).toContain("Copiar PIN");
+    expect(container.textContent).toContain("A2B3C4");
     expect(container.textContent).not.toContain("Enviar por E-mail");
   });
 
