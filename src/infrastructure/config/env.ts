@@ -21,7 +21,7 @@ export const envSchema = z.object({
   ADMIN_PASSWORD_HASH: z.string().regex(ADMIN_PASSWORD_HASH_PATTERN, "Hash scrypt administrativo inválido").optional(),
 
   // Redis (rate limiting / sessões)
-  REDIS_URL: z.url(),
+  REDIS_URL: z.url().optional(),
 
   // Storage S3-compatível (bucket privado de originais)
   S3_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),

@@ -87,14 +87,7 @@ export function createContainer(env: Env): AppContainer {
     logger.error("postgres.pool.error", { errorName: error.name });
   });
   const db = drizzle(pool, { schema });
-  const redis = new Redis(env.REDIS_URL, {
-    lazyConnect: true,
-    maxRetriesPerRequest: 2,
-    enableOfflineQueue: true,
-  });
-  redis.on("error", (error: Error) => {
-    logger.error("redis.connection.error", { errorName: error.name });
-  });
+  let rateLimiter: RedisRateLimiter | undefined;
   const storage = new R2StorageAdapter(env);
 
   return {
@@ -113,7 +106,23 @@ export function createContainer(env: Env): AppContainer {
     storage,
     watermark: new SharpWatermarkAdapter(storage.s3, storage.bucketName),
     hasher: new ScryptHasher(),
-    rateLimiter: new RedisRateLimiter(redis),
+    get rateLimiter() {
+      if (!rateLimiter) {
+        if (!env.REDIS_URL) {
+          throw new Error("REDIS_URL é obrigatória para operações com limite de tentativas.");
+        }
+        const redis = new Redis(env.REDIS_URL, {
+          lazyConnect: true,
+          maxRetriesPerRequest: 2,
+          enableOfflineQueue: true,
+        });
+        redis.on("error", (error: Error) => {
+          logger.error("redis.connection.error", { errorName: error.name });
+        });
+        rateLimiter = new RedisRateLimiter(redis);
+      }
+      return rateLimiter;
+    },
     logger,
     webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
     webhookMapper: new AsaasWebhookPayloadMapper(),

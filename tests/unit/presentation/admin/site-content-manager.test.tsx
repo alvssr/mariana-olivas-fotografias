@@ -23,12 +23,24 @@ it.each([
   let content = defaultSiteContent();
   const url = `/api/media/site/uploads/new-${scope}.jpg`;
   const uploadUrl = "https://uploads.test/photo";
+  const file = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
   const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/api/admin/content/uploads") {
-      expect(JSON.parse(String(init?.body))).toMatchObject({ scope });
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        scope,
+        files: [{ fileName: file.name, contentType: file.type, sizeBytes: file.size }],
+      });
       return Response.json({ uploads: [{ uploadUrl, publicUrl: url }] });
     }
-    if (path === uploadUrl && init?.method === "PUT") return new Response();
+    if (path === uploadUrl) {
+      expect(init).toEqual({
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      return new Response();
+    }
     if (path === "/api/admin/site-content" && init?.method === "PATCH") {
       expect(JSON.parse(String(init.body))).toEqual({ [field]: url });
       content = { ...content, [scope]: { ...content[scope], imageUrl: url } };
@@ -47,16 +59,26 @@ it.each([
   try {
     await act(async () => root.render(<SiteContentManager />));
     const input = container.querySelector<HTMLInputElement>(`[name="${scope}-image-upload"]`)!;
-    Object.defineProperty(input, "files", {
-      value: [new File(["photo"], "photo.jpg", { type: "image/jpeg" })],
-    });
-    const selectImage = () => input.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(input.multiple).toBe(false);
+    expect(input.accept).toBe("image/jpeg,image/png,image/webp");
+    const selectImage = (...files: File[]) => {
+      Object.defineProperty(input, "files", { configurable: true, value: files });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
 
-    await act(async () => selectImage());
+    await act(async () => selectImage(file, new File(["other"], "other.jpg", { type: "image/jpeg" })));
+    expect(container.textContent).toContain("Selecione uma única imagem por seção.");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => selectImage(new File(["text"], "doc.txt", { type: "text/plain" })));
+    expect(container.textContent).toContain("formato não suportado");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => selectImage(file));
     await act(async () => clickDialogButton(container, "Cancelar"));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    await act(async () => selectImage());
+    await act(async () => selectImage(file));
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(`Atualizar imagem do ${preview}`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await act(async () => {

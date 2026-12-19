@@ -38,6 +38,9 @@ uploads/
 !/src/app/api/admin/uploads/
 /src/app/api/admin/uploads/*
 !/src/app/api/admin/uploads/route.ts
+!/src/app/api/admin/content/uploads/
+/src/app/api/admin/content/uploads/*
+!/src/app/api/admin/content/uploads/route.ts
 .cache/
 
 # --- Logs ---

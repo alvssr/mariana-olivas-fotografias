@@ -5,6 +5,9 @@ import { renderToReadableStream } from "react-dom/server";
 import { revalidatePath } from "next/cache";
 import { beforeEach, expect, it, vi } from "vitest";
 import Home from "@/app/page";
+import { POST as requestContentUpload } from "@/app/api/admin/content/uploads/route";
+import { GET as publicMedia } from "@/app/api/media/[...key]/route";
+import { ADMIN_SESSION_COOKIE } from "@/presentation/http/admin-session";
 import { GET as publicSiteContent } from "@/app/api/site-content/route";
 import {
   GET as adminSiteContent,
@@ -67,6 +70,43 @@ function patch(body: unknown, headers?: Record<string, string>) {
     headers,
   });
 }
+
+function uploadRequest(scope: "hero" | "about", count: number, headers?: HeadersInit) {
+  const file = { fileName: `new-${scope}.jpg`, contentType: "image/jpeg", sizeBytes: 5 };
+  return new Request("https://studio.test/api/admin/content/uploads", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ scope, files: Array.from({ length: count }, () => file) }),
+  });
+}
+
+it.each(["hero", "about"] as const)("exige sessão admin e aceita uma imagem em %s", async (scope) => {
+  expect((await requestContentUpload(uploadRequest(scope, 1))).status).toBe(401);
+
+  const headers = { cookie: `${ADMIN_SESSION_COOKIE}=${await adminToken()}` };
+  const multiple = await requestContentUpload(uploadRequest(scope, 2, headers));
+  expect(multiple.status).toBe(400);
+  expect(h.storage.uploads).toHaveLength(0);
+
+  const response = await requestContentUpload(uploadRequest(scope, 1, headers));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const { uploads } = await response.json();
+  expect(uploads).toHaveLength(1);
+  const [ticket] = uploads;
+  expect(ticket.key).toMatch(new RegExp(`^site/uploads/.+-new-${scope}\\.jpg$`));
+  expect(ticket.publicUrl).toBe(`/api/media/${ticket.key}`);
+  expect(ticket.uploadUrl).toBe(`https://r2.test/${ticket.key}?sig=test&ttl=600`);
+  expect(h.storage.uploads).toEqual([{
+    key: ticket.key, contentType: "image/jpeg", expiresInSeconds: 600,
+  }]);
+
+  const media = await publicMedia(new Request(`https://studio.test${ticket.publicUrl}`), {
+    params: Promise.resolve({ key: ticket.key.split("/") }),
+  });
+  expect(media.status).toBe(307);
+  expect(media.headers.get("location")).toBe(`https://r2.test/${ticket.key}?sig=test&ttl=300`);
+});
 
 it("expõe o conteúdo público com fallback e depois reflete o que foi editado", async () => {
   const initial = await publicSiteContent(

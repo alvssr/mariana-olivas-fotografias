@@ -246,7 +246,10 @@ export const requestContentImageUploadInputSchema = z.object({
     )
     .min(1)
     .max(MAX_CONTENT_IMAGES_PER_UPLOAD),
-});
+}).refine(
+  ({ scope, files }) => (scope !== "hero" && scope !== "about") || files.length === 1,
+  { path: ["files"], message: "Selecione uma única imagem por seção." },
+);
 
 export type RequestContentImageUploadInput = z.infer<
   typeof requestContentImageUploadInputSchema

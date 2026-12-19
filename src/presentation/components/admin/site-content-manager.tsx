@@ -31,7 +31,6 @@ import {
 } from "./site-content-form";
 import {
   ContentUploadError,
-  isValidContentImageFile,
   uploadContentImages,
   validateContentImageFiles,
 } from "./content-upload";
@@ -147,14 +146,17 @@ export function SiteContentManager() {
     const files = Array.from(input.files ?? []);
     input.value = "";
     if (files.length === 0) return;
-    const rejected = validateContentImageFiles(files);
-    if (rejected.length > 0) {
-      setError(`Arquivos ignorados: ${rejected.join(", ")}.`);
-    } else {
-      setError(null);
+    if (files.length > 1) {
+      setError("Selecione uma única imagem por seção.");
+      return;
     }
-    const file = files.filter(isValidContentImageFile)[0];
-    if (!file) return;
+    const [file] = files;
+    const rejected = validateContentImageFiles([file]);
+    if (rejected.length > 0) {
+      setError(`Imagem inválida: ${rejected[0]}.`);
+      return;
+    }
+    setError(null);
     const section = scope === "hero" ? "Hero" : "Sobre";
     confirmation.ask({
       title: `Atualizar imagem do ${section}?`,
@@ -318,6 +320,8 @@ export function SiteContentManager() {
                       type="file"
                       name="hero-image-upload"
                       accept="image/jpeg,image/png,image/webp"
+                      multiple={false}
+                      disabled={busy}
                       onChange={(event) =>
                         confirmImageUpload(event, "hero")
                       }
@@ -441,6 +445,8 @@ export function SiteContentManager() {
                       type="file"
                       name="about-image-upload"
                       accept="image/jpeg,image/png,image/webp"
+                      multiple={false}
+                      disabled={busy}
                       onChange={(event) =>
                         confirmImageUpload(event, "about")
                       }
