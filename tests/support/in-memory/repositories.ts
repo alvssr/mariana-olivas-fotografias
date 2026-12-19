@@ -11,10 +11,11 @@ import type { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderStatus } from "@/domain/enums/order-status";
-import type { OrderType } from "@/domain/enums/order-type";
+import { OrderType } from "@/domain/enums/order-type";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Email } from "@/domain/value-objects/email";
 import type {
+  GalleryDeletionResult,
   GalleryRepository,
   PhotoCursorPage,
   PhotoCursorPageOptions,
@@ -184,6 +185,7 @@ export class InMemoryGalleryRepository
 {
   private galleries = new Map<string, Gallery>();
   private photos = new Map<string, GalleryPhoto>();
+  private pendingMedia = new Map<string, string[]>();
 
   constructor(private readonly listOrders: () => readonly Order[] = () => []) {}
 
@@ -299,33 +301,58 @@ export class InMemoryGalleryRepository
     return media.filter(item => item.mediaType === "VIDEO" && item.includedInPackage).length;
   }
 
-  async deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean> {
-    const media = await this.findPhotosByGalleryId(galleryId, photoIds);
-    if (media.length !== photoIds.length || media.some(item => item.orderId || item.paid || item.includedInPackage)) return false;
-    for (const item of media) this.photos.delete(item.id);
-    const gallery = this.galleries.get(galleryId);
-    if (gallery?.coverPhotoId && photoIds.includes(gallery.coverPhotoId)) {
-      gallery.updateDetails({ coverPhotoId: null });
-    }
-    return true;
+  async deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<GalleryDeletionResult> {
+    return this.deleteMedia(galleryId, photoIds);
   }
 
-  async deleteGallery(galleryId: string): Promise<boolean> {
+  async deleteGallery(galleryId: string): Promise<GalleryDeletionResult> {
+    return this.deleteMedia(galleryId);
+  }
+
+  private deleteMedia(galleryId: string, photoIds?: readonly string[]): GalleryDeletionResult {
     const gallery = this.galleries.get(galleryId);
-    if (!gallery) return false;
-    const photos = [...this.photos.values()].filter(
-      (photo) => photo.galleryId === galleryId,
+    if (!gallery) return { status: "gallery-not-found" };
+
+    const selection = photoIds ? new Set(photoIds) : null;
+    const photos = this.allPhotos().filter((photo) =>
+      photo.galleryId === galleryId && (!selection || selection.has(photo.id)),
     );
-    if (
-      photos.some(
-        (photo) => photo.paid || photo.includedInPackage || photo.orderId,
-      )
-    ) {
-      return false;
+    if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
+    if (photos.some((photo) => photo.paid || photo.includedInPackage || photo.orderId)) {
+      return { status: "conflict" };
     }
-    for (const photo of photos) this.photos.delete(photo.id);
-    this.galleries.delete(galleryId);
-    return true;
+
+    const ids = new Set(photos.map((photo) => photo.id));
+    if (gallery.type === GalleryType.PUBLIC_EVENT && this.listOrders().some((order) =>
+      order.galleryId === galleryId && order.type === OrderType.ALBUM &&
+      order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.REFUNDED &&
+      order.photoIds.some((id) => ids.has(id)),
+    )) return { status: "conflict" };
+
+    const keys = new Set(this.pendingMedia.get(galleryId));
+    for (const photo of photos) {
+      keys.add(photo.originalKey);
+      if (photo.previewKey) keys.add(photo.previewKey);
+      this.photos.delete(photo.id);
+    }
+    if (keys.size) this.pendingMedia.set(galleryId, [...keys]);
+    if (!photoIds) {
+      this.galleries.delete(galleryId);
+    } else if (gallery.coverPhotoId && ids.has(gallery.coverPhotoId)) {
+      gallery.updateDetails({ coverPhotoId: null });
+    }
+    return { status: "deleted", title: gallery.title, removedPhotoCount: photos.length };
+  }
+
+  async listPendingMediaCleanup(galleryId: string): Promise<string[]> {
+    return [...(this.pendingMedia.get(galleryId) ?? [])];
+  }
+
+  async acknowledgeMediaCleanup(galleryId: string, keys: readonly string[]): Promise<void> {
+    const completed = new Set(keys);
+    const pending = this.pendingMedia.get(galleryId)?.filter((key) => !completed.has(key));
+    if (pending?.length) this.pendingMedia.set(galleryId, pending);
+    else this.pendingMedia.delete(galleryId);
   }
 
   async countIncludedPhotos(galleryId: string): Promise<number> {
@@ -397,17 +424,21 @@ export class InMemoryGalleryRepository
     const state = new Map<string, unknown>();
     for (const [id, gallery] of this.galleries) state.set(`g:${id}`, gallery);
     for (const [id, photo] of this.photos) state.set(`p:${id}`, photo);
+    for (const [id, keys] of this.pendingMedia) state.set(`c:${id}`, keys);
     return state;
   }
 
   restore(state: Map<string, unknown>): void {
     this.galleries = new Map();
     this.photos = new Map();
+    this.pendingMedia = new Map();
     for (const [key, value] of state) {
       if (key.startsWith("g:")) {
         this.galleries.set(key.slice(2), value as Gallery);
-      } else {
+      } else if (key.startsWith("p:")) {
         this.photos.set(key.slice(2), value as GalleryPhoto);
+      } else if (key.startsWith("c:")) {
+        this.pendingMedia.set(key.slice(2), value as string[]);
       }
     }
   }

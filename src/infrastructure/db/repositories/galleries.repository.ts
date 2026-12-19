@@ -7,6 +7,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -15,7 +16,10 @@ import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { OrderType } from "@/domain/enums/order-type";
 import type {
+  GalleryDeletionResult,
   GalleryRepository,
   PhotoCursorPage,
   PhotoCursorPageOptions,
@@ -27,17 +31,14 @@ import {
   galleryPhotoToRow,
   galleryToRow,
 } from "../mappers";
-import { galleries, galleryPhotos } from "../schema";
+import { galleries, galleryMediaCleanup, galleryPhotos, orders } from "../schema";
 
 export class DrizzleGalleryRepository implements GalleryRepository {
   constructor(private readonly db: Database) {}
 
-  async findById(id: string): Promise<Gallery | null> {
-    const [row] = await this.db
-      .select()
-      .from(galleries)
-      .where(eq(galleries.id, id))
-      .limit(1);
+  async findById(id: string, lock?: "for-purchase"): Promise<Gallery | null> {
+    const query = this.db.select().from(galleries).where(eq(galleries.id, id)).limit(1);
+    const [row] = await (lock === "for-purchase" ? query.for("key share") : query);
     return row ? galleryFromRow(row) : null;
   }
 
@@ -228,68 +229,89 @@ export class DrizzleGalleryRepository implements GalleryRepository {
       });
   }
 
-  async deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean> {
-    if (photoIds.length === 0) return true;
-    return this.db.transaction(async (tx) => {
-      const photos = await tx.select({
-        id: galleryPhotos.id,
-        paid: galleryPhotos.paid,
-        includedInPackage: galleryPhotos.includedInPackage,
-        orderId: galleryPhotos.orderId,
-      }).from(galleryPhotos)
-        .where(and(
-          eq(galleryPhotos.galleryId, galleryId),
-          inArray(galleryPhotos.id, [...photoIds]),
-        ))
-        .orderBy(asc(galleryPhotos.id))
-        .for("update");
-      if (photos.length !== photoIds.length || photos.some((photo) =>
-        photo.paid || photo.includedInPackage || photo.orderId !== null,
-      )) return false;
-      await tx.delete(galleryPhotos).where(and(
-        eq(galleryPhotos.galleryId, galleryId),
-        inArray(galleryPhotos.id, [...photoIds]),
-      ));
-      return true;
-    });
+  deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<GalleryDeletionResult> {
+    return this.deleteMedia(galleryId, photoIds);
   }
 
-  async deleteGallery(galleryId: string): Promise<boolean> {
-    return this.db.transaction(async (tx) => {
+  deleteGallery(galleryId: string): Promise<GalleryDeletionResult> {
+    return this.deleteMedia(galleryId);
+  }
+
+  private deleteMedia(galleryId: string, photoIds?: readonly string[]): Promise<GalleryDeletionResult> {
+    return this.db.transaction<GalleryDeletionResult>(async (tx) => {
       const [gallery] = await tx
-        .select({ id: galleries.id })
+        .select({ title: galleries.title, type: galleries.type })
         .from(galleries)
         .where(eq(galleries.id, galleryId))
-        .limit(1)
         .for("update");
-      if (!gallery) return false;
+      if (!gallery) return { status: "gallery-not-found" };
 
+      const selection = and(
+        eq(galleryPhotos.galleryId, galleryId),
+        photoIds && inArray(galleryPhotos.id, photoIds),
+      );
       const photos = await tx
         .select({
           id: galleryPhotos.id,
           paid: galleryPhotos.paid,
           includedInPackage: galleryPhotos.includedInPackage,
           orderId: galleryPhotos.orderId,
+          originalKey: galleryPhotos.originalKey,
+          previewKey: galleryPhotos.previewKey,
         })
         .from(galleryPhotos)
-        .where(eq(galleryPhotos.galleryId, galleryId))
+        .where(selection)
         .orderBy(asc(galleryPhotos.id))
         .for("update");
-      if (
-        photos.some(
-          (photo) =>
-            photo.paid || photo.includedInPackage || photo.orderId !== null,
-        )
-      ) {
-        return false;
+
+      if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
+      if (photos.some((photo) => photo.paid || photo.includedInPackage || photo.orderId !== null)) {
+        return { status: "conflict" };
       }
 
-      await tx
-        .delete(galleryPhotos)
-        .where(eq(galleryPhotos.galleryId, galleryId));
-      await tx.delete(galleries).where(eq(galleries.id, galleryId));
-      return true;
-    });
+      // Public purchases store rights on orders. Their shared gallery lock
+      // serializes the order insert with this transaction's exclusive lock.
+      if (gallery.type === GalleryType.PUBLIC_EVENT && photos.length > 0) {
+        const [order] = await tx.select({ id: orders.id }).from(orders).where(and(
+          eq(orders.galleryId, galleryId),
+          eq(orders.type, OrderType.ALBUM),
+          notInArray(orders.status, [OrderStatus.CANCELLED, OrderStatus.REFUNDED]),
+          sql`exists (
+            select 1 from ${galleryPhotos}
+            where ${selection} and ${orders.photoIds} ? ${galleryPhotos.id}
+          )`,
+        )).limit(1);
+        if (order) return { status: "conflict" };
+      }
+
+      const keys = new Set(photos.flatMap(({ originalKey, previewKey }) =>
+        previewKey ? [originalKey, previewKey] : [originalKey],
+      ));
+      // Chunk inserts to stay within PostgreSQL's parameter limit for large albums.
+      const queued = Array.from(keys, (objectKey) => ({ galleryId, objectKey }));
+      for (let offset = 0; offset < queued.length; offset += 500) {
+        await tx.insert(galleryMediaCleanup).values(queued.slice(offset, offset + 500))
+          .onConflictDoNothing();
+      }
+
+      await tx.delete(galleryPhotos).where(selection);
+      if (!photoIds) await tx.delete(galleries).where(eq(galleries.id, galleryId));
+      return { status: "deleted", title: gallery.title, removedPhotoCount: photos.length };
+    }, { isolationLevel: "read committed" });
+  }
+
+  async listPendingMediaCleanup(galleryId: string): Promise<string[]> {
+    const rows = await this.db.select({ key: galleryMediaCleanup.objectKey })
+      .from(galleryMediaCleanup)
+      .where(eq(galleryMediaCleanup.galleryId, galleryId));
+    return rows.map((row) => row.key);
+  }
+
+  async acknowledgeMediaCleanup(galleryId: string, keys: readonly string[]): Promise<void> {
+    await this.db.delete(galleryMediaCleanup).where(and(
+      eq(galleryMediaCleanup.galleryId, galleryId),
+      inArray(galleryMediaCleanup.objectKey, keys),
+    ));
   }
 
   async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {

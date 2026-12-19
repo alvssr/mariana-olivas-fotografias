@@ -3,7 +3,6 @@ import {
   assertResetAllowed,
   buildResetSql,
   BUSINESS_TABLES,
-  isProductionDatabase,
   parseResetArgs,
   ResetGuardError,
 } from "../../../scripts/reset-database";
@@ -16,7 +15,6 @@ describe("script seguro de reset do banco", () => {
   it("exige confirmação explícita --yes", () => {
     expect(parseResetArgs([])).toEqual({
       yes: false,
-      allowProd: false,
       help: false,
     });
     expect(() =>
@@ -35,50 +33,46 @@ describe("script seguro de reset do banco", () => {
     ).not.toThrow();
   });
 
-  it("interpreta --allow-prod, --help e rejeita flags desconhecidas", () => {
-    expect(parseResetArgs(["--yes", "--allow-prod"])).toEqual({
-      yes: true,
-      allowProd: true,
-      help: false,
-    });
+  it("aceita --help e recusa flags desconhecidas e a antiga exceção para produção", () => {
     expect(parseResetArgs(["--help"]).help).toBe(true);
     expect(() => parseResetArgs(["--force"])).toThrow(ResetGuardError);
+    expect(() => parseResetArgs(["--allow-prod"])).toThrow(ResetGuardError);
   });
 
-  it("bloqueia produção sem --allow-prod e libera com a flag", () => {
-    expect(isProductionDatabase(PRODUCTION_URL, { NODE_ENV: "development" })).toBe(
-      true,
-    );
-    expect(isProductionDatabase(DEVELOPMENT_URL, { NODE_ENV: "production" })).toBe(
-      true,
-    );
-    expect(isProductionDatabase(DEVELOPMENT_URL, { NODE_ENV: "development" })).toBe(
-      false,
-    );
+  it("bloqueia produção mesmo quando a URL foi informada explicitamente", () => {
+    const options = parseResetArgs(["--yes"]);
+    expect(() => assertResetAllowed({
+      databaseUrl: PRODUCTION_URL,
+      options,
+      env: { NODE_ENV: "development" },
+    })).toThrow(/produção/);
 
-    const blocked = () =>
-      assertResetAllowed({
-        databaseUrl: PRODUCTION_URL,
-        options: parseResetArgs(["--yes"]),
-        env: { NODE_ENV: "development" },
-      });
-    expect(blocked).toThrow(/produção/);
-
-    expect(() =>
-      assertResetAllowed({
-        databaseUrl: PRODUCTION_URL,
-        options: parseResetArgs(["--yes", "--allow-prod"]),
-        env: { NODE_ENV: "development" },
-      }),
-    ).not.toThrow();
-
-    expect(() =>
-      assertResetAllowed({
+    for (const field of ["NODE_ENV", "VERCEL_ENV", "APP_ENV"]) {
+      expect(() => assertResetAllowed({
         databaseUrl: DEVELOPMENT_URL,
-        options: parseResetArgs(["--yes"]),
-        env: { NODE_ENV: "production" },
-      }),
-    ).toThrow(ResetGuardError);
+        options,
+        env: { [field]: "production" },
+      })).toThrow(/produção/);
+    }
+  });
+
+  it("exige uma URL dedicada com host e nome explícitos", () => {
+    const options = parseResetArgs(["--yes"]);
+    expect(() => assertResetAllowed({
+      databaseUrl: "",
+      options,
+      env: { DATABASE_URL: DEVELOPMENT_URL },
+    })).toThrow(/RESET_DISPOSABLE_DATABASE_URL/);
+    expect(() => assertResetAllowed({
+      databaseUrl: "postgresql://localhost",
+      options,
+      env: {},
+    })).toThrow(/host e o nome/);
+    expect(() => assertResetAllowed({
+      databaseUrl: `${DEVELOPMENT_URL}?host=another.example.com`,
+      options,
+      env: {},
+    })).toThrow(/parâmetros de redirecionamento/);
   });
 
   it("rejeita URL ausente, inválida ou fora do protocolo PostgreSQL", () => {
@@ -109,13 +103,14 @@ describe("script seguro de reset do banco", () => {
   it("limpa somente tabelas de negócio/conteúdo preservando migrations", () => {
     const sql = buildResetSql();
     expect(sql).toMatch(/^TRUNCATE TABLE /);
-    expect(sql).toContain("RESTART IDENTITY CASCADE");
+    expect(sql).toContain("RESTART IDENTITY RESTRICT");
     for (const table of BUSINESS_TABLES) {
-      expect(sql).toContain(`"${table}"`);
+      expect(sql).toContain(`ONLY "public"."${table}"`);
     }
     expect(BUSINESS_TABLES).toContain("site_content");
     expect(BUSINESS_TABLES).toContain("galleries");
     expect(BUSINESS_TABLES).toContain("proposals");
     expect(sql).not.toContain("__drizzle_migrations");
+    expect(sql).not.toContain("CASCADE");
   });
 });

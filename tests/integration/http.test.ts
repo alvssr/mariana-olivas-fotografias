@@ -11,6 +11,8 @@ import { GET as details } from "@/app/api/galleries/details/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
 import { GET as dashboard } from "@/app/api/admin/dashboard/route";
 import { POST as uploads } from "@/app/api/admin/uploads/route";
+import { DELETE as deleteGallery } from "@/app/api/admin/galleries/[id]/route";
+import { DELETE as deleteGalleryMedia } from "@/app/api/admin/galleries/[id]/media/route";
 import {
   GET as listProposals,
   POST as createProposal,
@@ -605,4 +607,100 @@ it("estorna antes da confirmação sem revogar a foto do pacote nem liberar a ex
   expect((await download(post({ ...credentials, photoId: "photo-1" }))).status).toBe(200);
   expect((await download(post({ ...credentials, photoId: "photo-2" }))).status).toBe(403);
   expect(h.repositories.galleries.allPhotos().find((photo) => photo.id === "photo-2")?.orderId).toBeNull();
+});
+
+
+async function galleryDeletionRequest(mediaIds?: string[]) {
+  const token = await new SignJWT({ role: "admin" }).setSubject("studio")
+    .setExpirationTime("5m").setProtectedHeader({ alg: "HS256" })
+    .sign(new TextEncoder().encode(secret));
+  return new Request(`https://studio.test/api/admin/galleries/gallery-1${mediaIds ? "/media" : ""}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` },
+    body: mediaIds ? JSON.stringify({ photoIds: mediaIds }) : undefined,
+  });
+}
+
+it("protege DELETE de álbum sem autenticação e mantém banco e storage intactos", async () => {
+  h.repositories.galleries.seedGallery(aGallery());
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const response = await deleteGallery(new Request(
+    "https://studio.test/api/admin/galleries/gallery-1", { method: "DELETE" },
+  ));
+
+  expect(response.status).toBe(401);
+  expect(await h.repositories.galleries.findById("gallery-1")).not.toBeNull();
+  expect(h.storage.deleted).toEqual([]);
+});
+
+it("confirma a exclusão do álbum antes de remover originais e prévias", async () => {
+  const gallery = aGallery();
+  const photo = aPhoto();
+  h.repositories.galleries.seedGallery(gallery);
+  h.repositories.galleries.seedPhotos(photo);
+  const deleteObject = vi.spyOn(h.storage, "deleteObject").mockImplementation(async (key) => {
+    expect(await h.repositories.galleries.findById(gallery.id)).toBeNull();
+    expect(await h.repositories.galleries.findPhotoById(photo.id)).toBeNull();
+    expect(await h.repositories.galleries.listPendingMediaCleanup(gallery.id)).toContain(key);
+    h.storage.deleted.push(key);
+  });
+
+  const response = await deleteGallery(await galleryDeletionRequest());
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ id: gallery.id, title: gallery.title, removedPhotoCount: 1 });
+  expect(deleteObject).toHaveBeenCalledTimes(2);
+  expect(h.storage.deleted).toEqual(expect.arrayContaining([photo.originalKey, photo.previewKey]));
+  expect(await h.repositories.galleries.listPendingMediaCleanup(gallery.id)).toEqual([]);
+});
+
+it.each([
+  { paid: true, orderId: "order-paid" },
+  { orderId: "order-1" },
+  { includedInPackage: true },
+])("recusa DELETE de álbum com mídia protegida (%j)", async (flags) => {
+  h.repositories.galleries.seedGallery(aGallery());
+  h.repositories.galleries.seedPhotos(aPhoto(flags));
+
+  expect((await deleteGallery(await galleryDeletionRequest())).status).toBe(409);
+  expect(await h.repositories.galleries.findPhotoById("photo-1")).not.toBeNull();
+  expect(await h.repositories.galleries.listPendingMediaCleanup("gallery-1")).toEqual([]);
+  expect(h.storage.deleted).toEqual([]);
+});
+
+it("preserva mídias de álbum público registradas em pedido pago", async () => {
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  h.repositories.orders.seed(aPaidOrder({
+    type: OrderType.ALBUM, galleryId: "gallery-1", photoIds: ["photo-1"],
+  }));
+
+  expect((await deleteGallery(await galleryDeletionRequest())).status).toBe(409);
+  expect(await h.repositories.galleries.findPhotoById("photo-1")).not.toBeNull();
+  expect(h.storage.deleted).toEqual([]);
+});
+
+it.each([false, true])("retoma a limpeza parcial com DELETE repetido (somente mídias: %s)", async (mediaOnly) => {
+  const first = aPhoto();
+  const second = aPhoto({ id: "photo-2", originalKey: "galleries/gallery-1/originals/second.jpg" });
+  h.repositories.galleries.seedGallery(aGallery());
+  h.repositories.galleries.seedPhotos(first, second);
+  const requestedIds = mediaOnly ? [first.id, second.id] : undefined;
+  const handler = mediaOnly ? deleteGalleryMedia : deleteGallery;
+  const deleteObject = vi.spyOn(h.storage, "deleteObject").mockImplementation(async (key) => {
+    if (key === first.originalKey) throw new Error("storage indisponível");
+    h.storage.deleted.push(key);
+  });
+
+  expect((await handler(await galleryDeletionRequest(requestedIds))).status).toBe(200);
+  expect(await h.repositories.galleries.findPhotosByGalleryId("gallery-1")).toEqual([]);
+  expect(Boolean(await h.repositories.galleries.findById("gallery-1"))).toBe(mediaOnly);
+  expect(await h.repositories.galleries.listPendingMediaCleanup("gallery-1")).toEqual([first.originalKey]);
+  expect(h.storage.deleted).toEqual(expect.arrayContaining([second.originalKey, first.previewKey]));
+
+  deleteObject.mockClear();
+  deleteObject.mockImplementation(async (key) => { h.storage.deleted.push(key); });
+  expect((await handler(await galleryDeletionRequest(requestedIds))).status).toBe(404);
+  expect(deleteObject).toHaveBeenCalledExactlyOnceWith(first.originalKey);
+  expect(await h.repositories.galleries.listPendingMediaCleanup("gallery-1")).toEqual([]);
 });

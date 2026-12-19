@@ -140,6 +140,15 @@ export const galleryPhotos = pgTable(
   ],
 );
 
+export const galleryMediaCleanup = pgTable(
+  "gallery_media_cleanup",
+  {
+    galleryId: text("gallery_id").notNull(),
+    objectKey: text("object_key").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.galleryId, table.objectKey] })],
+);
+
 export const orders = pgTable(
   "orders",
   {

@@ -21,21 +21,20 @@ A fotógrafa precisa ajustar o bloco Hero (imagem, localização, título, descr
 
 ### 2. Reset seguro do banco (`npm run db:reset`)
 
-- Script `scripts/reset-database.ts` executa `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` apenas nas tabelas de negócio/conteúdo, preservando schema, constraints e histórico de migrations.
-- Exige `--yes` explícito; sem a flag, nada é executado.
-- Bloqueia quando `NODE_ENV`, `VERCEL_ENV` ou `APP_ENV` indiquem produção, ou quando host/nome do banco contenham `prod`/`production`/`producao`. URL ausente, inválida ou de outro protocolo também é bloqueada. A flag consciente `--allow-prod` libera manualmente o bloqueio de produção.
-- A `DATABASE_URL` é lida exclusivamente do ambiente e nunca impressa em logs.
+- O script exige `RESET_DISPOSABLE_DATABASE_URL`, dedicada a um banco local ou de testes descartável, e a confirmação `npm run db:reset -- --yes`. A URL nunca é impressa.
+- A operação bloqueia ambientes ou URLs que indiquem produção mesmo quando a variável dedicada está definida.
+- O comando usa `TRUNCATE TABLE ONLY ... RESTART IDENTITY RESTRICT` sobre uma lista explícita de tabelas no schema `public`. Uma dependência externa à lista faz a operação falhar.
 
 ## Embasamento teórico e científico
 
 - **Clean Architecture / Separation of Concerns** (Martin, 2017; Parnas, 1972): domínio puro, casos de uso orquestrando portas e infraestrutura Drizzle/Postgres implementando os repositórios.
 - **Privacy by Design** (Cavoukian) e **Complete Mediation** (Saltzer & Schroeder, 1975; OWASP API1): conteúdo administrativo protegido por autenticação; uploads e mídia pública restritos por allowlist de prefixos, sem expor originais privados.
 - **Fail-safe defaults** (Saltzer & Schroeder, 1975): reset exige confirmação explícita e trata URL inválida ou ambiente de produção como bloqueio por padrão.
-- **Idempotência e integridade transacional** (Kleppmann, *Designing Data-Intensive Applications*): upsert no singleton e `TRUNCATE` único com `CASCADE` para manter consistência referencial.
+- **Idempotência e integridade transacional** (Kleppmann, *Designing Data-Intensive Applications*): upsert no singleton e `TRUNCATE` único com `RESTRICT` para manter consistência referencial.
 
 ## Referência open-source e mercado
 
-- Drizzle ORM (`pgTable`, `onConflictDoUpdate`), PostgreSQL `TRUNCATE ... RESTART IDENTITY CASCADE`, Zod e Next.js App Router já adotados no projeto.
+- Drizzle ORM (`pgTable`, `onConflictDoUpdate`), PostgreSQL `TRUNCATE ... RESTART IDENTITY RESTRICT`, Zod e Next.js App Router já adotados no projeto.
 - Padrão editorial de conteúdo singleton com fallback é comum em CMSs headless e painéis de estúdios fotográficos; o comando de reset segue o princípio de scripts destrutivos protegidos por flag explícita e checagem de ambiente.
 
 ## Consequências e trade-offs

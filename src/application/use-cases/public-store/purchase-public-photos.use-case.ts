@@ -39,7 +39,7 @@ export class PurchasePublicPhotosUseCase {
 
     const clientEmail = input.clientEmail ? Email.create(input.clientEmail) : undefined;
     const loadActiveGallery = async (tx: UnitOfWorkContext) => {
-      const gallery = await tx.galleries.findById(input.galleryId);
+      const gallery = await tx.galleries.findById(input.galleryId, "for-purchase");
       if (!gallery) throw new NotFoundError("Galeria");
       gallery.assertNotExpired(now);
       return gallery;

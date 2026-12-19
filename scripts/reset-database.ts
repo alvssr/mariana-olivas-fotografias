@@ -1,21 +1,6 @@
 /**
- * Reset seguro do banco de desenvolvimento (Drizzle + PostgreSQL).
- *
- * Limpa apenas tabelas de negócio/conteúdo com TRUNCATE ... CASCADE,
- * preservando schema, constraints e o histórico de migrations. Nunca
- * remove o schema nem a tabela de controle de migrations do Drizzle.
- *
- * Uso:
- *   npm run db:reset -- --yes
- *   npm run db:reset -- --yes --allow-prod
- *
- * Segurança:
- *   - Exige a flag explícita `--yes`; sem ela nada é executado.
- *   - Bloqueia quando DATABASE_URL/NODE_ENV apontam para produção
- *     (NODE_ENV=production, VERCEL_ENV=production ou host/banco com "prod"),
- *     a menos que `--allow-prod` seja informado conscientemente.
- *   - A conexão é lida exclusivamente de `DATABASE_URL` no ambiente
- *     (nunca hardcoded). Nenhuma URL/credencial é impressa em logs.
+ * Limpa somente as tabelas listadas no schema public de um banco descartável.
+ * Configure RESET_DISPOSABLE_DATABASE_URL e execute npm run db:reset -- --yes.
  */
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -27,6 +12,7 @@ export const BUSINESS_TABLES = [
   "transactions",
   "webhook_events",
   "idempotency_records",
+  "gallery_media_cleanup",
   "gallery_photos",
   "orders",
   "galleries",
@@ -39,9 +25,8 @@ export const BUSINESS_TABLES = [
 ] as const;
 
 export const RESET_USAGE = [
-  "Uso: npm run db:reset -- --yes [--allow-prod]",
+  "Uso: configure RESET_DISPOSABLE_DATABASE_URL e execute npm run db:reset -- --yes",
   "  --yes         Confirma a limpeza irreversível das tabelas de negócio/conteúdo.",
-  "  --allow-prod  Libera explicitamente um banco identificado como produção.",
 ].join("\n");
 
 export class ResetGuardError extends Error {
@@ -53,19 +38,16 @@ export class ResetGuardError extends Error {
 
 export interface ResetOptions {
   yes: boolean;
-  allowProd: boolean;
   help: boolean;
 }
 
 const PRODUCTION_URL_PATTERN = /(?:^|[^a-z])(prod|production|producao)/;
 
 export function parseResetArgs(argv: readonly string[]): ResetOptions {
-  const options: ResetOptions = { yes: false, allowProd: false, help: false };
+  const options: ResetOptions = { yes: false, help: false };
   for (const arg of argv) {
     if (arg === "--yes") {
       options.yes = true;
-    } else if (arg === "--allow-prod") {
-      options.allowProd = true;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -79,7 +61,7 @@ export function parseResetArgs(argv: readonly string[]): ResetOptions {
 
 /**
  * Detecta produção por ambiente (NODE_ENV/VERCEL_ENV/APP_ENV) ou pelo
- * host/nome do banco na DATABASE_URL. Em caso de URL inválida, trata
+ * host/nome do banco na RESET_DISPOSABLE_DATABASE_URL. Em caso de URL inválida, trata
  * como produção (fail-safe) para impedir execução acidental.
  */
 export function isProductionDatabase(
@@ -95,7 +77,7 @@ export function isProductionDatabase(
   }
   try {
     const url = new URL(databaseUrl);
-    const target = `${url.hostname} ${url.pathname}`.toLowerCase();
+    const target = `${decodeURIComponent(url.hostname)} ${decodeURIComponent(url.pathname)}`.toLowerCase();
     return PRODUCTION_URL_PATTERN.test(target);
   } catch {
     return true;
@@ -109,7 +91,7 @@ export function assertResetAllowed(input: {
 }): void {
   const { databaseUrl, options, env } = input;
   if (!databaseUrl.trim()) {
-    throw new ResetGuardError("DATABASE_URL não configurada no ambiente.");
+    throw new ResetGuardError("RESET_DISPOSABLE_DATABASE_URL não configurada no ambiente.");
   }
   if (!options.yes) {
     throw new ResetGuardError(
@@ -120,23 +102,25 @@ export function assertResetAllowed(input: {
   try {
     parsed = new URL(databaseUrl);
   } catch {
-    throw new ResetGuardError("DATABASE_URL inválida.");
+    throw new ResetGuardError("RESET_DISPOSABLE_DATABASE_URL inválida.");
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-    throw new ResetGuardError("DATABASE_URL deve usar o protocolo PostgreSQL.");
+    throw new ResetGuardError("RESET_DISPOSABLE_DATABASE_URL deve usar o protocolo PostgreSQL.");
   }
-  if (isProductionDatabase(databaseUrl, env) && !options.allowProd) {
-    throw new ResetGuardError(
-      "Reset bloqueado: DATABASE_URL parece apontar para produção. " +
-        "Use --allow-prod somente se tiver certeza absoluta do ambiente.",
-    );
+  if (!parsed.hostname || parsed.pathname.length < 2 || parsed.pathname.slice(1).includes("/")) {
+    throw new ResetGuardError("Informe explicitamente o host e o nome do banco descartável.");
+  }
+  if (["host", "hostaddr", "port", "database", "dbname"].some((name) => parsed.searchParams.has(name))) {
+    throw new ResetGuardError("Informe o destino do banco na URL, sem parâmetros de redirecionamento.");
+  }
+  if (isProductionDatabase(databaseUrl, env)) {
+    throw new ResetGuardError("Reset bloqueado: o ambiente ou a URL indica produção.");
   }
 }
 
 export function buildResetSql(): string {
-  const identifiers = BUSINESS_TABLES.map((table) => `"${table}"`).join(", ");
-  // TRUNCATE preserva o schema e as migrations; CASCADE cuida das FKs.
-  return `TRUNCATE TABLE ${identifiers} RESTART IDENTITY CASCADE;`;
+  const identifiers = BUSINESS_TABLES.map((table) => `ONLY "public"."${table}"`).join(", ");
+  return `TRUNCATE TABLE ${identifiers} RESTART IDENTITY RESTRICT;`;
 }
 
 async function main(): Promise<void> {
@@ -145,7 +129,7 @@ async function main(): Promise<void> {
     console.log(RESET_USAGE);
     return;
   }
-  const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
+  const databaseUrl = process.env.RESET_DISPOSABLE_DATABASE_URL?.trim() ?? "";
   assertResetAllowed({ databaseUrl, options });
 
   const pool = new Pool({ connectionString: databaseUrl });
@@ -171,7 +155,7 @@ if (isDirectExecution) {
     } else {
       const name = error instanceof Error ? error.name : "UnknownError";
       console.error(
-        `Falha ao resetar o banco (${name}). Verifique DATABASE_URL e o schema antes de tentar novamente.`,
+        `Falha ao resetar o banco (${name}). Verifique RESET_DISPOSABLE_DATABASE_URL e o schema antes de tentar novamente.`,
       );
     }
     process.exitCode = 1;
