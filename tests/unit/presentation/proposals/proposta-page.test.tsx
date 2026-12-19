@@ -40,10 +40,13 @@ describe("rota unificada /proposta", () => {
 
   it("redireciona links legados para /proposta com o código", async () => {
     redirectMock.mockReset();
-    await LegacyPropostaPage({ params: Promise.resolve({ id: "proposal_abc-123" }) });
+    const stream = await renderToReadableStream(
+      <LegacyPropostaPage params={Promise.resolve({ id: "proposta A&B" })} />,
+    );
+    await stream.allReady;
 
     expect(redirectMock).toHaveBeenCalledExactlyOnceWith(
-      "/proposta?codigo=proposal_abc-123",
+      "/proposta?codigo=proposta%20A%26B",
     );
   });
 });
