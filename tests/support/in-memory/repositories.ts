@@ -310,6 +310,24 @@ export class InMemoryGalleryRepository
     return true;
   }
 
+  async deleteGallery(galleryId: string): Promise<boolean> {
+    const gallery = this.galleries.get(galleryId);
+    if (!gallery) return false;
+    const photos = [...this.photos.values()].filter(
+      (photo) => photo.galleryId === galleryId,
+    );
+    if (
+      photos.some(
+        (photo) => photo.paid || photo.includedInPackage || photo.orderId,
+      )
+    ) {
+      return false;
+    }
+    for (const photo of photos) this.photos.delete(photo.id);
+    this.galleries.delete(galleryId);
+    return true;
+  }
+
   async countIncludedPhotos(galleryId: string): Promise<number> {
     const photos = await this.findPhotosByGalleryId(galleryId);
     const included = photos.filter((photo) => photo.mediaType === "PHOTO" && photo.includedInPackage).length;

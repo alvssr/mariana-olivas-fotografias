@@ -14,6 +14,13 @@ export {
 } from "./button";
 export { Card } from "./card";
 export { cn } from "./cn";
+export {
+  ConfirmDialog,
+  useConfirmDialog,
+  type ConfirmDialogController,
+  type ConfirmDialogProps,
+  type ConfirmationRequest,
+} from "./confirm-dialog";
 export { Footer } from "./footer";
 export { Header } from "./header";
 export { Input, type InputProps } from "./input";

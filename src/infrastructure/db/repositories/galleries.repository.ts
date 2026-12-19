@@ -254,6 +254,44 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     });
   }
 
+  async deleteGallery(galleryId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [gallery] = await tx
+        .select({ id: galleries.id })
+        .from(galleries)
+        .where(eq(galleries.id, galleryId))
+        .limit(1)
+        .for("update");
+      if (!gallery) return false;
+
+      const photos = await tx
+        .select({
+          id: galleryPhotos.id,
+          paid: galleryPhotos.paid,
+          includedInPackage: galleryPhotos.includedInPackage,
+          orderId: galleryPhotos.orderId,
+        })
+        .from(galleryPhotos)
+        .where(eq(galleryPhotos.galleryId, galleryId))
+        .orderBy(asc(galleryPhotos.id))
+        .for("update");
+      if (
+        photos.some(
+          (photo) =>
+            photo.paid || photo.includedInPackage || photo.orderId !== null,
+        )
+      ) {
+        return false;
+      }
+
+      await tx
+        .delete(galleryPhotos)
+        .where(eq(galleryPhotos.galleryId, galleryId));
+      await tx.delete(galleries).where(eq(galleries.id, galleryId));
+      return true;
+    });
+  }
+
   async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {
     await this.db.update(galleryPhotos)
       .set({ selected: true })

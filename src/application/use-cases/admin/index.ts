@@ -43,6 +43,10 @@ export {
   type DeleteGalleryMediaDeps,
 } from "./delete-gallery-media.use-case";
 export {
+  DeleteGalleryUseCase,
+  type DeleteGalleryDeps,
+} from "./delete-gallery.use-case";
+export {
   ListAdminPortfolioUseCase,
   type ListAdminPortfolioDeps,
 } from "./list-admin-portfolio.use-case";

@@ -29,6 +29,7 @@ export interface GalleryRepository {
   save(gallery: Gallery): Promise<void>;
   savePhotos(photos: readonly GalleryPhoto[]): Promise<void>;
   deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean>;
+  deleteGallery(galleryId: string): Promise<boolean>;
   markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void>;
   countIncludedPhotos(galleryId: string): Promise<number>;
   countIncludedVideos(galleryId: string): Promise<number>;

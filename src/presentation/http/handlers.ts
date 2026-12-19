@@ -128,6 +128,13 @@ export const deleteAdminGalleryMedia = route(async (deps, request) => {
   }));
 }, true);
 
+export const deleteAdminGallery = route(async (deps, request) => {
+  const galleryId = lastPathSegment(request);
+  return json(
+    await new cases.DeleteGalleryUseCase(deps).execute({ galleryId }),
+  );
+}, true);
+
 export const updateGalleryStatus = route(async (deps, request) => {
   const segments = new URL(request.url).pathname.split("/").filter(Boolean);
   const rawId = segments[segments.length - 2] ?? "";

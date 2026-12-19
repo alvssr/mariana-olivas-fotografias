@@ -12,6 +12,7 @@ import type { SiteContentOutput } from "@/application/dtos/site-content";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { ConfirmDialog, useConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
@@ -59,8 +60,9 @@ export function SiteContentManager() {
   );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const confirmation = useConfirmDialog();
 
-  const busy = saving || uploadingField !== null;
+  const busy = saving || uploadingField !== null || confirmation.loading;
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/admin/login");
@@ -154,13 +156,25 @@ export function SiteContentManager() {
     }
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validated = validateSiteContentForm(form);
     if (!("payload" in validated)) {
       setError(validated.error);
       return;
     }
+    const payload = validated.payload;
+    if (!payload) return;
+    confirmation.ask({
+      title: "Salvar conteúdo da vitrine?",
+      description:
+        "Tem certeza que deseja salvar as alterações de Hero e Sobre na vitrine?",
+      tone: "primary",
+      action: () => performSave(payload),
+    });
+  }
+
+  async function performSave(payload: Record<string, unknown>) {
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -168,7 +182,7 @@ export function SiteContentManager() {
       const response = await fetch("/api/admin/site-content", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(validated.payload),
+        body: JSON.stringify(payload),
       });
       if (response.status === 401) {
         handleUnauthorized();
@@ -424,6 +438,18 @@ export function SiteContentManager() {
           </div>
         </form>
       )}
+
+      <ConfirmDialog
+        open={confirmation.request !== null}
+        title={confirmation.request?.title ?? ""}
+        description={confirmation.request?.description ?? ""}
+        confirmLabel={confirmation.request?.confirmLabel}
+        cancelLabel={confirmation.request?.cancelLabel}
+        tone={confirmation.request?.tone}
+        loading={confirmation.loading}
+        onConfirm={confirmation.confirm}
+        onCancel={confirmation.cancel}
+      />
     </div>
   );
 }

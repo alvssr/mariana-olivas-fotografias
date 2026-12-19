@@ -18,6 +18,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
+import { ConfirmDialog, useConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
@@ -76,6 +77,7 @@ export function PortfolioManager() {
   const [collectionForm, setCollectionForm] = useState<CollectionFormState>(
     emptyCollectionForm,
   );
+  const confirmation = useConfirmDialog();
 
   const busy =
     saving ||
@@ -83,7 +85,8 @@ export function PortfolioManager() {
     savingCollection ||
     collectionCoverUploading ||
     deletingId !== null ||
-    deletingCollectionId !== null;
+    deletingCollectionId !== null ||
+    confirmation.loading;
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/admin/login");
@@ -297,25 +300,43 @@ export function PortfolioManager() {
     }
   }
 
-  async function saveItem(event: FormEvent<HTMLFormElement>) {
+  function saveItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validated = validatePortfolioForm(form);
     if (!("payload" in validated)) {
       setError(validated.error);
       return;
     }
+    const payload = validated.payload;
+    if (!payload) return;
+    const targetEditingId = editingId;
+    const actionLabel = targetEditingId
+      ? `salvar as alterações do item "${payload.title}"`
+      : `criar o item "${payload.title}" no portfólio`;
+    confirmation.ask({
+      title: "Salvar item do portfólio?",
+      description: `Tem certeza que deseja ${actionLabel}?`,
+      tone: "primary",
+      action: () => performSaveItem(payload, targetEditingId),
+    });
+  }
+
+  async function performSaveItem(
+    payload: Record<string, unknown>,
+    targetEditingId: string | null,
+  ) {
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
       const response = await fetch(
-        editingId
-          ? `/api/admin/portfolio/${encodeURIComponent(editingId)}`
+        targetEditingId
+          ? `/api/admin/portfolio/${encodeURIComponent(targetEditingId)}`
           : "/api/admin/portfolio",
         {
-          method: editingId ? "PATCH" : "POST",
+          method: targetEditingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(validated.payload),
+          body: JSON.stringify(payload),
         },
       );
       if (response.status === 401) {
@@ -328,7 +349,7 @@ export function PortfolioManager() {
       }
       const saved = (await response.json()) as AdminPortfolioItem;
       setNotice(
-        editingId
+        targetEditingId
           ? `Item "${saved.title}" atualizado.`
           : `Item "${saved.title}" criado no portfólio.`,
       );
@@ -342,14 +363,16 @@ export function PortfolioManager() {
     }
   }
 
-  async function removeItem(item: AdminPortfolioItem) {
-    if (
-      !window.confirm(
-        `Excluir "${item.title}" do portfólio? Esta ação não pode ser desfeita.`,
-      )
-    ) {
-      return;
-    }
+  function removeItem(item: AdminPortfolioItem) {
+    confirmation.ask({
+      title: "Excluir item do portfólio?",
+      description: `Tem certeza que deseja excluir "${item.title}" do portfólio? Esta ação não pode ser desfeita.`,
+      tone: "danger",
+      action: () => performRemoveItem(item),
+    });
+  }
+
+  async function performRemoveItem(item: AdminPortfolioItem) {
     setDeletingId(item.id);
     setError(null);
     setNotice(null);
@@ -378,25 +401,43 @@ export function PortfolioManager() {
     }
   }
 
-  async function saveCollection(event: FormEvent<HTMLFormElement>) {
+  function saveCollection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validated = validateCollectionForm(collectionForm);
     if (!("payload" in validated)) {
       setError(validated.error);
       return;
     }
+    const payload = validated.payload;
+    if (!payload) return;
+    const targetEditingId = editingCollectionId;
+    const actionLabel = targetEditingId
+      ? `salvar as alterações da coleção "${payload.name}"`
+      : `criar a coleção "${payload.name}"`;
+    confirmation.ask({
+      title: "Salvar coleção do portfólio?",
+      description: `Tem certeza que deseja ${actionLabel}?`,
+      tone: "primary",
+      action: () => performSaveCollection(payload, targetEditingId),
+    });
+  }
+
+  async function performSaveCollection(
+    payload: Record<string, unknown>,
+    targetEditingId: string | null,
+  ) {
     setSavingCollection(true);
     setError(null);
     setNotice(null);
     try {
       const response = await fetch(
-        editingCollectionId
-          ? `/api/admin/portfolio/collections/${encodeURIComponent(editingCollectionId)}`
+        targetEditingId
+          ? `/api/admin/portfolio/collections/${encodeURIComponent(targetEditingId)}`
           : "/api/admin/portfolio/collections",
         {
-          method: editingCollectionId ? "PATCH" : "POST",
+          method: targetEditingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(validated.payload),
+          body: JSON.stringify(payload),
         },
       );
       if (response.status === 401) {
@@ -411,7 +452,7 @@ export function PortfolioManager() {
       }
       const saved = (await response.json()) as AdminPortfolioCollection;
       setNotice(
-        editingCollectionId
+        targetEditingId
           ? `Coleção "${saved.name}" atualizada.`
           : `Coleção "${saved.name}" criada.`,
       );
@@ -425,14 +466,16 @@ export function PortfolioManager() {
     }
   }
 
-  async function removeCollection(collection: AdminPortfolioCollection) {
-    if (
-      !window.confirm(
-        `Excluir a coleção "${collection.name}"? Os ensaios serão mantidos, mas ficarão sem coleção.`,
-      )
-    ) {
-      return;
-    }
+  function removeCollection(collection: AdminPortfolioCollection) {
+    confirmation.ask({
+      title: "Excluir coleção do portfólio?",
+      description: `Tem certeza que deseja excluir a coleção "${collection.name}"? Os ensaios serão mantidos, mas ficarão sem coleção.`,
+      tone: "danger",
+      action: () => performRemoveCollection(collection),
+    });
+  }
+
+  async function performRemoveCollection(collection: AdminPortfolioCollection) {
     setDeletingCollectionId(collection.id);
     setError(null);
     setNotice(null);
@@ -1167,6 +1210,18 @@ export function PortfolioManager() {
           </Card>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmation.request !== null}
+        title={confirmation.request?.title ?? ""}
+        description={confirmation.request?.description ?? ""}
+        confirmLabel={confirmation.request?.confirmLabel}
+        cancelLabel={confirmation.request?.cancelLabel}
+        tone={confirmation.request?.tone}
+        loading={confirmation.loading}
+        onConfirm={confirmation.confirm}
+        onCancel={confirmation.cancel}
+      />
     </div>
   );
 }

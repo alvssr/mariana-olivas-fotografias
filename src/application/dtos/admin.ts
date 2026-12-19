@@ -370,6 +370,17 @@ export const deleteGalleryMediaOutputSchema = z.object({
 export type DeleteGalleryMediaInput = z.infer<typeof deleteGalleryMediaInputSchema>;
 export type DeleteGalleryMediaOutput = z.infer<typeof deleteGalleryMediaOutputSchema>;
 
+export const deleteGalleryInputSchema = z.object({ galleryId: idSchema });
+
+export const deleteGalleryOutputSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  removedPhotoCount: z.number().int().nonnegative(),
+});
+
+export type DeleteGalleryInput = z.infer<typeof deleteGalleryInputSchema>;
+export type DeleteGalleryOutput = z.infer<typeof deleteGalleryOutputSchema>;
+
 export const updateGalleryStatusInputSchema = z.object({
   galleryId: idSchema,
   status: z.enum([

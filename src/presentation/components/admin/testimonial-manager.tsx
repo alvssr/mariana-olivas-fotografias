@@ -17,6 +17,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
+import { ConfirmDialog, useConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
@@ -63,8 +64,9 @@ export function TestimonialManager() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] =
     useState<TestimonialFormState>(emptyTestimonialForm);
+  const confirmation = useConfirmDialog();
 
-  const busy = saving || uploading || deletingId !== null;
+  const busy = saving || uploading || deletingId !== null || confirmation.loading;
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/admin/login");
@@ -197,25 +199,43 @@ export function TestimonialManager() {
     }
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validated = validateTestimonialForm(form);
     if (!("payload" in validated)) {
       setError(validated.error);
       return;
     }
+    const payload = validated.payload;
+    if (!payload) return;
+    const targetEditingId = editingId;
+    const actionLabel = targetEditingId
+      ? `salvar as alterações do depoimento de "${payload.clientName}"`
+      : `criar o depoimento de "${payload.clientName}"`;
+    confirmation.ask({
+      title: "Salvar depoimento?",
+      description: `Tem certeza que deseja ${actionLabel}?`,
+      tone: "primary",
+      action: () => performSave(payload, targetEditingId),
+    });
+  }
+
+  async function performSave(
+    payload: Record<string, unknown>,
+    targetEditingId: string | null,
+  ) {
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
       const response = await fetch(
-        editingId
-          ? `/api/admin/testimonials/${encodeURIComponent(editingId)}`
+        targetEditingId
+          ? `/api/admin/testimonials/${encodeURIComponent(targetEditingId)}`
           : "/api/admin/testimonials",
         {
-          method: editingId ? "PATCH" : "POST",
+          method: targetEditingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(validated.payload),
+          body: JSON.stringify(payload),
         },
       );
       if (response.status === 401) {
@@ -230,7 +250,7 @@ export function TestimonialManager() {
       }
       const saved = (await response.json()) as AdminTestimonial;
       setNotice(
-        editingId
+        targetEditingId
           ? `Depoimento de "${saved.clientName}" atualizado.`
           : `Depoimento de "${saved.clientName}" criado.`,
       );
@@ -244,14 +264,16 @@ export function TestimonialManager() {
     }
   }
 
-  async function remove(item: AdminTestimonial) {
-    if (
-      !window.confirm(
-        `Excluir o depoimento de "${item.clientName}"? Esta ação não pode ser desfeita.`,
-      )
-    ) {
-      return;
-    }
+  function remove(item: AdminTestimonial) {
+    confirmation.ask({
+      title: "Excluir depoimento?",
+      description: `Tem certeza que deseja excluir o depoimento de "${item.clientName}"? Esta ação não pode ser desfeita.`,
+      tone: "danger",
+      action: () => performRemove(item),
+    });
+  }
+
+  async function performRemove(item: AdminTestimonial) {
     setDeletingId(item.id);
     setError(null);
     setNotice(null);
@@ -601,6 +623,18 @@ export function TestimonialManager() {
           </Card>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmation.request !== null}
+        title={confirmation.request?.title ?? ""}
+        description={confirmation.request?.description ?? ""}
+        confirmLabel={confirmation.request?.confirmLabel}
+        cancelLabel={confirmation.request?.cancelLabel}
+        tone={confirmation.request?.tone}
+        loading={confirmation.loading}
+        onConfirm={confirmation.confirm}
+        onCancel={confirmation.cancel}
+      />
     </div>
   );
 }
