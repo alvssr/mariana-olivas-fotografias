@@ -48,6 +48,19 @@ export class UpdateProposalUseCase {
         paymentTerms: input.paymentTerms,
         deadlineDays: input.deadlineDays,
         expiresAt: input.expiresAt,
+        serviceType: input.serviceType,
+        durationMinutes: input.durationMinutes,
+        includedPhotos: input.includedPhotos,
+        extraPhotoPrice:
+          input.extraPhotoPriceCents !== undefined
+            ? Money.fromCents(input.extraPhotoPriceCents)
+            : undefined,
+        travelFee:
+          input.travelFeeCents !== undefined
+            ? Money.fromCents(input.travelFeeCents)
+            : undefined,
+        scopeNotes: input.scopeNotes,
+        paymentCondition: input.paymentCondition,
       });
       await tx.proposals.save(current);
       return current;

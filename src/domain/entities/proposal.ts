@@ -77,6 +77,13 @@ export interface ProposalProps {
   discount?: Money;
   paymentTerms?: string;
   deadlineDays?: number;
+  serviceType?: string;
+  durationMinutes?: number;
+  includedPhotos?: number;
+  extraPhotoPrice?: Money;
+  travelFee?: Money;
+  scopeNotes?: string;
+  paymentCondition?: string;
   counterProposalMessage?: string | null;
   counterProposedAt?: Date | null;
 }
@@ -90,6 +97,13 @@ export interface ProposalPlanUpdate {
   paymentTerms?: string;
   deadlineDays?: number;
   expiresAt?: Date;
+  serviceType?: string;
+  durationMinutes?: number;
+  includedPhotos?: number;
+  extraPhotoPrice?: Money;
+  travelFee?: Money;
+  scopeNotes?: string;
+  paymentCondition?: string;
 }
 
 /**
@@ -159,6 +173,13 @@ export class Proposal {
   private discountValue: Money;
   private paymentTermsValue: string;
   private deadlineDaysValue: number;
+  private serviceTypeValue: string;
+  private durationMinutesValue: number;
+  private includedPhotosValue: number;
+  private extraPhotoPriceValue: Money;
+  private travelFeeValue: Money;
+  private scopeNotesValue: string;
+  private paymentConditionValue: string;
   private counterProposalMessageValue: string | null;
   private counterProposedAtValue: Date | null;
 
@@ -195,6 +216,27 @@ export class Proposal {
       0,
       "Prazo em dias",
     );
+    this.serviceTypeValue = props.serviceType?.trim() ?? "";
+    this.durationMinutesValue = requireIntegerAtLeast(
+      props.durationMinutes ?? 0,
+      0,
+      "Duração do ensaio",
+    );
+    this.includedPhotosValue = requireIntegerAtLeast(
+      props.includedPhotos ?? 0,
+      0,
+      "Fotos incluídas",
+    );
+    this.extraPhotoPriceValue = props.extraPhotoPrice ?? Money.zero();
+    if (this.extraPhotoPriceValue.isNegative()) {
+      throw new ValidationError("Valor da foto extra não pode ser negativo.");
+    }
+    this.travelFeeValue = props.travelFee ?? Money.zero();
+    if (this.travelFeeValue.isNegative()) {
+      throw new ValidationError("Taxa de deslocamento não pode ser negativa.");
+    }
+    this.scopeNotesValue = props.scopeNotes?.trim() ?? "";
+    this.paymentConditionValue = props.paymentCondition?.trim() ?? "";
     this.pinHashValue = props.pinHash ?? null;
     this.counterProposalMessageValue = props.counterProposalMessage?.trim()
       ? props.counterProposalMessage.trim()
@@ -331,6 +373,34 @@ export class Proposal {
     return this.deadlineDaysValue;
   }
 
+  get serviceType(): string {
+    return this.serviceTypeValue;
+  }
+
+  get durationMinutes(): number {
+    return this.durationMinutesValue;
+  }
+
+  get includedPhotos(): number {
+    return this.includedPhotosValue;
+  }
+
+  get extraPhotoPrice(): Money {
+    return this.extraPhotoPriceValue;
+  }
+
+  get travelFee(): Money {
+    return this.travelFeeValue;
+  }
+
+  get scopeNotes(): string {
+    return this.scopeNotesValue;
+  }
+
+  get paymentCondition(): string {
+    return this.paymentConditionValue;
+  }
+
   get counterProposalMessage(): string | null {
     return this.counterProposalMessageValue;
   }
@@ -388,6 +458,22 @@ export class Proposal {
       changes.deadlineDays !== undefined
         ? requireIntegerAtLeast(changes.deadlineDays, 0, "Prazo em dias")
         : this.deadlineDaysValue;
+    const nextDuration =
+      changes.durationMinutes !== undefined
+        ? requireIntegerAtLeast(changes.durationMinutes, 0, "Duração do ensaio")
+        : this.durationMinutesValue;
+    const nextIncludedPhotos =
+      changes.includedPhotos !== undefined
+        ? requireIntegerAtLeast(changes.includedPhotos, 0, "Fotos incluídas")
+        : this.includedPhotosValue;
+    const nextExtraPhotoPrice = changes.extraPhotoPrice ?? this.extraPhotoPriceValue;
+    if (nextExtraPhotoPrice.isNegative()) {
+      throw new ValidationError("Valor da foto extra não pode ser negativo.");
+    }
+    const nextTravelFee = changes.travelFee ?? this.travelFeeValue;
+    if (nextTravelFee.isNegative()) {
+      throw new ValidationError("Taxa de deslocamento não pode ser negativa.");
+    }
 
     this.titleValue = nextTitle;
     this.itemsValue = [...nextItems];
@@ -396,8 +482,21 @@ export class Proposal {
     this.depositAmountValue = nextDeposit;
     this.expiresAtValue = nextExpiresAt;
     this.deadlineDaysValue = nextDeadline;
+    this.durationMinutesValue = nextDuration;
+    this.includedPhotosValue = nextIncludedPhotos;
+    this.extraPhotoPriceValue = nextExtraPhotoPrice;
+    this.travelFeeValue = nextTravelFee;
     if (changes.paymentTerms !== undefined) {
       this.paymentTermsValue = changes.paymentTerms.trim();
+    }
+    if (changes.serviceType !== undefined) {
+      this.serviceTypeValue = changes.serviceType.trim();
+    }
+    if (changes.scopeNotes !== undefined) {
+      this.scopeNotesValue = changes.scopeNotes.trim();
+    }
+    if (changes.paymentCondition !== undefined) {
+      this.paymentConditionValue = changes.paymentCondition.trim();
     }
   }
 

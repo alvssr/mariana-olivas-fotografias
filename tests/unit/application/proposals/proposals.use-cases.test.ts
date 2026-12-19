@@ -14,6 +14,8 @@ import { AcceptProposalAndCreateDepositUseCase } from "@/application/use-cases/p
 import { GetProposalUseCase } from "@/application/use-cases/proposals/get-proposal.use-case";
 import { UpdateProposalUseCase } from "@/application/use-cases/proposals/update-proposal.use-case";
 import { CounterProposalUseCase } from "@/application/use-cases/proposals/counter-proposal.use-case";
+import { DeclineProposalUseCase } from "@/application/use-cases/proposals/decline-proposal.use-case";
+import { SendProposalUseCase } from "@/application/use-cases/proposals/send-proposal.use-case";
 import { ListAdminProposalsUseCase } from "@/application/use-cases/proposals/list-admin-proposals.use-case";
 import { computeCrmMetrics } from "@/application/use-cases/proposals/crm-metrics";
 import {
@@ -586,5 +588,209 @@ describe("Métricas do CRM de propostas", () => {
       averageTicketCents: 400000,
       conversionRatePct: 100,
     });
+  });
+});
+
+describe("SendProposalUseCase com rascunho e PIN", () => {
+  it("emite PIN para rascunho sem enviar nem mover o lead", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest());
+    harness.repositories.proposals.seed(
+      aProposal({ status: ProposalStatus.DRAFT, pinHash: null, publicCode: "PROP-ABC123" }),
+    );
+    const useCase = new SendProposalUseCase({
+      hasher: harness.hasher,
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+      now: harness.now,
+    });
+
+    const issued = await useCase.execute({ proposalId: "proposal-1", issuePin: true });
+
+    expect(issued).toMatchObject({
+      id: "proposal-1",
+      status: ProposalStatus.DRAFT,
+      sentAt: null,
+    });
+    expect(issued.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(harness.repositories.proposals.all()[0]?.status).toBe(ProposalStatus.DRAFT);
+    expect(harness.repositories.quoteRequests.all()[0]?.status).toBe(QuoteRequestStatus.NEW);
+
+    const sent = await useCase.execute({ proposalId: "proposal-1" });
+    expect(sent).toMatchObject({
+      status: ProposalStatus.SENT,
+      sentAt: harness.now().toISOString(),
+    });
+    expect(sent.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(harness.repositories.quoteRequests.all()[0]?.status).toBe(
+      QuoteRequestStatus.PROPOSAL_SENT,
+    );
+  });
+
+  it("persiste detalhes do serviço e pagamento ao criar e atualizar", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest());
+    const create = new CreateProposalUseCase({
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+      idFactory: () => "proposal-1",
+      now: harness.now,
+    });
+
+    const created = await create.execute({
+      quoteRequestId: "quote-1",
+      title: "Pacote Casamento",
+      items: [{ description: "Pacote — Pacote Casamento", quantity: 1, unitPriceCents: 400000 }],
+      discountCents: 20000,
+      depositCents: 100000,
+      paymentTerms: "Sinal via Pix e saldo na entrega",
+      deadlineDays: 30,
+      serviceType: "Casamento",
+      durationMinutes: 480,
+      includedPhotos: 300,
+      extraPhotoPriceCents: 4500,
+      travelFeeCents: 50000,
+      scopeNotes: "Cerimônia e festa",
+      paymentCondition: "Pix",
+      expiresAt: "2026-06-01T12:00:00.000Z",
+    });
+
+    expect(created).toMatchObject({
+      subtotalCents: 400000,
+      discountCents: 20000,
+      totalCents: 380000,
+      serviceType: "Casamento",
+      durationMinutes: 480,
+      includedPhotos: 300,
+      extraPhotoPriceCents: 4500,
+      travelFeeCents: 50000,
+      scopeNotes: "Cerimônia e festa",
+      paymentCondition: "Pix",
+    });
+
+    const update = new UpdateProposalUseCase({
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+    });
+    const updated = await update.execute({
+      proposalId: "proposal-1",
+      serviceType: "Casamento intimista",
+      durationMinutes: 240,
+      includedPhotos: 150,
+      extraPhotoPriceCents: 5000,
+      travelFeeCents: 30000,
+      scopeNotes: "Escopo reduzido",
+      paymentCondition: "Cartão de crédito",
+    });
+    expect(updated).toMatchObject({
+      serviceType: "Casamento intimista",
+      durationMinutes: 240,
+      includedPhotos: 150,
+      extraPhotoPriceCents: 5000,
+      travelFeeCents: 30000,
+      scopeNotes: "Escopo reduzido",
+      paymentCondition: "Cartão de crédito",
+    });
+  });
+});
+
+describe("DeclineProposalUseCase", () => {
+  it("registra recusa pelo PIN, marca proposta como recusada e lead como perdido", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }),
+    );
+    harness.repositories.proposals.seed(
+      aProposal({
+        status: ProposalStatus.SENT,
+        sentAt: new Date("2026-04-01T12:00:00.000Z"),
+        publicCode: "PROP-ABC123",
+      }),
+    );
+    const useCase = new DeclineProposalUseCase({
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+      hasher: harness.hasher,
+      rateLimiter: harness.rateLimiter,
+      now: harness.now,
+    });
+
+    const output = await useCase.execute({ proposalId: "proposal-1" }, PROPOSAL_PIN);
+
+    expect(output).toEqual({
+      proposalId: "proposal-1",
+      status: ProposalStatus.DECLINED,
+      declinedAt: harness.now().toISOString(),
+    });
+    const proposal = harness.repositories.proposals.all()[0]!;
+    expect(proposal.status).toBe(ProposalStatus.DECLINED);
+    expect(proposal.declinedAt).toEqual(harness.now());
+    expect(harness.repositories.quoteRequests.all()[0]?.status).toBe(
+      QuoteRequestStatus.LOST,
+    );
+    expect(harness.logger.entries.at(-1)).toMatchObject({
+      message: "proposal.declined",
+      context: { proposalId: "proposal-1" },
+    });
+  });
+
+  it("exige PIN válido, oculta rascunho e não recusa proposta já aceita", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }),
+    );
+    harness.repositories.proposals.seed(
+      aProposal({ status: ProposalStatus.SENT, sentAt: new Date("2026-04-01T12:00:00.000Z") }),
+    );
+    const useCase = new DeclineProposalUseCase({
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+      hasher: harness.hasher,
+      rateLimiter: harness.rateLimiter,
+      now: harness.now,
+    });
+
+    await expect(useCase.execute({ proposalId: "proposal-1" })).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await expect(
+      useCase.execute({ proposalId: "proposal-1" }, "Z9Z9Z9"),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+
+    const draftHarness = createHarness();
+    draftHarness.repositories.quoteRequests.seed(aQuoteRequest());
+    draftHarness.repositories.proposals.seed(aProposal({ status: ProposalStatus.DRAFT }));
+    const draftUseCase = new DeclineProposalUseCase({
+      unitOfWork: draftHarness.unitOfWork,
+      logger: draftHarness.logger,
+      hasher: draftHarness.hasher,
+      rateLimiter: draftHarness.rateLimiter,
+      now: draftHarness.now,
+    });
+    await expect(
+      draftUseCase.execute({ proposalId: "proposal-1" }, PROPOSAL_PIN),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    const acceptedHarness = createHarness();
+    acceptedHarness.repositories.quoteRequests.seed(
+      aQuoteRequest({ status: QuoteRequestStatus.WON }),
+    );
+    acceptedHarness.repositories.proposals.seed(
+      aProposal({
+        status: ProposalStatus.ACCEPTED,
+        sentAt: new Date("2026-04-01T12:00:00.000Z"),
+        acceptedAt: new Date("2026-04-02T12:00:00.000Z"),
+      }),
+    );
+    const acceptedUseCase = new DeclineProposalUseCase({
+      unitOfWork: acceptedHarness.unitOfWork,
+      logger: acceptedHarness.logger,
+      hasher: acceptedHarness.hasher,
+      rateLimiter: acceptedHarness.rateLimiter,
+      now: acceptedHarness.now,
+    });
+    await expect(
+      acceptedUseCase.execute({ proposalId: "proposal-1" }, PROPOSAL_PIN),
+    ).rejects.toBeInstanceOf(InvalidStateTransitionError);
   });
 });

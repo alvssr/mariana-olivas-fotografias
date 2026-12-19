@@ -29,11 +29,14 @@ export class SendProposalUseCase {
       const proposal = await tx.proposals.findByIdForUpdate(proposalId);
       if (!proposal) throw new NotFoundError("Proposta");
       if (issuePin || proposal.status === ProposalStatus.SENT) {
-        if (issuePin && proposal.status === ProposalStatus.DRAFT) {
-          throw new NotFoundError("Proposta enviada");
-        }
         if (proposal.status === ProposalStatus.CANCELLED) throw new NotFoundError("Proposta");
         if (proposal.pinHash && !issuePin) return { proposal, pin: null };
+        if (proposal.status === ProposalStatus.DRAFT) {
+          const pin = generateProposalPin();
+          proposal.setPinHash(await this.deps.hasher.hash(pin));
+          await tx.proposals.save(proposal);
+          return { proposal, pin };
+        }
         const pin = generateProposalPin();
         proposal.setPinHash(await this.deps.hasher.hash(pin));
         await tx.proposals.save(proposal);

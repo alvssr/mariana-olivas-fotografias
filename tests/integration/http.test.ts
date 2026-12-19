@@ -24,6 +24,7 @@ import {
 } from "@/app/api/admin/proposals/route";
 import { PATCH as updateProposal } from "@/app/api/admin/proposals/[id]/route";
 import { POST as counterProposal } from "@/app/api/proposals/counter/route";
+import { POST as declineProposal } from "@/app/api/proposals/decline/route";
 import { POST as sendProposal } from "@/app/api/admin/proposals/send/route";
 import { GET as publicGalleries } from "@/app/api/store/galleries/route";
 import { GET as publicPhotos } from "@/app/api/store/photos/route";
@@ -347,6 +348,121 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   const resent = await sendProposal(post({ proposalId: proposal.id }, headers));
   expect(resent.status).toBe(200);
   expect(await resent.json()).toMatchObject({ status: ProposalStatus.SENT });
+});
+
+it("prepara proposta com PIN de rascunho, compartilha link e reflete recusa no CRM", async () => {
+  h.repositories.quoteRequests.seed(aQuoteRequest());
+  const headers = await adminHeaders();
+  const created = await createProposal(post({
+    quoteRequestId: "quote-1",
+    title: "Pacote Casamento",
+    items: [
+      { description: "Pacote — Pacote Casamento", quantity: 1, unitPriceCents: 400000 },
+      { description: "Deslocamento e adicionais", quantity: 1, unitPriceCents: 50000 },
+    ],
+    discountCents: 30000,
+    depositCents: 100000,
+    expiresAt: "2030-06-01T12:00:00.000Z",
+    serviceType: "Casamento",
+    durationMinutes: 480,
+    includedPhotos: 300,
+    extraPhotoPriceCents: 4500,
+    travelFeeCents: 50000,
+    scopeNotes: "Cerimônia e festa",
+    paymentCondition: "Pix",
+    paymentTerms: "Sinal via Pix e saldo na entrega",
+  }, headers));
+  expect(created.status).toBe(201);
+  const proposal = await created.json();
+  expect(proposal).toMatchObject({
+    subtotalCents: 450000,
+    discountCents: 30000,
+    totalCents: 420000,
+    serviceType: "Casamento",
+    durationMinutes: 480,
+    includedPhotos: 300,
+    extraPhotoPriceCents: 4500,
+    travelFeeCents: 50000,
+    scopeNotes: "Cerimônia e festa",
+    paymentCondition: "Pix",
+  });
+  expect(proposal.publicCode).toMatch(/^PROP-[A-Z0-9]{6}$/);
+
+  const draftPin = await sendProposal(post({
+    proposalId: proposal.id,
+    issuePin: true,
+  }, headers));
+  expect(draftPin.status).toBe(200);
+  const draftBody = await draftPin.json();
+  expect(draftBody).toMatchObject({
+    id: proposal.id,
+    status: ProposalStatus.DRAFT,
+    sentAt: null,
+  });
+  expect(draftBody.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(
+    QuoteRequestStatus.NEW,
+  );
+  const publicUrl = `https://studio.test/api/proposals/${proposal.publicCode}`;
+  expect((await proposalById(new Request(publicUrl, {
+    headers: { "x-proposal-pin": draftBody.pin },
+  }))).status).toBe(404);
+
+  const sent = await sendProposal(post({ proposalId: proposal.id }, headers));
+  expect(sent.status).toBe(200);
+  const sentBody = await sent.json();
+  expect(sentBody).toMatchObject({ status: ProposalStatus.SENT });
+  expect(sentBody.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  const customerHeaders = { "x-proposal-pin": sentBody.pin };
+
+  const listed = await (await listProposals(
+    new Request("https://studio.test/api/admin/proposals", { headers }),
+  )).json();
+  expect(listed.metrics).toMatchObject({
+    totalProposals: 1,
+    openCount: 1,
+    openValueCents: 420000,
+    acceptedCount: 0,
+    conversionRatePct: 0,
+  });
+
+  const pub = await proposalById(new Request(publicUrl, { headers: customerHeaders }));
+  expect(pub.status).toBe(200);
+  expect(await pub.json()).toMatchObject({
+    publicCode: proposal.publicCode,
+    serviceType: "Casamento",
+    durationMinutes: 480,
+    includedPhotos: 300,
+    extraPhotoPriceCents: 4500,
+    travelFeeCents: 50000,
+    scopeNotes: "Cerimônia e festa",
+    paymentCondition: "Pix",
+    paymentTerms: "Sinal via Pix e saldo na entrega",
+  });
+
+  expect((await declineProposal(post({ proposalId: proposal.id }))).status).toBe(403);
+  const declined = await declineProposal(
+    post({ proposalId: proposal.id }, customerHeaders),
+  );
+  expect(declined.status).toBe(200);
+  expect(await declined.json()).toMatchObject({
+    proposalId: proposal.id,
+    status: ProposalStatus.DECLINED,
+  });
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(
+    QuoteRequestStatus.LOST,
+  );
+  const afterDecline = await (await listProposals(
+    new Request("https://studio.test/api/admin/proposals", { headers }),
+  )).json();
+  expect(afterDecline.items[0]).toMatchObject({ status: ProposalStatus.DECLINED });
+  expect(afterDecline.metrics).toMatchObject({
+    openCount: 0,
+    openValueCents: 0,
+    acceptedCount: 0,
+    closedRevenueCents: 0,
+    conversionRatePct: 0,
+  });
 });
 
 it("compartilha o limite de PIN entre leitura, aceite e contraproposta", async () => {

@@ -61,6 +61,8 @@ export const accept = route(async (deps, request) =>
   json(await new cases.AcceptProposalAndCreateDepositUseCase(deps).execute(await readJson(request), proposalPin(request))));
 export const counterProposal = route(async (deps, request) =>
   json(await new cases.CounterProposalUseCase(deps).execute(await readJson(request), proposalPin(request))));
+export const declineProposal = route(async (deps, request) =>
+  json(await new cases.DeclineProposalUseCase(deps).execute(await readJson(request), proposalPin(request))));
 
 export const adminProposals = route(async (deps) =>
   json(await new cases.ListAdminProposalsUseCase(deps).execute()), true);

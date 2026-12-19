@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   acceptProposalOutputSchema,
   counterProposalOutputSchema,
+  declineProposalOutputSchema,
   getProposalOutputSchema,
   type AcceptProposalOutput,
   type CounterProposalOutput,
@@ -15,6 +16,7 @@ import { Badge, type BadgeTone } from "../ui/badge";
 import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
@@ -143,6 +145,9 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
   const [counterError, setCounterError] = useState<string | null>(null);
   const [counterResult, setCounterResult] =
     useState<CounterProposalOutput | null>(null);
+  const [declineConfirmOpen, setDeclineConfirmOpen] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [declineError, setDeclineError] = useState<string | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -335,6 +340,43 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     }
   }
 
+  async function handleDecline() {
+    if (!proposal || !pin || declining || accepting || counterSending) return;
+    setDeclining(true);
+    setDeclineError(null);
+    try {
+      const response = await fetch("/api/proposals/decline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
+        body: JSON.stringify({ proposalId: proposal.id }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setDeclineError(
+          (body as ApiErrorBody | null)?.message ??
+            "Não foi possível registrar a recusa agora. Tente novamente.",
+        );
+        setDeclineConfirmOpen(false);
+        return;
+      }
+      const parsed = declineProposalOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        setDeclineError("Resposta inesperada ao registrar a recusa.");
+        setDeclineConfirmOpen(false);
+        return;
+      }
+      setProposal({ ...proposal, status: parsed.data.status });
+      setDeclineConfirmOpen(false);
+    } catch {
+      setDeclineError(
+        "Falha de conexão ao registrar a recusa. Verifique sua internet e tente novamente.",
+      );
+      setDeclineConfirmOpen(false);
+    } finally {
+      setDeclining(false);
+    }
+  }
+
   if (state === "pin") {
     return (
       <Card className="p-6 md:p-8">
@@ -409,8 +451,41 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
   const awaitingCounterReview = proposal.status === "COUNTER_PROPOSAL";
   const adminPreview = !pin && (proposal.status === "SENT" || proposal.status === "VIEWED");
   const isAccepted = proposal.status === "ACCEPTED";
+  const isDeclined = proposal.status === "DECLINED";
   const eventType = proposal.event?.type ?? "Ensaio";
-  const items = includedItems(eventType);
+  const serviceType = proposal.serviceType || eventType;
+  const items =
+    proposal.items.length > 0
+      ? proposal.items.map((item) => {
+          const quantity = item.quantity > 1 ? ` (${item.quantity}x)` : "";
+          const subtotal =
+            item.subtotalCents > 0
+              ? ` — ${formatCurrency(item.subtotalCents)}`
+              : "";
+          return `${item.description}${quantity}${subtotal}`;
+        })
+      : includedItems(eventType);
+  const durationLabel =
+    proposal.durationMinutes > 0
+      ? proposal.durationMinutes >= 60
+        ? `${Math.floor(proposal.durationMinutes / 60)}h${
+            proposal.durationMinutes % 60 > 0
+              ? `${String(proposal.durationMinutes % 60).padStart(2, "0")}min`
+              : ""
+          }`
+        : `${proposal.durationMinutes}min`
+      : null;
+  const hasServiceDetails = Boolean(
+    proposal.serviceType ||
+      durationLabel ||
+      proposal.includedPhotos > 0 ||
+      proposal.extraPhotoPriceCents > 0 ||
+      proposal.travelFeeCents > 0 ||
+      proposal.deadlineDays > 0 ||
+      proposal.scopeNotes ||
+      proposal.paymentCondition ||
+      proposal.paymentTerms,
+  );
 
   return (
     <div className="flex flex-col gap-8">
@@ -457,6 +532,92 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
               ))}
             </ul>
           </Card>
+
+          {hasServiceDetails ? (
+            <Card className="flex flex-col gap-4 p-6">
+              <h3 className="font-headline text-headline-sm text-on-surface">
+                Detalhes do serviço e pagamento
+              </h3>
+              <dl className="flex flex-col gap-3 font-body text-body-md">
+                {proposal.serviceType ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">Categoria / ensaio</dt>
+                    <dd className="text-right text-on-surface">{serviceType}</dd>
+                  </div>
+                ) : null}
+                {durationLabel ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">Duração</dt>
+                    <dd className="text-on-surface tabular-nums">{durationLabel}</dd>
+                  </div>
+                ) : null}
+                {proposal.includedPhotos > 0 ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">Fotos incluídas</dt>
+                    <dd className="text-on-surface tabular-nums">
+                      {proposal.includedPhotos}
+                    </dd>
+                  </div>
+                ) : null}
+                {proposal.extraPhotoPriceCents > 0 ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">Valor por foto extra</dt>
+                    <dd className="text-on-surface tabular-nums">
+                      {formatCurrency(proposal.extraPhotoPriceCents)}
+                    </dd>
+                  </div>
+                ) : null}
+                {proposal.travelFeeCents > 0 ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">
+                      Deslocamento e adicionais
+                    </dt>
+                    <dd className="text-on-surface tabular-nums">
+                      {formatCurrency(proposal.travelFeeCents)}
+                    </dd>
+                  </div>
+                ) : null}
+                {proposal.deadlineDays > 0 ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">Prazo de entrega</dt>
+                    <dd className="text-on-surface tabular-nums">
+                      {proposal.deadlineDays} dia(s)
+                    </dd>
+                  </div>
+                ) : null}
+                {proposal.paymentCondition ? (
+                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">
+                      Forma de pagamento
+                    </dt>
+                    <dd className="text-right text-on-surface">
+                      {proposal.paymentCondition}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+              {proposal.scopeNotes ? (
+                <div className="flex flex-col gap-2 border-t border-border pt-4">
+                  <h4 className="font-title text-title-md text-on-surface">
+                    Escopo e observações
+                  </h4>
+                  <p className="whitespace-pre-line font-body text-body-md text-on-surface-muted">
+                    {proposal.scopeNotes}
+                  </p>
+                </div>
+              ) : null}
+              {proposal.paymentTerms ? (
+                <div className="flex flex-col gap-2 border-t border-border pt-4">
+                  <h4 className="font-title text-title-md text-on-surface">
+                    Instruções de pagamento
+                  </h4>
+                  <p className="whitespace-pre-line font-body text-body-md text-on-surface-muted">
+                    {proposal.paymentTerms}
+                  </p>
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
 
           <Card className="flex flex-col gap-4 p-6">
             <h3 className="font-headline text-headline-sm text-on-surface">
@@ -675,6 +836,14 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                       para emitir uma nova versão.
                     </p>
                   </Alert>
+                ) : isDeclined ? (
+                  <Alert tone="error" title="Proposta recusada">
+                    <p>
+                      Sua recusa foi registrada e o estúdio foi informado. Se
+                      quiser retomar, fale com a Mariana para emitir uma nova
+                      proposta.
+                    </p>
+                  </Alert>
                 ) : proposal.depositCents === 0 ? (
                   <Alert tone="info" title="Proposta sem sinal">
                     <p>
@@ -727,8 +896,42 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
             </Card>
           ) : null}
           {counterError ? <Alert tone="error">{counterError}</Alert> : null}
+          {declineError ? <Alert tone="error">{declineError}</Alert> : null}
+          {canCounter && !awaitingCounterReview ? (
+            <Card className="flex flex-col gap-3 p-6">
+              <p className="font-body text-body-sm text-on-surface-muted">
+                Não deseja seguir com esta proposta? Registre sua recusa e o
+                estúdio será avisado imediatamente.
+              </p>
+              <Button
+                variant="danger"
+                className="min-h-11"
+                disabled={accepting || counterSending || declining}
+                onClick={() => {
+                  setDeclineError(null);
+                  setDeclineConfirmOpen(true);
+                }}
+              >
+                Recusar proposta
+              </Button>
+            </Card>
+          ) : null}
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={declineConfirmOpen}
+        title="Recusar proposta?"
+        description="Ao recusar, a proposta será marcada como recusada e o lead será movido para Perdido no CRM do estúdio."
+        confirmLabel="Confirmar recusa"
+        cancelLabel="Cancelar"
+        tone="danger"
+        loading={declining}
+        onConfirm={() => void handleDecline()}
+        onCancel={() => {
+          if (!declining) setDeclineConfirmOpen(false);
+        }}
+      />
     </div>
   );
 }

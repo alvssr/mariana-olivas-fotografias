@@ -20,6 +20,10 @@ export {
   type CounterProposalDeps,
 } from "./counter-proposal.use-case";
 export {
+  DeclineProposalUseCase,
+  type DeclineProposalDeps,
+} from "./decline-proposal.use-case";
+export {
   ListAdminProposalsUseCase,
   type ListAdminProposalsDeps,
 } from "./list-admin-proposals.use-case";

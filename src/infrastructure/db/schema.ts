@@ -66,6 +66,17 @@ export const proposals = pgTable(
       .default(0),
     paymentTerms: text("payment_terms").notNull().default(""),
     deadlineDays: integer("deadline_days").notNull().default(0),
+    serviceType: text("service_type").notNull().default(""),
+    durationMinutes: integer("duration_minutes").notNull().default(0),
+    includedPhotos: integer("included_photos").notNull().default(0),
+    extraPhotoPriceCents: bigint("extra_photo_price_cents", { mode: "number" })
+      .notNull()
+      .default(0),
+    travelFeeCents: bigint("travel_fee_cents", { mode: "number" })
+      .notNull()
+      .default(0),
+    scopeNotes: text("scope_notes").notNull().default(""),
+    paymentCondition: text("payment_condition").notNull().default(""),
     counterProposalMessage: text("counter_proposal_message"),
     counterProposedAt: timestamp("counter_proposed_at", {
       withTimezone: true,

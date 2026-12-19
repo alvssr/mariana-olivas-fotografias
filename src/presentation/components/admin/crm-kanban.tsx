@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listAdminProposalsOutputSchema, sendProposalOutputSchema, type ListAdminProposalsOutput, type AdminProposal } from "@/application/dtos/proposals";
+import { listAdminProposalsOutputSchema, type ListAdminProposalsOutput, type AdminProposal } from "@/application/dtos/proposals";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { Alert } from "../ui/alert";
@@ -11,6 +11,12 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Spinner } from "../ui/spinner";
+import {
+  cardProposalCtaLabel,
+  isProposalPrepColumn,
+  shouldOpenProposalModalOnMove,
+} from "./proposal-prep";
+import { ProposalPrepModal } from "./proposal-prep-modal";
 
 interface ColumnDefinition {
   status: QuoteRequestStatus;
@@ -104,7 +110,7 @@ export function CrmKanban() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [proposalData, setProposalData] = useState<ListAdminProposalsOutput | null>(null);
-  const [issuedPin, setIssuedPin] = useState<{ proposalId: string; pin: string } | null>(null);
+  const [proposalModalQuote, setProposalModalQuote] = useState<AdminQuoteRequest | null>(null);
 
   const loadQuotes = useCallback((signal?: AbortSignal) => Promise.all([
     fetch("/api/admin/quotes", { cache: "no-store", signal }),
@@ -178,35 +184,18 @@ export function CrmKanban() {
       quote.status !== QuoteRequestStatus.LOST,
   ).length;
 
-  async function issueProposalPin(quoteId: string, proposal: AdminProposal) {
-    setBusyId(quoteId);
-    setError(null);
-    setIssuedPin(null);
-    try {
-      const response = await fetch("/api/admin/proposals/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proposalId: proposal.id, issuePin: proposal.status !== "DRAFT" }),
-      });
-      if (response.status === 401) {
-        router.replace("/admin/login");
-        return;
-      }
-      if (!response.ok) {
-        setError(await errorMessage(response, "Não foi possível emitir o PIN da proposta."));
-        return;
-      }
-      const result = sendProposalOutputSchema.parse(await response.json());
-      if (result.pin) setIssuedPin({ proposalId: result.id, pin: result.pin });
-      await loadQuotes();
-    } catch {
-      setError("Falha ao emitir o PIN da proposta.");
-    } finally {
-      setBusyId(null);
+  async function moveQuote(quote: AdminQuoteRequest, status: QuoteRequestStatus) {
+    const proposal = proposalsById.get(quote.linkedProposalId ?? "");
+    if (
+      shouldOpenProposalModalOnMove(
+        status,
+        proposal ? proposal.status : null,
+      )
+    ) {
+      setProposalModalQuote(quote);
+      return;
     }
-  }
-
-  async function moveQuote(id: string, status: QuoteRequestStatus) {
+    const id = quote.id;
     setBusyId(id);
     setError(null);
     try {
@@ -243,6 +232,10 @@ export function CrmKanban() {
       setBusyId(null);
     }
   }
+
+  const modalProposal: AdminProposal | null = proposalModalQuote
+    ? proposalsById.get(proposalModalQuote.linkedProposalId ?? "") ?? null
+    : null;
 
   return (
     <div className="flex flex-col gap-gutter-md p-5 md:p-8">
@@ -347,14 +340,42 @@ export function CrmKanban() {
                     items.map((quote) => {
                       const busy = busyId === quote.id;
                       const proposal = proposalsById.get(quote.linkedProposalId ?? "");
+                      const canPrepare = isProposalPrepColumn(column.status);
                       return (
                         <article
                           key={quote.id}
+                          role={canPrepare ? "button" : undefined}
+                          tabIndex={canPrepare ? 0 : undefined}
+                          aria-label={
+                            canPrepare
+                              ? `${cardProposalCtaLabel(Boolean(proposal))} — ${quote.clientName}`
+                              : undefined
+                          }
+                          onClick={(event) => {
+                            if (!canPrepare) return;
+                            if (
+                              (event.target as HTMLElement).closest(
+                                "a,button,input,select,textarea",
+                              )
+                            ) {
+                              return;
+                            }
+                            setProposalModalQuote(quote);
+                          }}
+                          onKeyDown={(event) => {
+                            if (!canPrepare) return;
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              setProposalModalQuote(quote);
+                            }
+                          }}
                           className={cn(
                             "flex flex-col gap-2 rounded-sm border bg-surface p-3.5",
                             column.highlight
                               ? "border-primary/40"
                               : "border-border",
+                            canPrepare && "cursor-pointer",
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -408,24 +429,29 @@ export function CrmKanban() {
                               {proposal.counterProposalMessage}
                             </p>
                           ) : null}
-                          {proposal && proposal.status !== "CANCELLED" ? (
-                            <div className="flex flex-col gap-2 border-t border-border pt-2">
-                              {proposal.status !== "DRAFT" ? (
-                                <a className="break-all text-body-sm text-primary underline" href={`/proposta/${encodeURIComponent(proposal.publicCode)}`}>
-                                  Link do cliente
-                                </a>
-                              ) : null}
-                              {issuedPin && issuedPin.proposalId === proposal.id ? (
-                                <p role="status" className="font-body text-body-sm text-on-surface">
-                                  PIN <strong>{issuedPin.pin}</strong>. Envie o PIN separadamente do link.
-                                </p>
-                              ) : (
-                                <Button type="button" size="sm" variant="secondary" loading={busy} disabled={busyId !== null}
-                                  onClick={() => void issueProposalPin(quote.id, proposal)}>
-                                  {proposal.status === "DRAFT" ? "Liberar proposta e emitir PIN" : "Emitir novo PIN"}
-                                </Button>
-                              )}
-                            </div>
+
+                          {proposal && proposal.status !== "CANCELLED" && proposal.status !== "DRAFT" ? (
+                            <a
+                              className="break-all text-body-sm text-primary underline"
+                              href={`/proposta/${encodeURIComponent(proposal.publicCode)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Link do cliente · {proposal.publicCode}
+                            </a>
+                          ) : null}
+
+                          {canPrepare ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              className="min-h-11 w-full"
+                              disabled={busyId !== null && !busy}
+                              onClick={() => setProposalModalQuote(quote)}
+                            >
+                              {cardProposalCtaLabel(Boolean(proposal))}
+                            </Button>
                           ) : null}
 
                           {column.next.length > 0 ? (
@@ -445,7 +471,7 @@ export function CrmKanban() {
                                   loading={busy}
                                   disabled={busyId !== null && !busy}
                                   onClick={() =>
-                                    void moveQuote(quote.id, transition.status)
+                                    void moveQuote(quote, transition.status)
                                   }
                                 >
                                   {transition.label}
@@ -463,6 +489,18 @@ export function CrmKanban() {
           </div>
         </div>
       )}
+
+      {proposalModalQuote ? (
+        <ProposalPrepModal
+          key={proposalModalQuote.id}
+          quote={proposalModalQuote}
+          proposal={modalProposal}
+          onClose={() => setProposalModalQuote(null)}
+          onSaved={async () => {
+            await loadQuotes();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

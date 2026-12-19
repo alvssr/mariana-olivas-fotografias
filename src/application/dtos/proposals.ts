@@ -40,6 +40,13 @@ export const createProposalInputSchema = z
     discountCents: centsSchema.default(0),
     paymentTerms: z.string().trim().max(1000).default(""),
     deadlineDays: z.coerce.number().int().min(0).max(3650).default(0),
+    serviceType: z.string().trim().max(120).default(""),
+    durationMinutes: z.coerce.number().int().min(0).max(1440).default(0),
+    includedPhotos: z.coerce.number().int().min(0).max(10000).default(0),
+    extraPhotoPriceCents: centsSchema.default(0),
+    travelFeeCents: centsSchema.default(0),
+    scopeNotes: z.string().trim().max(2000).default(""),
+    paymentCondition: z.string().trim().max(200).default(""),
   })
   .refine((value) => value.items.length > 0 || value.totalCents !== undefined, {
     message: "Informe ao menos um item ou o valor total.",
@@ -67,6 +74,13 @@ export const createProposalOutputSchema = z.object({
   depositCents: z.number().int(),
   paymentTerms: z.string(),
   deadlineDays: z.number().int().nonnegative(),
+  serviceType: z.string(),
+  durationMinutes: z.number().int().nonnegative(),
+  includedPhotos: z.number().int().nonnegative(),
+  extraPhotoPriceCents: z.number().int().nonnegative(),
+  travelFeeCents: z.number().int().nonnegative(),
+  scopeNotes: z.string(),
+  paymentCondition: z.string(),
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
 });
@@ -83,6 +97,13 @@ export const updateProposalInputSchema = z
     depositCents: z.number().int().nonnegative().optional(),
     paymentTerms: z.string().trim().max(1000).optional(),
     deadlineDays: z.coerce.number().int().min(0).max(3650).optional(),
+    serviceType: z.string().trim().max(120).optional(),
+    durationMinutes: z.coerce.number().int().min(0).max(1440).optional(),
+    includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    extraPhotoPriceCents: centsSchema.optional(),
+    travelFeeCents: centsSchema.optional(),
+    scopeNotes: z.string().trim().max(2000).optional(),
+    paymentCondition: z.string().trim().max(200).optional(),
     expiresAt: dateInputSchema.optional(),
   })
   .refine(
@@ -94,6 +115,13 @@ export const updateProposalInputSchema = z
       value.depositCents !== undefined ||
       value.paymentTerms !== undefined ||
       value.deadlineDays !== undefined ||
+      value.serviceType !== undefined ||
+      value.durationMinutes !== undefined ||
+      value.includedPhotos !== undefined ||
+      value.extraPhotoPriceCents !== undefined ||
+      value.travelFeeCents !== undefined ||
+      value.scopeNotes !== undefined ||
+      value.paymentCondition !== undefined ||
       value.expiresAt !== undefined,
     { message: "Informe ao menos um campo para atualizar." },
   );
@@ -140,6 +168,13 @@ export const getProposalOutputSchema = z.object({
   depositCents: z.number().int(),
   paymentTerms: z.string(),
   deadlineDays: z.number().int().nonnegative(),
+  serviceType: z.string(),
+  durationMinutes: z.number().int().nonnegative(),
+  includedPhotos: z.number().int().nonnegative(),
+  extraPhotoPriceCents: z.number().int().nonnegative(),
+  travelFeeCents: z.number().int().nonnegative(),
+  scopeNotes: z.string(),
+  paymentCondition: z.string(),
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   acceptedAt: z.iso.datetime().nullable(),
@@ -195,6 +230,20 @@ export const acceptProposalOutputSchema = z.object({
 
 export type AcceptProposalOutput = z.infer<typeof acceptProposalOutputSchema>;
 
+export const declineProposalInputSchema = z.object({
+  proposalId: idSchema,
+});
+
+export type DeclineProposalInput = z.infer<typeof declineProposalInputSchema>;
+
+export const declineProposalOutputSchema = z.object({
+  proposalId: z.string(),
+  status: proposalStatusSchema,
+  declinedAt: z.iso.datetime(),
+});
+
+export type DeclineProposalOutput = z.infer<typeof declineProposalOutputSchema>;
+
 // ---------------------------------------------------------------------------
 // CRM (admin)
 // ---------------------------------------------------------------------------
@@ -212,6 +261,13 @@ export const adminProposalSchema = z.object({
   depositCents: z.number().int(),
   paymentTerms: z.string(),
   deadlineDays: z.number().int().nonnegative(),
+  serviceType: z.string(),
+  durationMinutes: z.number().int().nonnegative(),
+  includedPhotos: z.number().int().nonnegative(),
+  extraPhotoPriceCents: z.number().int().nonnegative(),
+  travelFeeCents: z.number().int().nonnegative(),
+  scopeNotes: z.string(),
+  paymentCondition: z.string(),
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   sentAt: z.iso.datetime().nullable(),

@@ -88,6 +88,13 @@ export class CreateProposalUseCase {
         discount: Money.fromCents(input.discountCents),
         paymentTerms: input.paymentTerms,
         deadlineDays: input.deadlineDays,
+        serviceType: input.serviceType,
+        durationMinutes: input.durationMinutes,
+        includedPhotos: input.includedPhotos,
+        extraPhotoPrice: Money.fromCents(input.extraPhotoPriceCents),
+        travelFee: Money.fromCents(input.travelFeeCents),
+        scopeNotes: input.scopeNotes,
+        paymentCondition: input.paymentCondition,
       });
 
       quote.linkProposal(created.id);
