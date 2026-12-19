@@ -17,10 +17,10 @@ function clickDialogButton(container: HTMLElement, label: string) {
 }
 
 it.each([
-  { scope: "hero", field: "heroImageUrl", preview: "Hero" },
-  { scope: "about", field: "aboutImageUrl", preview: "Sobre" },
-] as const)("confirma e persiste apenas a foto de $preview", async ({ scope, field, preview }) => {
-  let content = defaultSiteContent();
+  { scope: "hero", preview: "Hero" },
+  { scope: "about", preview: "Sobre" },
+] as const)("envia uma imagem do $preview e atualiza apenas a prévia", async ({ scope, preview }) => {
+  const content = defaultSiteContent();
   const url = `/api/media/site/uploads/new-${scope}.jpg`;
   const uploadUrl = "https://uploads.test/photo";
   const file = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
@@ -41,13 +41,8 @@ it.each([
       });
       return new Response();
     }
-    if (path === "/api/admin/site-content" && init?.method === "PATCH") {
-      expect(JSON.parse(String(init.body))).toEqual({ [field]: url });
-      content = { ...content, [scope]: { ...content[scope], imageUrl: url } };
-      return Response.json(content);
-    }
     if (path === "/api/admin/site-content") {
-      expect(init?.cache).toBe("no-store");
+      expect(init).toEqual({ cache: "no-store" });
       return Response.json(content);
     }
     throw new Error(`Requisição inesperada: ${path}`);
@@ -85,13 +80,13 @@ it.each([
       clickDialogButton(container, "Confirmar");
       clickDialogButton(container, "Confirmar");
     });
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     const imageSource = () => container.querySelector(`img[alt="Prévia da imagem do ${preview}"]`)?.getAttribute("src");
     expect(imageSource()).toBe(url);
 
     await act(async () => root.render(null));
     await act(async () => root.render(<SiteContentManager />));
-    expect(imageSource()).toBe(url);
+    expect(imageSource()).toBe(content[scope].imageUrl);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -99,18 +94,39 @@ it.each([
   }
 });
 
-it("só envia o PATCH de rodapé após confirmar e preserva o rascunho do Hero", async () => {
+it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () => {
   const content = defaultSiteContent();
+  router.refresh.mockClear();
+  const imageUrl = (scope: string) => `/api/media/site/uploads/${scope}.jpg`;
+  const updated = {
+    ...content,
+    hero: { ...content.hero, title: "Hero atualizado", imageUrl: imageUrl("hero") },
+    about: { ...content.about, description: "Sobre atualizado", imageUrl: imageUrl("about") },
+    studio: { ...content.studio, name: "Estúdio Luz", instagramHandle: "estudio.luz" },
+  };
+  let finishSave!: (response: Response) => void;
+  const saveResponse = new Promise<Response>((resolve) => { finishSave = resolve; });
   const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/admin/content/uploads") {
+      const { scope } = JSON.parse(String(init?.body));
+      return Response.json({
+        uploads: [{ uploadUrl: `https://uploads.test/${scope}`, publicUrl: imageUrl(scope) }],
+      });
+    }
+    if (path.startsWith("https://uploads.test/")) return new Response();
     expect(path).toBe("/api/admin/site-content");
     if (init?.method === "PATCH") {
-      expect(JSON.parse(String(init.body))).toEqual({
-        studioName: content.studio.name,
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        heroImageUrl: updated.hero.imageUrl,
+        heroTitle: updated.hero.title,
+        aboutImageUrl: updated.about.imageUrl,
+        aboutDescription: updated.about.description,
+        studioName: updated.studio.name,
         studioLocation: content.studio.location,
         studioEmail: content.studio.email,
         instagramHandle: "estudio.luz",
       });
-      return Response.json({ ...content, studio: { ...content.studio, instagramHandle: "estudio.luz" } });
+      return saveResponse;
     }
     return Response.json(content);
   });
@@ -120,28 +136,61 @@ it("só envia o PATCH de rodapé após confirmar e preserva o rascunho do Hero",
 
   try {
     await act(async () => root.render(<SiteContentManager />));
+    for (const scope of ["hero", "about"]) {
+      const input = container.querySelector<HTMLInputElement>(`[name="${scope}-image-upload"]`)!;
+      const file = new File(["photo"], `${scope}.jpg`, { type: "image/jpeg" });
+      await act(async () => {
+        Object.defineProperty(input, "files", { value: [file] });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => clickDialogButton(container, "Confirmar"));
+    }
+
+    function changeValue(name: string, value: string) {
+      const field = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)!;
+      const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
+      setValue.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
     const instagram = container.querySelector<HTMLInputElement>('[name="instagram-handle"]')!;
-    const hero = container.querySelector<HTMLInputElement>('[name="hero-title"]')!;
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const submitButtons = container.querySelectorAll<HTMLButtonElement>('button[type="submit"]');
+    expect(submitButtons).toHaveLength(1);
+    const [submit] = submitButtons;
+    const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
+
     await act(async () => {
-      setValue.call(hero, "Rascunho do Hero");
-      hero.dispatchEvent(new Event("input", { bubbles: true }));
-      setValue.call(instagram, "@estudio.luz");
-      instagram.dispatchEvent(new Event("input", { bubbles: true }));
+      changeValue("hero-title", " Hero atualizado ");
+      changeValue("about-description", "Sobre atualizado");
+      changeValue("studio-name", "Estúdio Luz");
+      changeValue("instagram-handle", "@estudio.luz");
     });
     expect(container.textContent).toContain("https://instagram.com/estudio.luz");
 
-    await act(async () => instagram.form!.requestSubmit());
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Salvar rodapé");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => submit.click());
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Salvar conteúdo da vitrine");
+    expect(patches()).toHaveLength(0);
     await act(async () => clickDialogButton(container, "Cancelar"));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(patches()).toHaveLength(0);
 
-    await act(async () => instagram.form!.requestSubmit());
-    await act(async () => clickDialogButton(container, "Confirmar"));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => submit.click());
+    await act(async () => {
+      clickDialogButton(container, "Confirmar");
+      clickDialogButton(container, "Confirmar");
+    });
+    expect(patches()).toHaveLength(1);
+    expect(submit.disabled).toBe(true);
+    expect(container.querySelector<HTMLFieldSetElement>("fieldset")?.disabled).toBe(true);
+
+    await act(async () => finishSave(Response.json(updated)));
+    expect(patches()).toHaveLength(1);
+    expect(submit.disabled).toBe(false);
     expect(instagram.value).toBe("estudio.luz");
-    expect(hero.value).toBe("Rascunho do Hero");
+    expect(container.querySelector<HTMLInputElement>('[name="hero-title"]')?.value).toBe(updated.hero.title);
+    expect(container.querySelector<HTMLTextAreaElement>('[name="about-description"]')?.value).toBe(updated.about.description);
+    expect(container.querySelector('img[alt="Prévia da imagem do Hero"]')?.getAttribute("src")).toBe(updated.hero.imageUrl);
+    expect(container.querySelector('img[alt="Prévia da imagem do Sobre"]')?.getAttribute("src")).toBe(updated.about.imageUrl);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
     container.remove();

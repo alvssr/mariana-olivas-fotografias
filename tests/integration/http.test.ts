@@ -664,7 +664,7 @@ it("protege DELETE de álbum sem autenticação e mantém banco e storage intact
 
 it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("confirma a exclusão de álbum %s antes de remover originais e prévias", async (type) => {
   const gallery = aGallery({ type });
-  const photo = aPhoto();
+  const photo = aPhoto({ includedInPackage: type === GalleryType.PRIVATE });
   h.repositories.galleries.seedGallery(gallery);
   h.repositories.galleries.seedPhotos(photo);
   const deleteObject = vi.spyOn(h.storage, "deleteObject").mockImplementation(async (key) => {
@@ -686,7 +686,6 @@ it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("confirma a exclusão d
 it.each([
   { paid: true, orderId: "order-paid" },
   { orderId: "order-1" },
-  { includedInPackage: true },
 ])("recusa DELETE de álbum com mídia protegida (%j)", async (flags) => {
   h.repositories.galleries.seedGallery(aGallery());
   h.repositories.galleries.seedPhotos(aPhoto(flags));

@@ -265,7 +265,10 @@ export class DrizzleGalleryRepository implements GalleryRepository {
         .for("update");
 
       if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
-      if (photos.some((photo) => photo.paid || photo.includedInPackage || photo.orderId !== null)) {
+      // A cota protege a remoção avulsa. A exclusão do álbum verifica vínculos com compras.
+      if (photos.some((photo) =>
+        photo.paid || photo.orderId !== null || (photoIds !== undefined && photo.includedInPackage),
+      )) {
         return { status: "conflict" };
       }
 

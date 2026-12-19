@@ -213,7 +213,7 @@ it("protege leitura e escrita administrativas e persiste com PATCH", async () =>
   });
 });
 
-it("devolve as fotos trocadas no PATCH e recarrega Admin, API pública e Home", async () => {
+it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e Home", async () => {
   h.repositories.siteContent.seed(aSiteContent());
   const headers = { authorization: `Bearer ${await adminToken()}` };
   const request = (path: string) => new Request(`https://studio.test${path}`, { headers });
@@ -222,21 +222,30 @@ it("devolve as fotos trocadas no PATCH e recarrega Admin, API pública e Home", 
   const aboutImageUrl = "/api/media/site/uploads/new-about.jpg";
 
   vi.mocked(revalidatePath).mockClear();
-  const hero = await updateSiteContent(patch({ heroImageUrl }, headers));
-  expect(hero.status).toBe(200);
-  expect(await hero.json()).toEqual({
-    ...initial,
-    hero: { ...initial.hero, imageUrl: heroImageUrl },
-  });
-  const about = await updateSiteContent(patch({ aboutImageUrl }, headers));
-  expect(about.status).toBe(200);
+  const updated = await updateSiteContent(patch({
+    heroImageUrl,
+    heroTitle: "Hero publicado",
+    aboutImageUrl,
+    aboutDescription: "Sobre publicado",
+    studioName: "Estúdio Luz",
+    studioLocation: "Cuiabá, MT",
+    studioEmail: "oi@estudioluz.com.br",
+    instagramHandle: "@estudio.luz",
+  }, headers));
+  expect(updated.status).toBe(200);
   const expected = {
     ...initial,
-    hero: { ...initial.hero, imageUrl: heroImageUrl },
-    about: { ...initial.about, imageUrl: aboutImageUrl },
+    hero: { ...initial.hero, imageUrl: heroImageUrl, title: "Hero publicado" },
+    about: { ...initial.about, imageUrl: aboutImageUrl, description: "Sobre publicado" },
+    studio: {
+      name: "Estúdio Luz",
+      location: "Cuiabá, MT",
+      email: "oi@estudioluz.com.br",
+      instagramHandle: "estudio.luz",
+    },
   };
-  expect(await about.json()).toEqual(expected);
-  expect(revalidatePath).toHaveBeenCalledTimes(2);
+  expect(await updated.json()).toEqual(expected);
+  expect(revalidatePath).toHaveBeenCalledTimes(1);
   expect(revalidatePath).toHaveBeenCalledWith("/");
 
   const adminReload = await adminSiteContent(request("/api/admin/site-content"));
@@ -251,6 +260,12 @@ it("devolve as fotos trocadas no PATCH e recarrega Admin, API pública e Home", 
   const html = await new Response(stream).text();
   expect(html).toContain(`src="${heroImageUrl}"`);
   expect(html).toContain(`src="${aboutImageUrl}"`);
+  expect(html).toContain("Hero publicado");
+  expect(html).toContain("Sobre publicado");
+  expect(html).toContain("Estúdio Luz");
+  expect(html).toContain("Cuiabá, MT");
+  expect(html).toContain('href="mailto:oi@estudioluz.com.br"');
+  expect(html).toContain('href="https://instagram.com/estudio.luz"');
   expect(html).not.toContain(initial.hero.imageUrl);
   expect(html).not.toContain(initial.about.imageUrl);
 });

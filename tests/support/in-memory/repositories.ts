@@ -318,7 +318,9 @@ export class InMemoryGalleryRepository
       photo.galleryId === galleryId && (!selection || selection.has(photo.id)),
     );
     if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
-    if (photos.some((photo) => photo.paid || photo.includedInPackage || photo.orderId)) {
+    if (photos.some((photo) =>
+      photo.paid || photo.orderId !== null || (photoIds !== undefined && photo.includedInPackage),
+    )) {
       return { status: "conflict" };
     }
 

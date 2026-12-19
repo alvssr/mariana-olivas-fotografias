@@ -35,19 +35,6 @@ import {
   validateContentImageFiles,
 } from "./content-upload";
 
-const EMPTY_FORM: SiteContentFormState = {
-  heroImageUrl: "",
-  heroImageAlt: "",
-  heroKicker: "",
-  heroTitle: "",
-  heroDescription: "",
-  heroPrimaryCtaLabel: "",
-  heroSecondaryCtaLabel: "",
-  aboutImageUrl: "",
-  aboutImageAlt: "",
-  aboutDescription: "",
-};
-
 const EMPTY_STUDIO_FORM: StudioDetailsFormState = {
   studioName: "",
   studioLocation: "",
@@ -66,7 +53,7 @@ type UploadField = "heroImageUrl" | "aboutImageUrl";
 
 export function SiteContentManager() {
   const router = useRouter();
-  const [form, setForm] = useState<SiteContentFormState>(EMPTY_FORM);
+  const [form, setForm] = useState<SiteContentFormState | null>(null);
   const [studioForm, setStudioForm] = useState(EMPTY_STUDIO_FORM);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -78,7 +65,7 @@ export function SiteContentManager() {
   const confirmation = useConfirmDialog();
 
   const instagramLink = instagramLinkPreview(studioForm.instagramHandle);
-  const busy = saving || uploadingField !== null || confirmation.loading;
+  const busy = saving || uploadingField !== null || confirmation.request !== null;
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/admin/login");
@@ -135,7 +122,7 @@ export function SiteContentManager() {
     field: K,
     value: SiteContentFormState[K],
   ) {
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((current) => current && { ...current, [field]: value });
   }
 
   function confirmImageUpload(
@@ -160,7 +147,7 @@ export function SiteContentManager() {
     const section = scope === "hero" ? "Hero" : "Sobre";
     confirmation.ask({
       title: `Atualizar imagem do ${section}?`,
-      description: "A nova imagem será exibida na vitrine após o envio.",
+      description: "A nova imagem aparecerá na prévia. Salve o conteúdo para publicá-la.",
       action: () => uploadImage(scope, file),
     });
   }
@@ -172,7 +159,7 @@ export function SiteContentManager() {
     try {
       const [url] = await uploadContentImages(scope, [file]);
       if (!url) throw new Error("O upload não retornou a URL da imagem.");
-      await performSave({ [field]: url }, field);
+      updateField(field, url);
     } catch (cause) {
       if (cause instanceof ContentUploadError && cause.status === 401) {
         handleUnauthorized();
@@ -190,42 +177,27 @@ export function SiteContentManager() {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validated = validateSiteContentForm(form);
-    if (!("payload" in validated)) {
-      setError(validated.error);
+    if (busy || !form) return;
+    const editorial = validateSiteContentForm(form);
+    if (!("payload" in editorial)) {
+      setError(editorial.error);
       return;
     }
-    const payload = validated.payload;
-    if (!payload) return;
+    const studio = validateStudioDetailsForm(studioForm);
+    if (!studio.payload) {
+      setError(studio.error);
+      return;
+    }
+
+    setError(null);
     confirmation.ask({
       title: "Salvar conteúdo da vitrine?",
-      description:
-        "Tem certeza que deseja salvar as alterações de Hero e Sobre na vitrine?",
-      tone: "primary",
-      action: () => performSave(payload),
+      description: "As alterações do Hero, Sobre e Rodapé serão publicadas na vitrine.",
+      action: () => performSave({ ...editorial.payload, ...studio.payload }),
     });
   }
 
-  function saveStudio(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const { error, payload } = validateStudioDetailsForm(studioForm);
-    if (!payload) {
-      setError(error ?? "Revise os dados do estúdio.");
-      return;
-    }
-
-    confirmation.ask({
-      title: "Salvar rodapé e informações do estúdio?",
-      description: "As alterações serão exibidas na vitrine pública.",
-      tone: "primary",
-      action: () => performSave(payload, "studio"),
-    });
-  }
-
-  async function performSave(
-    payload: UpdateSiteContentInput,
-    section?: UploadField | "studio",
-  ) {
+  async function performSave(payload: UpdateSiteContentInput) {
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -249,17 +221,8 @@ export function SiteContentManager() {
         return;
       }
       const content = siteContentSchema.parse(await response.json());
-      if (section === "studio") {
-        setStudioForm(studioDetailsFormFromContent(content));
-      } else {
-        const saved = siteContentFormFromContent(content);
-        if (section && saved[section] !== payload[section]) {
-          setError("O servidor não confirmou a nova imagem da vitrine.");
-          return;
-        }
-        if (section) updateField(section, saved[section]);
-        else setForm(saved);
-      }
+      setForm(siteContentFormFromContent(content));
+      setStudioForm(studioDetailsFormFromContent(content));
       setNotice("Conteúdo da vitrine atualizado.");
       router.refresh();
     } catch {
@@ -279,7 +242,7 @@ export function SiteContentManager() {
           <Spinner />
           Carregando conteúdo da vitrine...
         </div>
-      ) : (
+      ) : form ? (
         <form className="flex flex-col gap-gutter-xl" onSubmit={save}>
           <fieldset disabled={busy} className="flex flex-col gap-gutter-xl">
             <Card className="flex flex-col gap-gutter-md p-gutter-lg">
@@ -495,19 +458,6 @@ export function SiteContentManager() {
                 </div>
               </div>
             </Card>
-          </fieldset>
-
-          <div className="flex justify-end">
-            <Button type="submit" size="lg" loading={saving} disabled={busy}>
-              Salvar conteúdo da vitrine
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {!loading && (
-        <form onSubmit={saveStudio}>
-          <fieldset disabled={busy}>
             <Card className="flex flex-col gap-gutter-md p-gutter-lg">
               <header className="border-b border-border pb-gutter-md">
                 <h2 className="font-title text-title-md text-on-surface">
@@ -557,15 +507,16 @@ export function SiteContentManager() {
                   hint={instagramLink ?? "Use letras, números, pontos ou sublinhados."}
                 />
               </div>
-              <div className="flex justify-end">
-                <Button type="submit" size="lg" loading={saving} disabled={busy}>
-                  Salvar rodapé e estúdio
-                </Button>
-              </div>
             </Card>
           </fieldset>
+
+          <div className="flex justify-end">
+            <Button type="submit" size="lg" loading={saving} disabled={busy}>
+              Salvar conteúdo da vitrine
+            </Button>
+          </div>
         </form>
-      )}
+      ) : null}
 
       <ConfirmDialog
         open={confirmation.request !== null}

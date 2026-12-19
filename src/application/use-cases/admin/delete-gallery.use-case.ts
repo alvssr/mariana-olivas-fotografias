@@ -25,7 +25,7 @@ export class DeleteGalleryUseCase {
     const result = await this.deps.galleries.deleteGallery(input.galleryId);
     if (result.status === "conflict") {
       throw new BusinessRuleError(
-        "Galeria com mídias reservadas, inclusas no pacote ou já pagas não pode ser excluída.",
+        "Galeria com mídias vinculadas a pedidos ou já pagas não pode ser excluída.",
       );
     }
 

@@ -56,6 +56,7 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     const photo = aPhoto({
       id: `removable-photo-${type}`,
       galleryId: removable.id,
+      includedInPackage: type === GalleryType.PRIVATE,
       originalKey: "galleries/removable/originals/photo.jpg",
       previewKey: "galleries/removable/previews/photo.jpg",
     });
