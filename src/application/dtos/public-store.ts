@@ -79,6 +79,7 @@ export type PurchasePublicPhotosOutput = z.infer<
 >;
 
 export const publicGallerySummarySchema = z.object({
+  isPrivate: z.literal(false).optional(),
   galleryId: z.string(),
   title: z.string(),
   status: z.string(),
@@ -93,8 +94,15 @@ export const publicGallerySummarySchema = z.object({
 
 export type PublicGallerySummary = z.infer<typeof publicGallerySummarySchema>;
 
+const privateGalleryCardSchema = z.object({
+  isPrivate: z.literal(true),
+  galleryId: z.string(),
+  title: z.string(),
+  coverUrl: z.url().nullable(),
+});
+
 export const listPublicGalleriesOutputSchema = z.object({
-  items: z.array(publicGallerySummarySchema),
+  items: z.array(z.union([privateGalleryCardSchema, publicGallerySummarySchema])),
 });
 
 export type ListPublicGalleriesOutput = z.infer<
