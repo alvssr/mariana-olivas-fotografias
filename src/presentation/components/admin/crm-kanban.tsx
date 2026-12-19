@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { listAdminProposalsOutputSchema, type ListAdminProposalsOutput, type AdminProposal } from "@/application/dtos/proposals";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
@@ -10,6 +10,7 @@ import { Badge, type BadgeTone } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
+import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import {
   cardProposalCtaLabel,
@@ -103,6 +104,27 @@ async function errorMessage(response: Response, fallback: string) {
   return payload?.message ?? fallback;
 }
 
+/**
+ * Normaliza o termo de busca preservando a grafia para exibição:
+ * remove espaços nas pontas e `#` inicial colado com o protocolo.
+ */
+function normalizeLeadQuery(value: string): string {
+  return value.trim().replace(/^#+\s*/, "").trim();
+}
+
+function normalizeForMatch(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "");
+}
+
+function matchesLeadQuery(quote: AdminQuoteRequest, query: string): boolean {
+  const needle = normalizeForMatch(normalizeLeadQuery(query));
+  if (!needle) return true;
+  const haystacks = [quote.id, quote.clientName, quote.email];
+  return haystacks.some((field) =>
+    normalizeForMatch(field).includes(needle),
+  );
+}
+
 export function CrmKanban() {
   const router = useRouter();
   const [quotes, setQuotes] = useState<AdminQuoteRequest[]>([]);
@@ -112,6 +134,13 @@ export function CrmKanban() {
   const [proposalData, setProposalData] = useState<ListAdminProposalsOutput | null>(null);
   const [proposalModalQuote, setProposalModalQuote] = useState<AdminQuoteRequest | null>(null);
   const [pendingMoveStatus, setPendingMoveStatus] = useState<QuoteRequestStatus | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [copiedProtocol, setCopiedProtocol] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
 
   const loadQuotes = useCallback((signal?: AbortSignal) => Promise.all([
     fetch("/api/admin/quotes", { cache: "no-store", signal }),
@@ -164,10 +193,18 @@ export function CrmKanban() {
   const proposalsById = useMemo(() =>
     new Map(proposalData?.items.map((proposal) => [proposal.id, proposal])), [proposalData]);
 
+  const displayQuery = normalizeLeadQuery(searchQuery);
+  const isFiltering = displayQuery.length > 0;
+
+  const filteredQuotes = useMemo(
+    () => quotes.filter((quote) => matchesLeadQuery(quote, searchQuery)),
+    [quotes, searchQuery],
+  );
+
   const grouped = useMemo(() => {
     const map = new Map<QuoteRequestStatus, AdminQuoteRequest[]>();
     for (const column of COLUMNS) map.set(column.status, []);
-    for (const quote of quotes) {
+    for (const quote of filteredQuotes) {
       map.get(quote.status)?.push(quote);
     }
     for (const column of COLUMNS) {
@@ -177,13 +214,30 @@ export function CrmKanban() {
       );
     }
     return map;
-  }, [quotes]);
+  }, [filteredQuotes]);
 
   const activeCount = quotes.filter(
     (quote) =>
       quote.status !== QuoteRequestStatus.WON &&
       quote.status !== QuoteRequestStatus.LOST,
   ).length;
+
+  function clearSearch() {
+    setSearchQuery("");
+  }
+
+  async function copyProtocol(protocol: string) {
+    try {
+      await navigator.clipboard.writeText(protocol);
+      setCopiedProtocol(protocol);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedProtocol((current) => (current === protocol ? null : current));
+      }, 2000);
+    } catch {
+      setCopiedProtocol(null);
+    }
+  }
 
   function openProposalModal(
     quote: AdminQuoteRequest,
@@ -279,20 +333,54 @@ export function CrmKanban() {
         <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
           {activeCount} lead(s) ativo(s) · {quotes.length} no total
         </p>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          loading={loading}
-          onClick={() => {
-            setLoading(true);
-            setError(null);
-            void loadQuotes();
-          }}
-        >
-          Atualizar
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            id="crm-lead-search"
+            name="crm-lead-search"
+            type="search"
+            aria-label="Buscar lead por protocolo, nome ou e-mail"
+            placeholder="Buscar por protocolo, nome ou e-mail..."
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            className="w-64 max-w-full"
+          />
+          {searchQuery.length > 0 || isFiltering ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={clearSearch}
+            >
+              Limpar
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={loading}
+            onClick={() => {
+              setLoading(true);
+              setError(null);
+              void loadQuotes();
+            }}
+          >
+            Atualizar
+          </Button>
+        </div>
       </div>
+
+      {isFiltering ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="font-body text-body-sm text-on-surface-muted tabular-nums"
+        >
+          {filteredQuotes.length === 1
+            ? `1 resultado para "${displayQuery}"`
+            : `${filteredQuotes.length} resultados para "${displayQuery}"`}
+        </p>
+      ) : null}
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
@@ -380,6 +468,7 @@ export function CrmKanban() {
                       return (
                         <article
                           key={quote.id}
+                          data-protocol={quote.id}
                           role={canPrepare ? "button" : undefined}
                           tabIndex={canPrepare ? 0 : undefined}
                           aria-label={
@@ -421,6 +510,29 @@ export function CrmKanban() {
                             <Badge tone={STATUS_TONE[quote.status]}>
                               {column.label}
                             </Badge>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 rounded-xs border border-border bg-surface-subtle px-2 py-1">
+                            <span
+                              className="min-w-0 break-all font-body text-body-sm text-on-surface"
+                              title={`Protocolo ${quote.id}`}
+                            >
+                              <span className="font-label text-label-sm uppercase tracking-wider text-on-surface-muted">
+                                Protocolo{" "}
+                              </span>
+                              <span className="tabular-nums">{quote.id}</span>
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Copiar protocolo ${quote.id}`}
+                              title="Copiar protocolo"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void copyProtocol(quote.id);
+                              }}
+                              className="shrink-0 rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                            >
+                              {copiedProtocol === quote.id ? "Copiado" : "Copiar"}
+                            </button>
                           </div>
                           <h3 className="font-title text-title-md text-on-surface">
                             {quote.clientName}
