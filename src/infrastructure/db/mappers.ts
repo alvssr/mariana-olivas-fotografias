@@ -452,6 +452,7 @@ export function siteContentToRow(content: SiteContent): SiteContentRow {
   return {
     id: content.id,
     heroImageUrl: content.heroImageUrl,
+    heroImageFraming: content.heroImageFraming,
     heroImageAlt: content.heroImageAlt,
     heroKicker: content.heroKicker,
     heroTitle: content.heroTitle,
@@ -473,6 +474,7 @@ export function siteContentFromRow(row: SiteContentRow): SiteContent {
   return SiteContent.create({
     id: row.id,
     heroImageUrl: row.heroImageUrl ?? null,
+    heroImageFraming: row.heroImageFraming,
     heroImageAlt: row.heroImageAlt,
     heroKicker: row.heroKicker,
     heroTitle: row.heroTitle,

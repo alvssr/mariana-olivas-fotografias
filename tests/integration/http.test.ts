@@ -1,5 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
+import { GET as availability } from "@/app/api/availability/route";
+import { PATCH as quoteStatus } from "@/app/api/admin/quotes/status/route";
+import { GET as publicCollections } from "@/app/api/portfolio/collections/route";
+import { GET as adminCollections, POST as createCollection } from "@/app/api/admin/portfolio/collections/route";
+import { PATCH as updateCollection, DELETE as deleteCollection } from "@/app/api/admin/portfolio/collections/[id]/route";
 import { POST as quote } from "@/app/api/quotes/route";
 import { POST as accept } from "@/app/api/proposals/accept/route";
 import { GET as proposalById } from "@/app/api/proposals/[id]/route";
@@ -34,7 +39,7 @@ import { getContainer } from "@/infrastructure/composition/container";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
 import {
-  aDeliveredGallery, aGallery, aPhoto, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness, PROPOSAL_PIN,
+  aDeliveredGallery, aGallery, aPhoto, aPortfolioItem, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness, PROPOSAL_PIN,
 } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
@@ -69,6 +74,80 @@ it("valida consentimento antes de persistir o orçamento", async () => {
 });
 
 const proposalPinHeader = { "x-proposal-pin": PROPOSAL_PIN };
+
+async function adminHeaders() {
+  const token = await new SignJWT({ role: "admin" }).setSubject("studio")
+    .setExpirationTime("5m").setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(secret));
+  return { authorization: "Bearer " + token };
+}
+
+it("atualiza a agenda pública após o aceite e o fechamento no CRM", async () => {
+  h.repositories.quoteRequests.seed(
+    aQuoteRequest({ eventDate: new Date("2090-06-12"), status: QuoteRequestStatus.PROPOSAL_SENT, linkedProposalId: "proposal-1" }),
+    aQuoteRequest({ id: "quote-2", eventDate: new Date("2090-06-15"), status: QuoteRequestStatus.PROPOSAL_SENT }),
+  );
+  h.repositories.proposals.seed(aProposal({
+    status: ProposalStatus.SENT, sentAt: h.now(), expiresAt: new Date("2090-06-01"),
+  }));
+  async function readDays() {
+    const response = await availability(new Request("https://studio.test/api/availability?month=2090-06"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return (await response.json()).days;
+  }
+  const before = await readDays();
+  expect(before[11]).toEqual({ date: "2090-06-12", status: "pending" });
+  expect(before[14]).toEqual({ date: "2090-06-15", status: "available" });
+
+  expect((await accept(post({
+    proposalId: "proposal-1", paymentMethod: "PIX", idempotencyKey: "calendar-acceptance",
+  }, proposalPinHeader))).status).toBe(200);
+  expect((await readDays())[11]).toEqual({ date: "2090-06-12", status: "occupied" });
+
+  expect((await quoteStatus(new Request("https://studio.test/api/admin/quotes/status", {
+    method: "PATCH", headers: await adminHeaders(),
+    body: JSON.stringify({ quoteRequestId: "quote-2", status: "WON" }),
+  }))).status).toBe(200);
+  expect((await readDays())[14]).toEqual({ date: "2090-06-15", status: "occupied" });
+  expect((await availability(new Request("https://studio.test/api/availability?month=2090-13"))).status).toBe(400);
+});
+
+it("sincroniza o CRUD de coleções do Admin com a vitrine e conta só ensaios publicados na API pública", async () => {
+  const publicUrl = "https://studio.test/api/portfolio/collections";
+  const adminUrl = "https://studio.test/api/admin/portfolio/collections";
+  const headers = await adminHeaders();
+  const list = async () => (await publicCollections(new Request(publicUrl))).json();
+  expect(await list()).toEqual({ items: [], useCategoryFallback: true });
+  expect((await adminCollections(new Request(adminUrl))).status).toBe(401);
+
+  const created = await createCollection(post({ name: "Casamentos", sortOrder: 3 }, headers));
+  expect(created.status).toBe(201);
+  const { id } = await created.json();
+  expect(await list()).toEqual({ items: [], useCategoryFallback: false });
+
+  h.repositories.portfolio.seed(
+    aPortfolioItem({ id: "publicado", collectionId: id, published: true }),
+    aPortfolioItem({ id: "rascunho", collectionId: id, published: false }),
+  );
+  const coverImageUrl = "/api/media/portfolio/capa.jpg";
+  const collectionUrl = adminUrl + "/" + id;
+  const patchCollection = (body: unknown) => updateCollection(new Request(collectionUrl, {
+    method: "PATCH", headers, body: JSON.stringify(body),
+  }));
+  expect((await patchCollection({
+    name: "Casamentos em filme", description: "Coleção editorial", coverImageUrl, sortOrder: 1, published: true,
+  })).status).toBe(200);
+  const admin = await adminCollections(new Request(adminUrl, { headers }));
+  expect(await admin.json()).toMatchObject({ items: [{ id, name: "Casamentos em filme", sortOrder: 1, published: true }] });
+  expect(await list()).toMatchObject({ useCategoryFallback: false, items: [{
+    id, name: "Casamentos em filme", description: "Coleção editorial", coverImageUrl, sortOrder: 1, itemCount: 1,
+  }] });
+
+  expect((await patchCollection({ published: false })).status).toBe(200);
+  expect(await list()).toEqual({ items: [], useCategoryFallback: false });
+  expect((await deleteCollection(new Request(collectionUrl, { method: "DELETE", headers }))).ok).toBe(true);
+  expect(await list()).toEqual({ items: [], useCategoryFallback: true });
+});
 
 it("envia proposta criada pela API e habilita o aceite do cliente", async () => {
   h.repositories.quoteRequests.seed(aQuoteRequest());

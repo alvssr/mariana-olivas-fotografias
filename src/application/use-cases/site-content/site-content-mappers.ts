@@ -1,4 +1,5 @@
 import {
+  heroImageFramingSchema,
   siteContentSchema,
   type SiteContentOutput,
 } from "@/application/dtos/site-content";
@@ -26,8 +27,10 @@ function imageOrFallback(
 export function resolveSiteContent(
   content: SiteContent | null,
 ): SiteContentOutput {
+  const framing = heroImageFramingSchema.safeParse(content?.heroImageFraming);
   return siteContentSchema.parse({
     hero: {
+      ...(framing.success ? { framing: framing.data } : {}),
       imageUrl: imageOrFallback(
         content?.heroImageUrl,
         DEFAULT_SITE_CONTENT.hero.imageUrl,

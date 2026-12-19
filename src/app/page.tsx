@@ -1,5 +1,7 @@
 import Image from "next/image";
 import { Suspense } from "react";
+import { heroImageStyle } from "@/presentation/components/home/hero-image-style";
+import { AvailabilityCalendar } from "@/presentation/components/home/availability-calendar";
 import {
   PROCESS_STEPS,
   shouldBypassImageOptimization,
@@ -22,7 +24,7 @@ function splitParagraphs(text: string): string[] {
 }
 
 function HomeFallback() {
-  return <div className="min-h-[620px]" aria-hidden="true" />;
+  return <div className="min-h-[clamp(23rem,55svh,36rem)] lg:min-h-[clamp(38rem,80svh,54rem)]" aria-hidden="true" />;
 }
 
 export default function Home() {
@@ -49,7 +51,7 @@ async function HomeMain() {
     <>
       <section className="border-b border-border bg-surface">
         <div className="mx-auto grid max-w-[1320px] grid-cols-1 items-stretch lg:grid-cols-12">
-          <div className="flex flex-col justify-between gap-8 px-5 py-section-sm md:px-8 lg:col-span-5 lg:px-12 lg:py-section-lg">
+          <div className="flex flex-col justify-center gap-8 px-5 py-section-sm md:px-8 lg:col-span-5 lg:px-12 lg:py-section-lg">
             <div className="flex flex-col gap-6">
               <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
                 {content.hero.kicker}
@@ -71,7 +73,7 @@ async function HomeMain() {
             </div>
           </div>
 
-          <div className="relative min-h-[360px] border-t border-border bg-surface-subtle lg:col-span-7 lg:min-h-[620px] lg:border-l lg:border-t-0">
+          <div className="relative min-h-[clamp(23rem,55svh,36rem)] overflow-hidden border-t border-border bg-surface-subtle lg:col-span-7 lg:min-h-[clamp(38rem,80svh,54rem)] lg:border-l lg:border-t-0">
             <Image
               src={content.hero.imageUrl}
               alt={content.hero.imageAlt}
@@ -80,8 +82,8 @@ async function HomeMain() {
               unoptimized={shouldBypassImageOptimization(
                 content.hero.imageUrl,
               )}
-              sizes="(min-width: 1024px) 58vw, 100vw"
-              className="object-cover"
+              sizes="(min-width: 1320px) 770px, (min-width: 1024px) 58vw, 100vw"
+              style={heroImageStyle(content.hero.framing)}
             />
           </div>
         </div>
@@ -155,7 +157,7 @@ async function HomeMain() {
         id="como-funciona"
         className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg"
       >
-        <div className="mb-8 border-b border-border pb-6">
+        <div className="mb-10">
           <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
             Como funciona
           </h2>
@@ -192,20 +194,25 @@ async function HomeMain() {
         </div>
       </section>
 
-      <section className="border-t border-border bg-soft-highlight py-section-sm lg:py-section-lg">
+      <section id="agenda" className="border-t border-border bg-soft-highlight py-section-sm lg:py-section-lg">
         <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-6 px-5 md:px-8 lg:flex-row lg:items-center lg:px-12">
-          <div className="flex max-w-2xl flex-col gap-2">
+          <div className="flex max-w-2xl flex-col items-start gap-4">
             <h2 className="text-balance font-headline text-headline-lg-mobile text-on-soft-highlight md:text-headline-lg">
-              Agenda aberta para o primeiro semestre de 2027
+              Agenda de ensaios e eventos
             </h2>
             <p className="font-body text-body-lg text-on-soft-highlight">
               Atendemos um número limitado de datas por mês para garantir
               dedicação integral a cada edição e entrega.
             </p>
+            <ButtonLink href="/orcamento" size="lg">
+              Solicitar orçamento
+            </ButtonLink>
           </div>
-          <ButtonLink href="/orcamento" size="lg">
-            Solicitar orçamento
-          </ButtonLink>
+          <AvailabilityCalendar initialMonth={new Intl.DateTimeFormat("sv-SE", {
+            timeZone: "America/Sao_Paulo",
+            year: "numeric",
+            month: "2-digit",
+          }).format(new Date())} />
         </div>
       </section>
     </>

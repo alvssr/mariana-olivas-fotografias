@@ -225,6 +225,7 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   const updated = await updateSiteContent(patch({
     heroImageUrl,
     heroTitle: "Hero publicado",
+    heroImageFraming: { focusX: 20, focusY: 65, zoom: 1.2, fitMode: "cover" },
     aboutImageUrl,
     aboutDescription: "Sobre publicado",
     studioName: "Estúdio Luz",
@@ -235,7 +236,10 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   expect(updated.status).toBe(200);
   const expected = {
     ...initial,
-    hero: { ...initial.hero, imageUrl: heroImageUrl, title: "Hero publicado" },
+    hero: {
+      ...initial.hero, imageUrl: heroImageUrl, title: "Hero publicado",
+      framing: { focusX: 20, focusY: 65, zoom: 1.2, fitMode: "cover" },
+    },
     about: { ...initial.about, imageUrl: aboutImageUrl, description: "Sobre publicado" },
     studio: {
       name: "Estúdio Luz",
@@ -261,6 +265,13 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   expect(html).toContain(`src="${heroImageUrl}"`);
   expect(html).toContain(`src="${aboutImageUrl}"`);
   expect(html).toContain("Hero publicado");
+  expect(html).toContain("min-h-[clamp(23rem,55svh,36rem)]");
+  expect(html).toContain("lg:min-h-[clamp(38rem,80svh,54rem)]");
+  expect(html).toContain("object-position:20% 65%");
+  expect(html).toContain("transform:scale(1.2)");
+  const process = html.match(/<section id="como-funciona"[\s\S]*?<\/section>/)?.[0];
+  expect(process).toContain("Como funciona");
+  expect(process).not.toMatch(/<hr\b|\bborder-b\b/);
   expect(html).toContain("Sobre publicado");
   expect(html).toContain("Estúdio Luz");
   expect(html).toContain("Cuiabá, MT");

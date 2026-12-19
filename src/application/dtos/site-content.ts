@@ -41,10 +41,18 @@ export const studioDetailsSchema = z.object({
  * Conteúdo público resolvido da vitrine (com fallback aplicado) e também
  * usado no formulário administrativo para exibir os valores vigentes.
  */
+export const heroImageFramingSchema = z.object({
+  focusX: z.number().min(0).max(100),
+  focusY: z.number().min(0).max(100),
+  zoom: z.number().min(1).max(3),
+  fitMode: z.enum(["cover", "contain"]),
+});
+
 export const siteContentSchema = z.object({
   hero: z.object({
     imageUrl: contentImageUrlSchema,
     imageAlt: z.string().max(SITE_CONTENT_LIMITS.imageAlt),
+    framing: heroImageFramingSchema.optional(),
     kicker: z.string().max(SITE_CONTENT_LIMITS.heroKicker),
     title: z.string().max(SITE_CONTENT_LIMITS.heroTitle),
     description: z.string().max(SITE_CONTENT_LIMITS.heroDescription),
@@ -71,6 +79,7 @@ export const updateSiteContentInputSchema = z
   .object({
     ...studioDetailsSchema.partial().shape,
     heroImageUrl: nullableImageUrlSchema.optional(),
+    heroImageFraming: heroImageFramingSchema.nullable().optional(),
     heroImageAlt: z
       .string()
       .trim()

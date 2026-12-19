@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { HOME_CATEGORIES } from "../home/home-content";
+import type { ListPortfolioCollectionsOutput } from "@/application/dtos/portfolio";
+import { HOME_CATEGORIES, shouldBypassImageOptimization } from "../home/home-content";
 import { ButtonLink } from "../ui/button";
 import { resolvePortfolioImage } from "./portfolio-image";
 import type { PortfolioCollectionDto } from "./types";
@@ -13,7 +14,7 @@ interface ShowcaseCard {
   href: string;
   name: string;
   description: string;
-  count: string;
+  count?: string;
   image: string;
   alt: string;
 }
@@ -24,7 +25,6 @@ function fallbackCards(): ShowcaseCard[] {
     href: `/portfolio?categoria=${encodeURIComponent(category.filter)}`,
     name: category.name,
     description: category.description,
-    count: category.count,
     image: category.image,
     alt: category.alt,
   }));
@@ -51,7 +51,8 @@ function collectionCards(
 }
 
 export function PortfolioCollectionsShowcase() {
-  const [cards, setCards] = useState<ShowcaseCard[]>(fallbackCards);
+  const [cards, setCards] = useState<ShowcaseCard[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -62,18 +63,14 @@ export function PortfolioCollectionsShowcase() {
     })
       .then(async (response) => {
         if (!response.ok) throw new Error("Falha ao carregar coleções.");
-        return (await response.json()) as {
-          items: PortfolioCollectionDto[];
-        };
+        return (await response.json()) as ListPortfolioCollectionsOutput;
       })
       .then((data) => {
         if (!active) return;
-        if (data.items.length > 0) {
-          setCards(collectionCards(data.items));
-        }
+        setCards(data.useCategoryFallback ? fallbackCards() : collectionCards(data.items));
       })
       .catch(() => {
-        // Mantém as categorias editoriais de fallback.
+        if (active) setFailed(true);
       });
     return () => {
       active = false;
@@ -89,7 +86,7 @@ export function PortfolioCollectionsShowcase() {
             Coleções de portfólio
           </h2>
           <p className="font-body text-body-md text-on-surface-muted">
-            Selecione uma categoria para percorrer ensaios completos e
+            Explore ensaios completos e
             detalhes de cada narrativa.
           </p>
         </div>
@@ -103,8 +100,11 @@ export function PortfolioCollectionsShowcase() {
         </ButtonLink>
       </div>
 
+      {failed ? <p role="status">Coleções temporariamente indisponíveis.</p> : null}
+      {!failed && !cards ? <p role="status">Carregando coleções…</p> : null}
+      {cards?.length === 0 ? <p>Nenhuma coleção publicada.</p> : null}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
-        {cards.map((card) => (
+        {cards?.map((card) => (
           <Link
             key={card.key}
             href={card.href}
@@ -113,6 +113,7 @@ export function PortfolioCollectionsShowcase() {
             <div className="relative aspect-[4/3] overflow-hidden border-b border-border bg-surface-subtle">
               <Image
                 src={card.image}
+                unoptimized={shouldBypassImageOptimization(card.image)}
                 alt={card.alt}
                 fill
                 sizes="(min-width: 1024px) 25vw, (min-width: 768px) 50vw, 100vw"
@@ -128,9 +129,11 @@ export function PortfolioCollectionsShowcase() {
                   {card.description}
                 </p>
               </div>
-              <span className="border-t border-border pt-3 font-label text-label-md text-primary">
-                {card.count}
-              </span>
+              {card.count ? (
+                <span className="border-t border-border pt-3 font-label text-label-md text-primary">
+                  {card.count}
+                </span>
+              ) : null}
             </div>
           </Link>
         ))}

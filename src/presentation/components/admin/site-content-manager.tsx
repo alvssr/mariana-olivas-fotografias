@@ -1,5 +1,7 @@
 "use client";
 
+import { DEFAULT_HERO_FRAMING, heroImageStyle } from "../home/hero-image-style";
+
 import {
   useCallback,
   useEffect,
@@ -267,7 +269,8 @@ export function SiteContentManager() {
                       <img
                         src={form.heroImageUrl}
                         alt="Prévia da imagem do Hero"
-                        className="h-full w-full object-cover"
+                        className="h-full w-full"
+                        style={heroImageStyle(form.heroImageFraming)}
                       />
                     ) : (
                       <div className="flex h-full items-center justify-center font-body text-body-sm text-on-surface-muted">
@@ -316,6 +319,36 @@ export function SiteContentManager() {
                     }
                     placeholder="Descrição acessível da foto"
                   />
+                  <fieldset className="grid grid-cols-2 gap-3">
+                    <legend className="mb-2 font-sans text-label-md">Enquadramento</legend>
+                    {([
+                      { key: "focusX", label: "Foco horizontal (%)", min: 0, max: 100, step: 1 },
+                      { key: "focusY", label: "Foco vertical (%)", min: 0, max: 100, step: 1 },
+                      { key: "zoom", label: "Zoom", min: 1, max: 3, step: 0.05 },
+                    ] as const).map(({ key, label, min, max, step }) => (
+                      <Input key={key} label={label} type="number" required
+                        min={min} max={max} step={step}
+                        value={(form.heroImageFraming ?? DEFAULT_HERO_FRAMING)[key]}
+                        onChange={(event) => updateField("heroImageFraming", {
+                          ...(form.heroImageFraming ?? DEFAULT_HERO_FRAMING),
+                          [key]: Number(event.target.value),
+                        })}
+                      />
+                    ))}
+                    <label className="flex flex-col gap-1.5 font-sans text-label-md">
+                      Ajuste
+                      <select className="min-h-11 rounded-sm border border-border bg-surface px-2"
+                        value={(form.heroImageFraming ?? DEFAULT_HERO_FRAMING).fitMode}
+                        onChange={(event) => updateField("heroImageFraming", {
+                          ...(form.heroImageFraming ?? DEFAULT_HERO_FRAMING),
+                          fitMode: event.target.value === "cover" ? "cover" : "contain",
+                        })}
+                      >
+                        <option value="contain">Mostrar inteira</option>
+                        <option value="cover">Preencher área</option>
+                      </select>
+                    </label>
+                  </fieldset>
                 </div>
 
                 <div className="flex flex-col gap-gutter-md lg:col-span-8">

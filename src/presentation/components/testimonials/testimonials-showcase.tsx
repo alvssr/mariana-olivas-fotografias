@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Alert } from "../ui/alert";
-import { Button, ButtonLink } from "../ui/button";
+import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import {
   TestimonialCard,
@@ -79,14 +79,6 @@ export function TestimonialsShowcase() {
               Histórias de quem viveu o processo
             </h2>
           </div>
-          <ButtonLink
-            href="/proposta"
-            variant="ghost"
-            size="sm"
-            className="min-h-11 self-start md:self-auto"
-          >
-            Ver exemplo de proposta exclusiva
-          </ButtonLink>
         </div>
 
         {state === "loading" ? (

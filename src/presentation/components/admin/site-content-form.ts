@@ -1,4 +1,5 @@
 import {
+  heroImageFramingSchema,
   instagramHandleSchema,
   studioDetailsSchema,
   type SiteContentOutput,
@@ -6,11 +7,13 @@ import {
 import { DEFAULT_SITE_CONTENT } from "@/application/use-cases/site-content/site-content-defaults";
 import type { z } from "zod";
 import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
+import type { HeroImageFraming } from "@/domain/entities/site-content";
 import { isValidContentImageUrl } from "./content-manager-helpers";
 
 export type SiteContentFormState = {
   heroImageUrl: string;
   heroImageAlt: string;
+  heroImageFraming?: HeroImageFraming;
   heroKicker: string;
   heroTitle: string;
   heroDescription: string;
@@ -27,6 +30,7 @@ export function siteContentFormFromContent(
   return {
     heroImageUrl: content.hero.imageUrl,
     heroImageAlt: content.hero.imageAlt,
+    ...(content.hero.framing ? { heroImageFraming: content.hero.framing } : {}),
     heroKicker: content.hero.kicker,
     heroTitle: content.hero.title,
     heroDescription: content.hero.description,
@@ -107,11 +111,14 @@ export function validateSiteContentForm(values: SiteContentFormState) {
       `A descrição do Sobre aceita até ${SITE_CONTENT_LIMITS.aboutDescription} caracteres.`,
     );
   if (limitsError) return { error: limitsError } as const;
+  const framing = heroImageFramingSchema.optional().safeParse(values.heroImageFraming);
+  if (!framing.success) return { error: "Confira o foco e o zoom da imagem." } as const;
 
   return {
     payload: {
       heroImageUrl: heroImageUrl || null,
       heroImageAlt,
+      ...(framing.data ? { heroImageFraming: framing.data } : {}),
       heroKicker,
       heroTitle,
       heroDescription,

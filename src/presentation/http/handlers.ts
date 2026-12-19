@@ -1,3 +1,4 @@
+import { ListMonthlyAvailabilityUseCase } from "@/application/use-cases/availability/list-monthly-availability.use-case";
 import * as cases from "@/application/use-cases";
 import { unlockGalleryInputSchema } from "@/application/dtos";
 import { getContainer, type AppContainer } from "@/infrastructure/composition/container";
@@ -180,6 +181,9 @@ export const galleryDetails = route(async (deps, request) => {
 
 export const publicGalleries = route(async (deps) =>
   json(await new cases.ListPublicGalleriesUseCase(deps).execute()));
+
+export const monthlyAvailability = route(async (deps, request) =>
+  json(await new ListMonthlyAvailabilityUseCase(deps.availability).execute(query(request).month)));
 
 export const portfolio = route(async (deps, request) =>
   json(await new cases.ListPublishedPortfolioUseCase(deps).execute(query(request))));

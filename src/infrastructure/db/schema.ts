@@ -1,3 +1,4 @@
+import type { HeroImageFraming } from "@/domain/entities/site-content";
 import {
   bigint,
   boolean,
@@ -328,6 +329,7 @@ export const testimonials = pgTable(
 export const siteContent = pgTable("site_content", {
   id: text("id").primaryKey(),
   heroImageUrl: text("hero_image_url"),
+  heroImageFraming: jsonb("hero_image_framing").$type<HeroImageFraming>(),
   heroImageAlt: text("hero_image_alt").notNull().default(""),
   heroKicker: text("hero_kicker").notNull().default(""),
   heroTitle: text("hero_title").notNull().default(""),

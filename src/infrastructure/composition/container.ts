@@ -1,6 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import Redis from "ioredis";
 import { Pool } from "pg";
+import type { AvailabilitySource } from "@/application/use-cases/availability/list-monthly-availability.use-case";
+import { DrizzleAvailabilityRepository } from "@/infrastructure/db/repositories/availability.repository";
 import type { AdminAuthorizationPort } from "@/application/ports/admin-authorization.port";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
@@ -50,6 +52,7 @@ import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark"
 
 export interface AppContainer {
   quoteRequests: QuoteRequestRepository;
+  availability: AvailabilitySource;
   proposals: ProposalRepository;
   galleries: GalleryRepository;
   orders: OrderRepository;
@@ -92,6 +95,7 @@ export function createContainer(env: Env): AppContainer {
 
   return {
     quoteRequests: new DrizzleQuoteRequestRepository(db, logger),
+    availability: new DrizzleAvailabilityRepository(db),
     proposals: new DrizzleProposalRepository(db),
     galleries: new DrizzleGalleryRepository(db),
     orders: new DrizzleOrderRepository(db),

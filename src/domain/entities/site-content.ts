@@ -22,10 +22,18 @@ export const SITE_CONTENT_LIMITS = {
   instagramHandle: 30,
 } as const;
 
+export interface HeroImageFraming {
+  focusX: number;
+  focusY: number;
+  zoom: number;
+  fitMode: "cover" | "contain";
+}
+
 export interface SiteContentProps {
   id?: string;
   heroImageUrl?: string | null;
   heroImageAlt?: string;
+  heroImageFraming?: HeroImageFraming | null;
   heroKicker?: string;
   heroTitle?: string;
   heroDescription?: string;
@@ -44,6 +52,7 @@ export interface SiteContentProps {
 export interface SiteContentDetailsUpdate {
   heroImageUrl?: string | null;
   heroImageAlt?: string;
+  heroImageFraming?: HeroImageFraming | null;
   heroKicker?: string;
   heroTitle?: string;
   heroDescription?: string;
@@ -98,6 +107,7 @@ export class SiteContent {
   private readonly idValue: string;
   private heroImageUrlValue: string | null;
   private heroImageAltValue: string;
+  private heroImageFramingValue: HeroImageFraming | null;
   private heroKickerValue: string;
   private heroTitleValue: string;
   private heroDescriptionValue: string;
@@ -123,6 +133,7 @@ export class SiteContent {
       "Texto alternativo da imagem do Hero",
       SITE_CONTENT_LIMITS.imageAlt,
     );
+    this.heroImageFramingValue = props.heroImageFraming ? { ...props.heroImageFraming } : null;
     this.heroKickerValue = normalizeText(
       props.heroKicker,
       "Localização do Hero",
@@ -186,6 +197,10 @@ export class SiteContent {
 
   get heroImageAlt(): string {
     return this.heroImageAltValue;
+  }
+
+  get heroImageFraming(): HeroImageFraming | null {
+    return this.heroImageFramingValue ? { ...this.heroImageFramingValue } : null;
   }
 
   get heroKicker(): string {
@@ -253,6 +268,9 @@ export class SiteContent {
         "Texto alternativo da imagem do Hero",
         SITE_CONTENT_LIMITS.imageAlt,
       );
+    }
+    if (changes.heroImageFraming !== undefined) {
+      this.heroImageFramingValue = changes.heroImageFraming ? { ...changes.heroImageFraming } : null;
     }
     if (changes.heroKicker !== undefined) {
       this.heroKickerValue = normalizeText(

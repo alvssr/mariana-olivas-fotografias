@@ -23,7 +23,7 @@ describe.runIf(Boolean(connectionString))(
       await client.query("BEGIN");
       await client.query(`CREATE SCHEMA ${namespace}`);
       await client.query(`SET LOCAL search_path TO ${namespace}`);
-      for (const path of ["0009_site_content.sql", "0012_site_content_studio_footer.sql"]) {
+      for (const path of ["0009_site_content.sql", "0012_site_content_studio_footer.sql", "0013_hero_image_framing.sql"]) {
         const migration = await readFile(new URL(`../../drizzle/${path}`, import.meta.url), "utf8");
         await client.query(migration.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""));
       }
