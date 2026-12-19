@@ -1,6 +1,7 @@
 "use client";
 
-import { DEFAULT_HERO_FRAMING, heroImageStyle } from "../home/hero-image-style";
+import { DEFAULT_SITE_IMAGE_FRAMING } from "../home/site-image-framing";
+import { SiteImageEditor } from "./site-image-editor";
 
 import {
   useCallback,
@@ -263,21 +264,14 @@ export function SiteContentManager() {
                   <span className="font-sans text-label-md text-on-surface">
                     Imagem do Hero
                   </span>
-                  <div className="relative aspect-[4/3] overflow-hidden rounded-sm border border-border bg-surface-subtle">
-                    {form.heroImageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={form.heroImageUrl}
-                        alt="Prévia da imagem do Hero"
-                        className="h-full w-full"
-                        style={heroImageStyle(form.heroImageFraming)}
-                      />
-                    ) : (
-                      <div className="flex h-full items-center justify-center font-body text-body-sm text-on-surface-muted">
-                        Sem imagem
-                      </div>
-                    )}
-                  </div>
+                  <SiteImageEditor
+                    section="hero"
+                    imageUrl={form.heroImageUrl}
+                    framing={form.heroImageFraming ?? DEFAULT_SITE_IMAGE_FRAMING.hero}
+                    busy={busy}
+                    onFramingChange={(value) => updateField("heroImageFraming", value)}
+                    onUrlChange={(value) => updateField("heroImageUrl", value)}
+                  />
                   <label className="flex flex-col gap-1.5">
                     <span className="font-sans text-label-md text-on-surface">
                       Enviar imagem
@@ -301,16 +295,6 @@ export function SiteContentManager() {
                     </div>
                   ) : null}
                   <Input
-                    label="URL da imagem"
-                    name="hero-image-url"
-                    value={form.heroImageUrl}
-                    onChange={(event) =>
-                      updateField("heroImageUrl", event.target.value)
-                    }
-                    placeholder="https://... ou /api/media/site/..."
-                    hint="Use o upload ou cole uma URL http(s)."
-                  />
-                  <Input
                     label="Texto alternativo da imagem"
                     name="hero-image-alt"
                     value={form.heroImageAlt}
@@ -319,36 +303,6 @@ export function SiteContentManager() {
                     }
                     placeholder="Descrição acessível da foto"
                   />
-                  <fieldset className="grid grid-cols-2 gap-3">
-                    <legend className="mb-2 font-sans text-label-md">Enquadramento</legend>
-                    {([
-                      { key: "focusX", label: "Foco horizontal (%)", min: 0, max: 100, step: 1 },
-                      { key: "focusY", label: "Foco vertical (%)", min: 0, max: 100, step: 1 },
-                      { key: "zoom", label: "Zoom", min: 1, max: 3, step: 0.05 },
-                    ] as const).map(({ key, label, min, max, step }) => (
-                      <Input key={key} label={label} type="number" required
-                        min={min} max={max} step={step}
-                        value={(form.heroImageFraming ?? DEFAULT_HERO_FRAMING)[key]}
-                        onChange={(event) => updateField("heroImageFraming", {
-                          ...(form.heroImageFraming ?? DEFAULT_HERO_FRAMING),
-                          [key]: Number(event.target.value),
-                        })}
-                      />
-                    ))}
-                    <label className="flex flex-col gap-1.5 font-sans text-label-md">
-                      Ajuste
-                      <select className="min-h-11 rounded-sm border border-border bg-surface px-2"
-                        value={(form.heroImageFraming ?? DEFAULT_HERO_FRAMING).fitMode}
-                        onChange={(event) => updateField("heroImageFraming", {
-                          ...(form.heroImageFraming ?? DEFAULT_HERO_FRAMING),
-                          fitMode: event.target.value === "cover" ? "cover" : "contain",
-                        })}
-                      >
-                        <option value="contain">Mostrar inteira</option>
-                        <option value="cover">Preencher área</option>
-                      </select>
-                    </label>
-                  </fieldset>
                 </div>
 
                 <div className="flex flex-col gap-gutter-md lg:col-span-8">
@@ -419,20 +373,14 @@ export function SiteContentManager() {
                   <span className="font-sans text-label-md text-on-surface">
                     Foto do Sobre
                   </span>
-                  <div className="relative aspect-[4/5] overflow-hidden rounded-sm border border-border bg-surface-subtle">
-                    {form.aboutImageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={form.aboutImageUrl}
-                        alt="Prévia da imagem do Sobre"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full items-center justify-center font-body text-body-sm text-on-surface-muted">
-                        Sem imagem
-                      </div>
-                    )}
-                  </div>
+                  <SiteImageEditor
+                    section="about"
+                    imageUrl={form.aboutImageUrl}
+                    framing={form.aboutImageFraming ?? DEFAULT_SITE_IMAGE_FRAMING.about}
+                    busy={busy}
+                    onFramingChange={(value) => updateField("aboutImageFraming", value)}
+                    onUrlChange={(value) => updateField("aboutImageUrl", value)}
+                  />
                   <label className="flex flex-col gap-1.5">
                     <span className="font-sans text-label-md text-on-surface">
                       Enviar imagem
@@ -455,16 +403,6 @@ export function SiteContentManager() {
                       Enviando imagem...
                     </div>
                   ) : null}
-                  <Input
-                    label="URL da imagem"
-                    name="about-image-url"
-                    value={form.aboutImageUrl}
-                    onChange={(event) =>
-                      updateField("aboutImageUrl", event.target.value)
-                    }
-                    placeholder="https://... ou /api/media/site/..."
-                    hint="Use o upload ou cole uma URL http(s)."
-                  />
                   <Input
                     label="Texto alternativo da imagem"
                     name="about-image-alt"

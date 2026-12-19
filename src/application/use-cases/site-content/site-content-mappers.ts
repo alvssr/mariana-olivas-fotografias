@@ -1,5 +1,5 @@
 import {
-  heroImageFramingSchema,
+  siteImageFramingSchema,
   siteContentSchema,
   type SiteContentOutput,
 } from "@/application/dtos/site-content";
@@ -27,10 +27,11 @@ function imageOrFallback(
 export function resolveSiteContent(
   content: SiteContent | null,
 ): SiteContentOutput {
-  const framing = heroImageFramingSchema.safeParse(content?.heroImageFraming);
+  const heroFraming = siteImageFramingSchema.safeParse(content?.heroImageFraming);
+  const aboutFraming = siteImageFramingSchema.safeParse(content?.aboutImageFraming);
   return siteContentSchema.parse({
     hero: {
-      ...(framing.success ? { framing: framing.data } : {}),
+      ...(heroFraming.success ? { framing: heroFraming.data } : {}),
       imageUrl: imageOrFallback(
         content?.heroImageUrl,
         DEFAULT_SITE_CONTENT.hero.imageUrl,
@@ -61,6 +62,7 @@ export function resolveSiteContent(
       ),
     },
     about: {
+      ...(aboutFraming.success ? { framing: aboutFraming.data } : {}),
       imageUrl: imageOrFallback(
         content?.aboutImageUrl,
         DEFAULT_SITE_CONTENT.about.imageUrl,

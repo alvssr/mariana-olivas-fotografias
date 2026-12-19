@@ -41,7 +41,7 @@ export const studioDetailsSchema = z.object({
  * Conteúdo público resolvido da vitrine (com fallback aplicado) e também
  * usado no formulário administrativo para exibir os valores vigentes.
  */
-export const heroImageFramingSchema = z.object({
+export const siteImageFramingSchema = z.object({
   focusX: z.number().min(0).max(100),
   focusY: z.number().min(0).max(100),
   zoom: z.number().min(1).max(3),
@@ -52,7 +52,7 @@ export const siteContentSchema = z.object({
   hero: z.object({
     imageUrl: contentImageUrlSchema,
     imageAlt: z.string().max(SITE_CONTENT_LIMITS.imageAlt),
-    framing: heroImageFramingSchema.optional(),
+    framing: siteImageFramingSchema.optional(),
     kicker: z.string().max(SITE_CONTENT_LIMITS.heroKicker),
     title: z.string().max(SITE_CONTENT_LIMITS.heroTitle),
     description: z.string().max(SITE_CONTENT_LIMITS.heroDescription),
@@ -60,6 +60,7 @@ export const siteContentSchema = z.object({
     secondaryCtaLabel: z.string().max(SITE_CONTENT_LIMITS.ctaLabel),
   }),
   about: z.object({
+    framing: siteImageFramingSchema.optional(),
     imageUrl: contentImageUrlSchema,
     imageAlt: z.string().max(SITE_CONTENT_LIMITS.imageAlt),
     description: z.string().max(SITE_CONTENT_LIMITS.aboutDescription),
@@ -79,7 +80,7 @@ export const updateSiteContentInputSchema = z
   .object({
     ...studioDetailsSchema.partial().shape,
     heroImageUrl: nullableImageUrlSchema.optional(),
-    heroImageFraming: heroImageFramingSchema.nullable().optional(),
+    heroImageFraming: siteImageFramingSchema.nullable().optional(),
     heroImageAlt: z
       .string()
       .trim()
@@ -111,6 +112,7 @@ export const updateSiteContentInputSchema = z
       .max(SITE_CONTENT_LIMITS.ctaLabel, "Rótulo do CTA muito longo.")
       .optional(),
     aboutImageUrl: nullableImageUrlSchema.optional(),
+    aboutImageFraming: siteImageFramingSchema.nullable().optional(),
     aboutImageAlt: z
       .string()
       .trim()

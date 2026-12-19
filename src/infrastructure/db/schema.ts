@@ -1,4 +1,4 @@
-import type { HeroImageFraming } from "@/domain/entities/site-content";
+import type { SiteImageFraming } from "@/domain/entities/site-content";
 import {
   bigint,
   boolean,
@@ -329,7 +329,7 @@ export const testimonials = pgTable(
 export const siteContent = pgTable("site_content", {
   id: text("id").primaryKey(),
   heroImageUrl: text("hero_image_url"),
-  heroImageFraming: jsonb("hero_image_framing").$type<HeroImageFraming>(),
+  heroImageFraming: jsonb("hero_image_framing").$type<SiteImageFraming>(),
   heroImageAlt: text("hero_image_alt").notNull().default(""),
   heroKicker: text("hero_kicker").notNull().default(""),
   heroTitle: text("hero_title").notNull().default(""),
@@ -340,6 +340,7 @@ export const siteContent = pgTable("site_content", {
     .default(""),
   aboutImageUrl: text("about_image_url"),
   aboutImageAlt: text("about_image_alt").notNull().default(""),
+  aboutImageFraming: jsonb("about_image_framing").$type<SiteImageFraming>(),
   aboutDescription: text("about_description").notNull().default(""),
   studioName: text("studio_name").notNull().default(""),
   studioLocation: text("studio_location").notNull().default(""),

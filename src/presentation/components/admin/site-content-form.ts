@@ -1,19 +1,18 @@
 import {
-  heroImageFramingSchema,
   instagramHandleSchema,
+  siteImageFramingSchema,
   studioDetailsSchema,
   type SiteContentOutput,
 } from "@/application/dtos/site-content";
 import { DEFAULT_SITE_CONTENT } from "@/application/use-cases/site-content/site-content-defaults";
 import type { z } from "zod";
-import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
-import type { HeroImageFraming } from "@/domain/entities/site-content";
+import { SITE_CONTENT_LIMITS, type SiteImageFraming } from "@/domain/entities/site-content";
 import { isValidContentImageUrl } from "./content-manager-helpers";
 
 export type SiteContentFormState = {
   heroImageUrl: string;
   heroImageAlt: string;
-  heroImageFraming?: HeroImageFraming;
+  heroImageFraming?: SiteImageFraming;
   heroKicker: string;
   heroTitle: string;
   heroDescription: string;
@@ -21,6 +20,7 @@ export type SiteContentFormState = {
   heroSecondaryCtaLabel: string;
   aboutImageUrl: string;
   aboutImageAlt: string;
+  aboutImageFraming?: SiteImageFraming;
   aboutDescription: string;
 };
 
@@ -38,6 +38,7 @@ export function siteContentFormFromContent(
     heroSecondaryCtaLabel: content.hero.secondaryCtaLabel,
     aboutImageUrl: content.about.imageUrl,
     aboutImageAlt: content.about.imageAlt,
+    ...(content.about.framing ? { aboutImageFraming: content.about.framing } : {}),
     aboutDescription: content.about.description,
   };
 }
@@ -111,14 +112,17 @@ export function validateSiteContentForm(values: SiteContentFormState) {
       `A descrição do Sobre aceita até ${SITE_CONTENT_LIMITS.aboutDescription} caracteres.`,
     );
   if (limitsError) return { error: limitsError } as const;
-  const framing = heroImageFramingSchema.optional().safeParse(values.heroImageFraming);
-  if (!framing.success) return { error: "Confira o foco e o zoom da imagem." } as const;
+  const heroFraming = siteImageFramingSchema.optional().safeParse(values.heroImageFraming);
+  const aboutFraming = siteImageFramingSchema.optional().safeParse(values.aboutImageFraming);
+  if (!heroFraming.success || !aboutFraming.success) {
+    return { error: "Confira o foco e o zoom das imagens." } as const;
+  }
 
   return {
     payload: {
       heroImageUrl: heroImageUrl || null,
       heroImageAlt,
-      ...(framing.data ? { heroImageFraming: framing.data } : {}),
+      ...(heroFraming.data ? { heroImageFraming: heroFraming.data } : {}),
       heroKicker,
       heroTitle,
       heroDescription,
@@ -126,6 +130,7 @@ export function validateSiteContentForm(values: SiteContentFormState) {
       heroSecondaryCtaLabel,
       aboutImageUrl: aboutImageUrl || null,
       aboutImageAlt,
+      ...(aboutFraming.data ? { aboutImageFraming: aboutFraming.data } : {}),
       aboutDescription,
     },
   } as const;

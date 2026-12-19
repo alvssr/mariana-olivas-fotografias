@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AvailabilityCalendar } from "@/presentation/components/home/availability-calendar";
-import { heroImageStyle } from "@/presentation/components/home/hero-image-style";
+import { DEFAULT_SITE_IMAGE_FRAMING, siteImageStyle } from "@/presentation/components/home/site-image-framing";
 import { PortfolioCollectionsShowcase } from "@/presentation/components/portfolio/portfolio-collections-showcase";
 import { TestimonialsShowcase } from "@/presentation/components/testimonials/testimonials-showcase";
 
@@ -54,11 +54,12 @@ it.each([true, false])("só usa categorias de fallback quando a API autoriza (%s
 });
 
 it("preserva foco, zoom e modo de ajuste da imagem", () => {
-  expect(heroImageStyle({ focusX: 32, focusY: 70, zoom: 1.25, fitMode: "cover" })).toEqual({
+  expect(siteImageStyle({ focusX: 32, focusY: 70, zoom: 1.25, fitMode: "cover" })).toEqual({
     objectFit: "cover", objectPosition: "32% 70%",
     transformOrigin: "32% 70%", transform: "scale(1.25)",
   });
-  expect(heroImageStyle().objectFit).toBe("contain");
+  expect(siteImageStyle(DEFAULT_SITE_IMAGE_FRAMING.hero).objectFit).toBe("contain");
+  expect(siteImageStyle(DEFAULT_SITE_IMAGE_FRAMING.about).objectFit).toBe("cover");
 });
 
 it("reconsulta sem cache ao voltar à aba e mostra a ocupação atualizada", async () => {

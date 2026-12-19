@@ -226,6 +226,7 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
     heroImageUrl,
     heroTitle: "Hero publicado",
     heroImageFraming: { focusX: 20, focusY: 65, zoom: 1.2, fitMode: "cover" },
+    aboutImageFraming: { focusX: 85, focusY: 5, zoom: 2.5, fitMode: "contain" },
     aboutImageUrl,
     aboutDescription: "Sobre publicado",
     studioName: "Estúdio Luz",
@@ -240,7 +241,10 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
       ...initial.hero, imageUrl: heroImageUrl, title: "Hero publicado",
       framing: { focusX: 20, focusY: 65, zoom: 1.2, fitMode: "cover" },
     },
-    about: { ...initial.about, imageUrl: aboutImageUrl, description: "Sobre publicado" },
+    about: {
+      ...initial.about, imageUrl: aboutImageUrl, description: "Sobre publicado",
+      framing: { focusX: 85, focusY: 5, zoom: 2.5, fitMode: "contain" },
+    },
     studio: {
       name: "Estúdio Luz",
       location: "Cuiabá, MT",
@@ -265,10 +269,15 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   expect(html).toContain(`src="${heroImageUrl}"`);
   expect(html).toContain(`src="${aboutImageUrl}"`);
   expect(html).toContain("Hero publicado");
-  expect(html).toContain("min-h-[clamp(23rem,55svh,36rem)]");
-  expect(html).toContain("lg:min-h-[clamp(38rem,80svh,54rem)]");
-  expect(html).toContain("object-position:20% 65%");
-  expect(html).toContain("transform:scale(1.2)");
+  const imageStyle = (url: string) => html.match(/<img\b[^>]+>/g)
+    ?.find((tag) => tag.includes(`src="${url}"`))
+    ?.match(/style="([^"]+)"/)?.[1].split(";");
+  expect(imageStyle(heroImageUrl)).toEqual(expect.arrayContaining([
+    "object-fit:cover", "object-position:20% 65%", "transform-origin:20% 65%", "transform:scale(1.2)",
+  ]));
+  expect(imageStyle(aboutImageUrl)).toEqual(expect.arrayContaining([
+    "object-fit:contain", "object-position:85% 5%", "transform-origin:85% 5%", "transform:scale(2.5)",
+  ]));
   const process = html.match(/<section id="como-funciona"[\s\S]*?<\/section>/)?.[0];
   expect(process).toContain("Como funciona");
   expect(process).not.toMatch(/<hr\b|\bborder-b\b/);

@@ -22,7 +22,7 @@ export const SITE_CONTENT_LIMITS = {
   instagramHandle: 30,
 } as const;
 
-export interface HeroImageFraming {
+export interface SiteImageFraming {
   focusX: number;
   focusY: number;
   zoom: number;
@@ -33,7 +33,7 @@ export interface SiteContentProps {
   id?: string;
   heroImageUrl?: string | null;
   heroImageAlt?: string;
-  heroImageFraming?: HeroImageFraming | null;
+  heroImageFraming?: SiteImageFraming | null;
   heroKicker?: string;
   heroTitle?: string;
   heroDescription?: string;
@@ -41,6 +41,7 @@ export interface SiteContentProps {
   heroSecondaryCtaLabel?: string;
   aboutImageUrl?: string | null;
   aboutImageAlt?: string;
+  aboutImageFraming?: SiteImageFraming | null;
   aboutDescription?: string;
   studioName?: string;
   studioLocation?: string;
@@ -52,7 +53,7 @@ export interface SiteContentProps {
 export interface SiteContentDetailsUpdate {
   heroImageUrl?: string | null;
   heroImageAlt?: string;
-  heroImageFraming?: HeroImageFraming | null;
+  heroImageFraming?: SiteImageFraming | null;
   heroKicker?: string;
   heroTitle?: string;
   heroDescription?: string;
@@ -60,6 +61,7 @@ export interface SiteContentDetailsUpdate {
   heroSecondaryCtaLabel?: string;
   aboutImageUrl?: string | null;
   aboutImageAlt?: string;
+  aboutImageFraming?: SiteImageFraming | null;
   aboutDescription?: string;
   studioName?: string;
   studioLocation?: string;
@@ -107,7 +109,7 @@ export class SiteContent {
   private readonly idValue: string;
   private heroImageUrlValue: string | null;
   private heroImageAltValue: string;
-  private heroImageFramingValue: HeroImageFraming | null;
+  private heroImageFramingValue: SiteImageFraming | null;
   private heroKickerValue: string;
   private heroTitleValue: string;
   private heroDescriptionValue: string;
@@ -115,6 +117,7 @@ export class SiteContent {
   private heroSecondaryCtaLabelValue: string;
   private aboutImageUrlValue: string | null;
   private aboutImageAltValue: string;
+  private aboutImageFramingValue: SiteImageFraming | null;
   private aboutDescriptionValue: string;
   private studioNameValue: string;
   private studioLocationValue: string;
@@ -168,6 +171,7 @@ export class SiteContent {
       "Texto alternativo da imagem do Sobre",
       SITE_CONTENT_LIMITS.imageAlt,
     );
+    this.aboutImageFramingValue = props.aboutImageFraming ? { ...props.aboutImageFraming } : null;
     this.aboutDescriptionValue = normalizeText(
       props.aboutDescription,
       "Descrição do Sobre",
@@ -199,7 +203,7 @@ export class SiteContent {
     return this.heroImageAltValue;
   }
 
-  get heroImageFraming(): HeroImageFraming | null {
+  get heroImageFraming(): SiteImageFraming | null {
     return this.heroImageFramingValue ? { ...this.heroImageFramingValue } : null;
   }
 
@@ -229,6 +233,10 @@ export class SiteContent {
 
   get aboutImageAlt(): string {
     return this.aboutImageAltValue;
+  }
+
+  get aboutImageFraming(): SiteImageFraming | null {
+    return this.aboutImageFramingValue ? { ...this.aboutImageFramingValue } : null;
   }
 
   get aboutDescription(): string {
@@ -319,6 +327,9 @@ export class SiteContent {
         "Texto alternativo da imagem do Sobre",
         SITE_CONTENT_LIMITS.imageAlt,
       );
+    }
+    if (changes.aboutImageFraming !== undefined) {
+      this.aboutImageFramingValue = changes.aboutImageFraming ? { ...changes.aboutImageFraming } : null;
     }
     if (changes.aboutDescription !== undefined) {
       this.aboutDescriptionValue = normalizeText(

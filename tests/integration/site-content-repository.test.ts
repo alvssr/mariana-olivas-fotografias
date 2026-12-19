@@ -23,7 +23,12 @@ describe.runIf(Boolean(connectionString))(
       await client.query("BEGIN");
       await client.query(`CREATE SCHEMA ${namespace}`);
       await client.query(`SET LOCAL search_path TO ${namespace}`);
-      for (const path of ["0009_site_content.sql", "0012_site_content_studio_footer.sql", "0013_hero_image_framing.sql"]) {
+      for (const path of [
+        "0009_site_content.sql",
+        "0012_site_content_studio_footer.sql",
+        "0013_hero_image_framing.sql",
+        "0014_about_image_framing.sql",
+      ]) {
         const migration = await readFile(new URL(`../../drizzle/${path}`, import.meta.url), "utf8");
         await client.query(migration.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""));
       }
@@ -54,7 +59,9 @@ describe.runIf(Boolean(connectionString))(
       const updatedAt = new Date(FIXED_NOW.getTime() + 60_000);
       const heroImageUrl = "/api/media/site/uploads/new-hero.jpg";
       const aboutImageUrl = "/api/media/site/uploads/new-about.jpg";
-      await repository.updateDetails({ heroImageUrl, aboutImageUrl }, updatedAt);
+      const heroImageFraming = { focusX: 20, focusY: 60, zoom: 2, fitMode: "cover" } as const;
+      const aboutImageFraming = { focusX: 50, focusY: 30, zoom: 1.25, fitMode: "contain" } as const;
+      await repository.updateDetails({ heroImageUrl, aboutImageUrl, heroImageFraming, aboutImageFraming }, updatedAt);
       const studioDetails = {
         studioName: "Estúdio Luz",
         studioLocation: "Cuiabá, MT",
@@ -69,6 +76,8 @@ describe.runIf(Boolean(connectionString))(
         heroImageUrl,
         aboutDescription: "Sobre inicial",
         aboutImageUrl,
+        heroImageFraming,
+        aboutImageFraming,
         updatedAt,
       };
       expect(saved).toMatchObject(expected);

@@ -100,8 +100,14 @@ it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () =>
   const imageUrl = (scope: string) => `/api/media/site/uploads/${scope}.jpg`;
   const updated = {
     ...content,
-    hero: { ...content.hero, title: "Hero atualizado", imageUrl: imageUrl("hero") },
-    about: { ...content.about, description: "Sobre atualizado", imageUrl: imageUrl("about") },
+    hero: {
+      ...content.hero, title: "Hero atualizado", imageUrl: imageUrl("hero"),
+      framing: { focusX: 30, focusY: 70, zoom: 2, fitMode: "contain" },
+    },
+    about: {
+      ...content.about, description: "Sobre atualizado", imageUrl: imageUrl("about"),
+      framing: { focusX: 50, focusY: 50, zoom: 1, fitMode: "contain" },
+    },
     studio: { ...content.studio, name: "Estúdio Luz", instagramHandle: "estudio.luz" },
   };
   let finishSave!: (response: Response) => void;
@@ -119,8 +125,10 @@ it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () =>
       expect(JSON.parse(String(init.body))).toMatchObject({
         heroImageUrl: updated.hero.imageUrl,
         heroTitle: updated.hero.title,
+        heroImageFraming: updated.hero.framing,
         aboutImageUrl: updated.about.imageUrl,
         aboutDescription: updated.about.description,
+        aboutImageFraming: updated.about.framing,
         studioName: updated.studio.name,
         studioLocation: content.studio.location,
         studioEmail: content.studio.email,
@@ -136,15 +144,74 @@ it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () =>
 
   try {
     await act(async () => root.render(<SiteContentManager />));
-    for (const scope of ["hero", "about"]) {
-      const input = container.querySelector<HTMLInputElement>(`[name="${scope}-image-upload"]`)!;
-      const file = new File(["photo"], `${scope}.jpg`, { type: "image/jpeg" });
+    for (const scope of ["hero", "about"] as const) {
+      const photo = getPreview(scope);
+      const frame = photo.parentElement!;
+      const editor = frame.parentElement!;
+      const button = (label: string) => Array.from(editor.querySelectorAll("button"))
+        .find((element) => element.textContent?.trim() === label)!;
+      const ratio = editor.querySelector("select")!;
+      expect(ratio.value).toBe(scope);
+      Object.defineProperties(photo, {
+        naturalWidth: { value: 600 },
+        naturalHeight: { value: 600 },
+      });
+      await act(async () => photo.dispatchEvent(new Event("load")));
+      await act(async () => {
+        ratio.value = "original";
+        ratio.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(frame.style.aspectRatio).toBe("1 / 1");
+      await act(async () => {
+        ratio.value = scope;
+        ratio.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => button("Ajustar à área").click());
+      await act(async () => button("Retrato").click());
+      expect(photo.style.objectPosition).toBe("50% 30%");
+      await act(async () => changeValue(scope + "-image-focusY", "50"));
+      await act(async () => changeValue(scope + "-image-zoom", "2"));
+      expect(photo.style.transform).toBe("scale(2)");
+      expect(editor.querySelector("output")?.textContent).toBe("2,0x");
+
+      vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 240));
+      frame.setPointerCapture = vi.fn();
+      function pointer(type: string, x: number, y: number) {
+        const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+        Object.defineProperty(event, "pointerId", { value: 1 });
+        frame.dispatchEvent(event);
+      }
+      await act(async () => pointer("pointerdown", 100, 100));
+      await act(async () => pointer("pointermove", 136, 52));
+      expect(photo.style.objectPosition).toBe("30% 70%");
+      expect(container.querySelector<HTMLInputElement>('[name="' + scope + '-image-focusX"]')?.value).toBe("30");
+      await act(async () => pointer("pointerup", 136, 52));
+      await act(async () => pointer("pointermove", 200, 200));
+      expect(photo.style.objectPosition).toBe("30% 70%");
+
+      const input = container.querySelector<HTMLInputElement>('[name="' + scope + '-image-upload"]')!;
+      const file = new File(["photo"], scope + ".jpg", { type: "image/jpeg" });
       await act(async () => {
         Object.defineProperty(input, "files", { value: [file] });
         input.dispatchEvent(new Event("change", { bubbles: true }));
       });
       await act(async () => clickDialogButton(container, "Confirmar"));
+      expect(getPreview(scope).style.objectPosition).toBe("30% 70%");
+      expect(getPreview(scope).style.transform).toBe("scale(2)");
     }
+
+    function getPreview(scope: "hero" | "about") {
+      const label = scope === "hero" ? "Hero" : "Sobre";
+      return container.querySelector<HTMLImageElement>('img[alt="Prévia da imagem do ' + label + '"]')!;
+    }
+
+    const aboutEditor = getPreview("about").parentElement!.parentElement!;
+    const reset = Array.from(aboutEditor.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Resetar 1x / Centro")!;
+    await act(async () => reset.click());
+    expect(getPreview("about").style.objectPosition).toBe("50% 50%");
+    expect(getPreview("about").style.transform).toBe("scale(1)");
+    expect(getPreview("about").style.objectFit).toBe("contain");
 
     function changeValue(name: string, value: string) {
       const field = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)!;
@@ -190,6 +257,8 @@ it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () =>
     expect(container.querySelector<HTMLTextAreaElement>('[name="about-description"]')?.value).toBe(updated.about.description);
     expect(container.querySelector('img[alt="Prévia da imagem do Hero"]')?.getAttribute("src")).toBe(updated.hero.imageUrl);
     expect(container.querySelector('img[alt="Prévia da imagem do Sobre"]')?.getAttribute("src")).toBe(updated.about.imageUrl);
+    expect(getPreview("hero").style.objectPosition).toBe("30% 70%");
+    expect(getPreview("about").style.objectPosition).toBe("50% 50%");
     expect(router.refresh).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
