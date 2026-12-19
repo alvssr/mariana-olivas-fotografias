@@ -83,9 +83,13 @@ export class GetGalleryDetailsUseCase {
 
     const items = await Promise.all(
       page.items.map(async (photo) => {
-        const previewKey = photo.mediaType === GalleryMediaType.VIDEO
-          ? photo.originalKey
-          : photo.previewKey;
+        const paid = gallery.isPrivate && photo.paid;
+        const includedInPackage = gallery.isPrivate && photo.includedInPackage;
+        let previewKey = photo.previewKey;
+        if (photo.mediaType === GalleryMediaType.VIDEO) {
+          // Video originals require a private-gallery entitlement (ADR-0006).
+          previewKey = paid || includedInPackage ? photo.originalKey : null;
+        }
         const signed = previewKey
           ? await this.deps.storage.createDownloadUrl({
               key: previewKey,
@@ -102,8 +106,8 @@ export class GetGalleryDetailsUseCase {
           previewUrl: signed?.url ?? null,
           previewExpiresAt: signed ? signed.expiresAt.toISOString() : null,
           selected: gallery.isPrivate && photo.selected,
-          paid: gallery.isPrivate && photo.paid,
-          includedInPackage: gallery.isPrivate && photo.includedInPackage,
+          paid,
+          includedInPackage,
           reserved: gallery.isPrivate && !photo.paid && photo.orderId !== null,
         };
       }),
