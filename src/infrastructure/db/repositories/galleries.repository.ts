@@ -13,6 +13,7 @@ import {
 import type { Gallery } from "@/domain/entities/gallery";
 import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import type {
   GalleryRepository,
@@ -72,9 +73,21 @@ export class DrizzleGalleryRepository implements GalleryRepository {
       .where(
         and(
           eq(galleryPhotos.galleryId, galleryId),
+          eq(galleryPhotos.mediaType, GalleryMediaType.PHOTO),
           isNotNull(galleryPhotos.previewKey),
         ),
       );
+    return row?.total ?? 0;
+  }
+
+  async countVideos(galleryId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(galleryPhotos)
+      .where(and(
+        eq(galleryPhotos.galleryId, galleryId),
+        eq(galleryPhotos.mediaType, GalleryMediaType.VIDEO),
+      ));
     return row?.total ?? 0;
   }
 
@@ -168,8 +181,12 @@ export class DrizzleGalleryRepository implements GalleryRepository {
           status: row.status,
           pinHash: row.pinHash,
           includedPhotos: row.includedPhotos,
+          includedVideos: row.includedVideos,
+          discountMinQuantity: row.discountMinQuantity,
           discountPercent: row.discountPercent,
-          extraPhotoUnitPriceCents: row.extraPhotoUnitPriceCents,
+          photoPriceCents: row.photoPriceCents,
+          videoPriceCents: row.videoPriceCents,
+          coverPhotoId: row.coverPhotoId,
           createdAt: row.createdAt,
           deliveredAt: row.deliveredAt,
           expiresAt: row.expiresAt,
@@ -201,6 +218,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
         set: {
           galleryId: sql`excluded.gallery_id`,
           fileName: sql`excluded.file_name`,
+          mediaType: sql`excluded.media_type`,
           originalKey: sql`excluded.original_key`,
           previewKey: sql`excluded.preview_key`,
           width: sql`excluded.width`,
@@ -208,6 +226,32 @@ export class DrizzleGalleryRepository implements GalleryRepository {
           displayOrder: sql`excluded.display_order`,
         },
       });
+  }
+
+  async deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean> {
+    if (photoIds.length === 0) return true;
+    return this.db.transaction(async (tx) => {
+      const photos = await tx.select({
+        id: galleryPhotos.id,
+        paid: galleryPhotos.paid,
+        includedInPackage: galleryPhotos.includedInPackage,
+        orderId: galleryPhotos.orderId,
+      }).from(galleryPhotos)
+        .where(and(
+          eq(galleryPhotos.galleryId, galleryId),
+          inArray(galleryPhotos.id, [...photoIds]),
+        ))
+        .orderBy(asc(galleryPhotos.id))
+        .for("update");
+      if (photos.length !== photoIds.length || photos.some((photo) =>
+        photo.paid || photo.includedInPackage || photo.orderId !== null,
+      )) return false;
+      await tx.delete(galleryPhotos).where(and(
+        eq(galleryPhotos.galleryId, galleryId),
+        inArray(galleryPhotos.id, [...photoIds]),
+      ));
+      return true;
+    });
   }
 
   async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {
@@ -221,7 +265,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     // cobradas nos itens permitem recuperar a parcela que ocupou a cota.
     const result = await this.db.execute<{ total: string }>(sql`
       SELECT
-        (SELECT count(*) FROM gallery_photos WHERE gallery_id = ${galleryId} AND included_in_package)
+        (SELECT count(*) FROM gallery_photos WHERE gallery_id = ${galleryId} AND included_in_package AND media_type = 'PHOTO')
         + COALESCE(SUM(GREATEST(0,
           (SELECT count(*) FROM gallery_photos AS photo WHERE photo.order_id = legacy.id)
           - (SELECT COALESCE(SUM(quantity), 0) FROM order_items WHERE order_id = legacy.id)
@@ -231,6 +275,18 @@ export class DrizzleGalleryRepository implements GalleryRepository {
         AND legacy.status NOT IN ('REFUNDED', 'CANCELLED')
     `);
     return Number(result.rows[0]?.total ?? 0);
+  }
+
+  async countIncludedVideos(galleryId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(galleryPhotos)
+      .where(and(
+        eq(galleryPhotos.galleryId, galleryId),
+        eq(galleryPhotos.mediaType, GalleryMediaType.VIDEO),
+        eq(galleryPhotos.includedInPackage, true),
+      ));
+    return row?.total ?? 0;
   }
 
   private lockPhotos(photoIds: readonly string[]) {

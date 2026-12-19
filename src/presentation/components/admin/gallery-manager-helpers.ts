@@ -1,13 +1,28 @@
 import { GalleryPin } from "@/domain/value-objects/gallery-pin";
-import type { GalleryType } from "@/domain/enums/gallery-type";
+import { GalleryType } from "@/domain/enums/gallery-type";
 
 export type GalleryFormState = {
   title: string;
   type: GalleryType;
   includedPhotos: string;
   discountPercent: string;
-  extraPrice: string;
+  includedVideos: string;
+  discountMinQuantity: string;
+  photoPrice: string;
+  videoPrice: string;
   pin: string;
+};
+
+export const emptyGalleryForm: GalleryFormState = {
+  title: "",
+  type: GalleryType.PRIVATE,
+  includedPhotos: "20",
+  includedVideos: "0",
+  discountMinQuantity: "0",
+  discountPercent: "0",
+  photoPrice: "30,00",
+  videoPrice: "0,00",
+  pin: "",
 };
 
 export function sanitizePinInput(raw: string): string {

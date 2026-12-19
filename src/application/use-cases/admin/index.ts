@@ -34,3 +34,11 @@ export {
   UpdateGalleryStatusUseCase,
   type UpdateGalleryStatusDeps,
 } from "./update-gallery-status.use-case";
+export {
+  ListAdminGalleryMediaUseCase,
+  type ListAdminGalleryMediaDeps,
+} from "./list-admin-gallery-media.use-case";
+export {
+  DeleteGalleryMediaUseCase,
+  type DeleteGalleryMediaDeps,
+} from "./delete-gallery-media.use-case";

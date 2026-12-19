@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_PHOTOS_PER_UPLOAD_BATCH, MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
@@ -109,6 +110,7 @@ export const requestPhotoUploadBatchInputSchema = z.object({
       z.object({
         fileName: z.string().trim().min(1).max(255),
         contentType: z.string().trim().min(1).max(100),
+        mediaType: z.enum(GalleryMediaType).optional(),
         sizeBytes: z.number().int().positive().max(MAX_PHOTO_UPLOAD_BYTES),
         width: z.number().int().positive().max(100000),
         height: z.number().int().positive().max(100000),
@@ -124,6 +126,7 @@ export type RequestPhotoUploadBatchInput = z.infer<
 
 export const photoUploadTicketSchema = z.object({
   photoId: z.string(),
+  mediaType: z.enum(GalleryMediaType),
   fileName: z.string(),
   key: z.string(),
   uploadUrl: z.url(),
@@ -213,12 +216,13 @@ export const createGalleryInputSchema = z
     title: z.string().trim().min(2, "Título muito curto.").max(120),
     type: z.enum(GalleryType),
     includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    includedVideos: z.coerce.number().int().min(0).max(10000).optional(),
+    discountMinQuantity: z.number().int().min(0).max(10000).optional(),
     discountPercent: z.number().int().min(0).max(99).optional(),
-    extraPhotoUnitPriceCents: z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(100_000_000),
+    photoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    videoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    /** Alias recebido por clientes antigos do painel. */
+    extraPhotoUnitPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
     pin: newPinSchema.optional(),
   })
   .refine(
@@ -226,12 +230,15 @@ export const createGalleryInputSchema = z
     { message: "Galeria privada exige PIN de pelo menos 6 caracteres alfanuméricos.", path: ["pin"] },
   )
   .refine(
-    (value) =>
-      value.type !== GalleryType.PRIVATE || value.includedPhotos !== undefined,
+    (value) => value.type !== GalleryType.PRIVATE || value.includedPhotos !== undefined,
     {
       message: "Galeria privada exige fotos inclusas no pacote.",
       path: ["includedPhotos"],
     },
+  )
+  .refine(
+    (value) => value.photoPriceCents !== undefined || value.extraPhotoUnitPriceCents !== undefined,
+    { message: "Informe o preço da foto.", path: ["photoPriceCents"] },
   );
 
 export type CreateGalleryInput = z.infer<typeof createGalleryInputSchema>;
@@ -243,7 +250,13 @@ export const createGalleryOutputSchema = z.object({
   status: z.enum(GalleryStatus),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  includedVideos: z.number().int().nonnegative().default(0),
+  discountMinQuantity: z.number().int().nonnegative().default(0),
   discountPercent: z.number().int().default(0),
+  photoPriceCents: z.number().int().nonnegative().default(0),
+  videoPriceCents: z.number().int().nonnegative().default(0),
+  coverPhotoId: z.string().nullable().default(null),
+  /** Alias legada para o preço por foto. */
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
 });
@@ -256,13 +269,14 @@ export const updateGalleryInputSchema = z
     title: z.string().trim().min(2, "Título muito curto.").max(120).optional(),
     type: z.enum(GalleryType).optional(),
     includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    includedVideos: z.coerce.number().int().min(0).max(10000).optional(),
+    discountMinQuantity: z.number().int().min(0).max(10000).optional(),
     discountPercent: z.number().int().min(0).max(99).optional(),
-    extraPhotoUnitPriceCents: z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(100_000_000)
-      .optional(),
+    photoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    videoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    /** Alias recebido por clientes antigos do painel. */
+    extraPhotoUnitPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    coverPhotoId: idSchema.nullable().optional(),
     pin: z.preprocess((value) => value === "" ? undefined : value, newPinSchema.optional()),
   })
   .refine(
@@ -270,6 +284,11 @@ export const updateGalleryInputSchema = z
       value.title !== undefined ||
       value.type !== undefined ||
       value.includedPhotos !== undefined ||
+      value.includedVideos !== undefined ||
+      value.discountMinQuantity !== undefined ||
+      value.photoPriceCents !== undefined ||
+      value.videoPriceCents !== undefined ||
+      value.coverPhotoId !== undefined ||
       value.extraPhotoUnitPriceCents !== undefined ||
       value.discountPercent !== undefined ||
       value.pin !== undefined,
@@ -289,9 +308,15 @@ export const adminGallerySummarySchema = z.object({
   status: z.enum(GalleryStatus),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  includedVideos: z.number().int().nonnegative().default(0),
+  discountMinQuantity: z.number().int().nonnegative().default(0),
   discountPercent: z.number().int().default(0),
+  photoPriceCents: z.number().int().nonnegative().default(0),
+  videoPriceCents: z.number().int().nonnegative().default(0),
+  coverPhotoId: z.string().nullable().default(null),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   photoCount: z.number().int().nonnegative(),
+  videoCount: z.number().int().nonnegative().default(0),
   createdAt: z.iso.datetime(),
 });
 
@@ -304,6 +329,46 @@ export const listAdminGalleriesOutputSchema = z.object({
 export type ListAdminGalleriesOutput = z.infer<
   typeof listAdminGalleriesOutputSchema
 >;
+
+export const listAdminGalleryMediaInputSchema = z.object({ galleryId: idSchema });
+
+export const adminGalleryMediaItemSchema = z.object({
+  photoId: idSchema,
+  mediaType: z.enum(GalleryMediaType),
+  fileName: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  previewUrl: z.url().nullable(),
+  isCover: z.boolean(),
+  paid: z.boolean(),
+  includedInPackage: z.boolean(),
+  reserved: z.boolean(),
+});
+
+export const listAdminGalleryMediaOutputSchema = z.object({
+  galleryId: idSchema,
+  items: z.array(adminGalleryMediaItemSchema),
+});
+
+export type ListAdminGalleryMediaOutput = z.infer<
+  typeof listAdminGalleryMediaOutputSchema
+>;
+
+export const deleteGalleryMediaInputSchema = z.object({
+  galleryId: idSchema,
+  photoIds: z.array(idSchema).min(2).max(500).refine(
+    (ids) => new Set(ids).size === ids.length,
+    "Não envie mídias duplicadas.",
+  ),
+});
+
+export const deleteGalleryMediaOutputSchema = z.object({
+  galleryId: idSchema,
+  removedCount: z.number().int().nonnegative(),
+});
+
+export type DeleteGalleryMediaInput = z.infer<typeof deleteGalleryMediaInputSchema>;
+export type DeleteGalleryMediaOutput = z.infer<typeof deleteGalleryMediaOutputSchema>;
 
 export const updateGalleryStatusInputSchema = z.object({
   galleryId: idSchema,

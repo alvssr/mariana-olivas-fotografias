@@ -87,6 +87,25 @@ export const listQuotes = route(async (deps) =>
 export const adminGalleries = route(async (deps) =>
   json(await new cases.ListAdminGalleriesUseCase(deps).execute()), true);
 
+export const adminGalleryMedia = route(async (deps, request) => {
+  const segments = new URL(request.url).pathname.split("/").filter(Boolean);
+  const galleryId = decodeURIComponent(segments[segments.length - 2] ?? "");
+  return json(await new cases.ListAdminGalleryMediaUseCase(deps).execute({ galleryId }));
+}, true);
+
+export const deleteAdminGalleryMedia = route(async (deps, request) => {
+  const segments = new URL(request.url).pathname.split("/").filter(Boolean);
+  const galleryId = decodeURIComponent(segments[segments.length - 2] ?? "");
+  const body = await readJson(request);
+  const payload = typeof body === "object" && body !== null
+    ? body as Record<string, unknown>
+    : {};
+  return json(await new cases.DeleteGalleryMediaUseCase(deps).execute({
+    ...payload,
+    galleryId,
+  }));
+}, true);
+
 export const updateGalleryStatus = route(async (deps, request) => {
   const segments = new URL(request.url).pathname.split("/").filter(Boolean);
   const rawId = segments[segments.length - 2] ?? "";

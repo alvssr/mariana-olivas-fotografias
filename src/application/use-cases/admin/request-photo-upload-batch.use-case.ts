@@ -1,4 +1,6 @@
 import { GalleryPhoto } from "@/domain/entities/gallery-photo";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import {
   requestPhotoUploadBatchInputSchema,
   requestPhotoUploadBatchOutputSchema,
@@ -15,7 +17,8 @@ import type { StoragePort } from "@/application/ports/storage.port";
 import { generateId } from "@/application/shared/id";
 
 const UPLOAD_TTL_SECONDS = 600;
-const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+const PHOTO_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+const VIDEO_EXTENSIONS = /\.(mp4|mov|webm)$/i;
 
 function safeFileName(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? raw;
@@ -49,15 +52,22 @@ export class RequestPhotoUploadBatchUseCase {
     const uploads: RequestPhotoUploadBatchOutput["uploads"] = [];
 
     for (const file of input.files) {
-      if (!file.contentType.startsWith("image/")) {
-        throw new InvalidUploadError(
-          `Tipo de conteúdo inválido para ${file.fileName}.`,
-        );
-      }
+      const mediaType = file.mediaType ?? (
+        file.contentType.startsWith("video/")
+          ? GalleryMediaType.VIDEO
+          : GalleryMediaType.PHOTO
+      );
       const fileName = safeFileName(file.fileName);
-      if (!ALLOWED_EXTENSIONS.test(fileName)) {
+      const supportedPhoto = mediaType === GalleryMediaType.PHOTO &&
+        ["image/jpeg", "image/png", "image/webp"].includes(file.contentType) &&
+        PHOTO_EXTENSIONS.test(fileName);
+      const supportedVideo = mediaType === GalleryMediaType.VIDEO &&
+        gallery.type === GalleryType.PRIVATE &&
+        ["video/mp4", "video/quicktime", "video/webm"].includes(file.contentType) &&
+        VIDEO_EXTENSIONS.test(fileName);
+      if (!supportedPhoto && !supportedVideo) {
         throw new InvalidUploadError(
-          `Extensão não suportada para ${file.fileName}.`,
+          `Formato de mídia não suportado para ${file.fileName}.`,
         );
       }
 
@@ -67,6 +77,7 @@ export class RequestPhotoUploadBatchUseCase {
         id: photoId,
         galleryId: gallery.id,
         fileName,
+        mediaType,
         originalKey: key,
         width: file.width,
         height: file.height,
@@ -80,6 +91,7 @@ export class RequestPhotoUploadBatchUseCase {
       });
       uploads.push({
         photoId,
+        mediaType,
         fileName,
         key,
         uploadUrl: signed.url,

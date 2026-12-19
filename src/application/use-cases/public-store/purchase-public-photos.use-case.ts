@@ -2,6 +2,7 @@ import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
@@ -74,13 +75,17 @@ export class PurchasePublicPhotosUseCase {
           gallery.id,
           input.photoIds,
         );
-        if (photos.length !== input.photoIds.length) {
+        if (
+          photos.length !== input.photoIds.length ||
+          photos.some((photo) => photo.mediaType !== GalleryMediaType.PHOTO)
+        ) {
           throw new BusinessRuleError(
             "Uma ou mais fotos não pertencem à galeria informada.",
           );
         }
 
-        const amount = gallery.saleUnitPrice.multiply(photos.length);
+        const unitPrice = gallery.publicPhotoUnitPrice(photos.length);
+        const amount = unitPrice.multiply(photos.length);
         if (!input.phone || !input.cpfCnpj) {
           throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
         }
@@ -94,7 +99,7 @@ export class PurchasePublicPhotosUseCase {
             OrderItem.create({
               id: idFactory("item"),
               description: `Fotos do álbum — ${gallery.title}`,
-              unitPrice: gallery.saleUnitPrice,
+              unitPrice,
               quantity: photos.length,
             }),
           ],

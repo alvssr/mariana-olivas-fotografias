@@ -11,6 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import type {
   AdminGallerySummary,
+  ListAdminGalleryMediaOutput,
   CreateGalleryOutput,
   ProcessPhotoDerivativesOutput,
   RequestPhotoUploadBatchOutput,
@@ -27,6 +28,8 @@ import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import {
+  emptyGalleryForm,
+  toggleQueueSelection,
   formatCentsForInput,
   isValidGalleryPin,
   sanitizePinInput,
@@ -41,12 +44,15 @@ interface QueueItem {
   previewUrl: string;
   status: UploadStatus;
   message?: string;
+  ticket?: RequestPhotoUploadBatchOutput["uploads"][number];
+  transferred?: boolean;
 }
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_TICKET_FILES = 5;
 const DIMENSION_CONCURRENCY = 3;
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const TYPE_LABELS: Record<string, string> = {
   PRIVATE: "Privada",
@@ -112,9 +118,23 @@ function parsePriceToCents(raw: string): number | null {
   return Math.round(value * 100);
 }
 
-async function getImageDimensions(
+async function getMediaDimensions(
   file: File,
 ): Promise<{ width: number; height: number }> {
+  if (file.type.startsWith("video/")) {
+    const video = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    try {
+      return await new Promise<{ width: number; height: number }>((resolve, reject) => {
+        video.preload = "metadata";
+        video.onloadedmetadata = () => resolve({ width: video.videoWidth, height: video.videoHeight });
+        video.onerror = () => reject(new Error("Vídeo inválido."));
+        video.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
   if (typeof createImageBitmap === "function") {
     let bitmap: ImageBitmap | null = null;
     try {
@@ -186,51 +206,28 @@ function makeQueueId(file: File, index: number): string {
 function validateGalleryForm(
   values: GalleryFormState,
   options: { privatePinRequired: boolean },
-): {
-  error: string;
-} | {
-  cents: number;
-  includedPhotos?: number;
-  pin?: string;
-} {
-  const isPublicAlbum = values.type === GalleryType.PUBLIC_EVENT;
-  const cents = parsePriceToCents(values.extraPrice);
-  if (cents === null) {
-    return {
-      error: isPublicAlbum
-        ? "Informe um valor unitário válido para a foto."
-        : "Informe um valor válido para a foto extra.",
-    };
+) {
+  const privateAlbum = values.type === GalleryType.PRIVATE;
+  const photoPriceCents = parsePriceToCents(values.photoPrice);
+  const videoPriceCents = privateAlbum ? parsePriceToCents(values.videoPrice) : 0;
+  if (photoPriceCents === null || videoPriceCents === null) {
+    return { error: "Informe um preço válido para cada tipo de mídia." } as const;
   }
-
-  let includedPhotos: number | undefined;
-  if (!isPublicAlbum) {
-    const rawIncludedPhotos = values.includedPhotos.trim();
-    const parsedIncludedPhotos = Number(rawIncludedPhotos);
-    if (
-      rawIncludedPhotos.length === 0 ||
-      !Number.isInteger(parsedIncludedPhotos) ||
-      parsedIncludedPhotos < 0
-    ) {
-      return {
-        error: "Informe a quantidade de fotos inclusas (inteiro >= 0).",
-      };
-    }
-    includedPhotos = parsedIncludedPhotos;
+  const pin = privateAlbum ? values.pin.trim() : "";
+  if (privateAlbum && (options.privatePinRequired || pin) && !isValidGalleryPin(pin)) {
+    return { error: "Use um PIN de pelo menos 6 caracteres alfanuméricos, sem sequências ou repetições." } as const;
   }
-
-  const pin = values.pin.trim();
-  if (!isPublicAlbum && (options.privatePinRequired || pin.length > 0)) {
-    if (!isValidGalleryPin(pin)) {
-      return { error: "PIN deve conter de pelo menos 6 caracteres alfanuméricos." };
-    }
-  }
-
-  return {
-    cents,
-    includedPhotos,
-    pin: !isPublicAlbum && pin.length > 0 ? pin : undefined,
-  };
+  return { payload: {
+    title: values.title.trim(),
+    type: values.type,
+    includedPhotos: privateAlbum ? Number(values.includedPhotos) : 0,
+    includedVideos: privateAlbum ? Number(values.includedVideos) : 0,
+    discountMinQuantity: Number(values.discountMinQuantity),
+    discountPercent: Number(values.discountPercent),
+    photoPriceCents,
+    videoPriceCents,
+    pin: pin || undefined,
+  } } as const;
 }
 
 function GalleryFormFields({
@@ -278,9 +275,16 @@ function GalleryFormFields({
         </select>
       </label>
 
-      <Input label="Desconto por foto (%)" type="number" min={0} max={99} step={1}
-        value={values.discountPercent}
-        onChange={(event) => onChange({ ...values, discountPercent: event.target.value })} />
+      {values.type === GalleryType.PUBLIC_EVENT && (
+        <>
+          <Input label="Quantidade mínima para desconto" type="number" required min={0} max={10000}
+            value={values.discountMinQuantity}
+            onChange={event => onChange({ ...values, discountMinQuantity: event.target.value })} />
+          <Input required label="Desconto por quantidade (%)" type="number" min={0} max={99} step={1}
+            value={values.discountPercent}
+            onChange={event => onChange({ ...values, discountPercent: event.target.value })} />
+        </>
+      )}
 
       {values.type === GalleryType.PRIVATE ? (
         <Input
@@ -297,6 +301,15 @@ function GalleryFormFields({
         />
       ) : null}
 
+      {values.type === GalleryType.PRIVATE && (
+        <>
+          <Input label="Vídeos inclusos no pacote" type="number" min={0} max={10000} required
+            value={values.includedVideos} onChange={(event) => onChange({ ...values, includedVideos: event.target.value })} />
+          <Input label="Valor do vídeo extra (R$)" inputMode="decimal" required
+            value={values.videoPrice} onChange={(event) => onChange({ ...values, videoPrice: event.target.value })} />
+        </>
+      )}
+
       <Input
         label={
           values.type === GalleryType.PUBLIC_EVENT
@@ -304,9 +317,9 @@ function GalleryFormFields({
             : "Valor da foto extra (R$)"
         }
         name="extra-price"
-        value={values.extraPrice}
+        value={values.photoPrice}
         onChange={(event) =>
-          onChange({ ...values, extraPrice: event.target.value })
+          onChange({ ...values, photoPrice: event.target.value })
         }
         inputMode="decimal"
         placeholder="30,00"
@@ -359,24 +372,15 @@ export function GalleryManager() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [savingEdit, setSavingEdit] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<GalleryFormState>({
-    title: "",
-    type: GalleryType.PRIVATE,
-    includedPhotos: "20",
-    discountPercent: "0",
-    extraPrice: "30,00",
-    pin: "",
-  });
-  const [editForm, setEditForm] = useState<GalleryFormState>({
-    title: "",
-    type: GalleryType.PRIVATE,
-    includedPhotos: "20",
-    discountPercent: "0",
-    extraPrice: "30,00",
-    pin: "",
-  });
+  const [form, setForm] = useState(emptyGalleryForm);
+  const [cover, setCover] = useState<string | null>(null);
+  const [localSelection, setLocalSelection] = useState<string[]>([]);
+  const [mediaSelection, setMediaSelection] = useState<string[]>([]);
+  const [media, setMedia] = useState<ListAdminGalleryMediaOutput | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const busy = creating || uploading || updatingStatus;
   const previewUrlsRef = useRef<string[]>([]);
 
   const handleUnauthorized = useCallback(() => {
@@ -478,155 +482,120 @@ export function GalleryManager() {
   }, []);
 
   const selected = galleries.find((gallery) => gallery.id === selectedId) ?? null;
-  const editingGallery =
-    galleries.find((gallery) => gallery.id === editingId) ?? null;
+  const activeId = editingId ?? (preview ? selectedId : null);
+  const items = media && media.galleryId === activeId ? media.items : [];
 
-  function clearQueue() {
-    for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
-    previewUrlsRef.current = [];
-    setQueue([]);
-  }
-
-  function startEditing() {
-    if (!selected) return;
-    setError(null);
-    setNotice(null);
-    setEditingId(selected.id);
-    setEditForm({
-      title: selected.title,
-      type: selected.type,
-      includedPhotos: String(selected.includedPhotos),
-      discountPercent: String(selected.discountPercent),
-      extraPrice: formatCentsForInput(selected.extraPhotoUnitPriceCents),
-      pin: "",
-    });
-  }
-
-  function cancelEditing() {
-    setEditingId(null);
-  }
-
-  function selectGallery(id: string) {
-    if (selectedId !== id) clearQueue();
-    setSelectedId(id);
-    if (editingId && editingId !== id) setEditingId(null);
-  }
-
-  async function handleCreateGallery(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setNotice(null);
-    const isPublicAlbum = form.type === GalleryType.PUBLIC_EVENT;
-    const validated = validateGalleryForm(form, { privatePinRequired: true });
-    if ("error" in validated) {
-      setError(validated.error);
-      return;
+  useEffect(() => {
+    if (!activeId) return;
+    const controller = new AbortController();
+    async function readMedia() {
+      try {
+        const response = await fetch(`/api/admin/galleries/${encodeURIComponent(activeId!)}/media`, {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (response.status === 401) return handleUnauthorized();
+        if (!response.ok) throw new Error(await errorMessage(response, "Falha ao carregar mídias."));
+        const result: ListAdminGalleryMediaOutput = await response.json();
+        if (!controller.signal.aborted) setMedia(result);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar mídias.");
+      }
     }
+    void readMedia();
+    return () => controller.abort();
+  }, [activeId, revision, handleUnauthorized]);
 
+  function resetQueue() {
+    for (const url of previewUrlsRef.current.splice(0)) URL.revokeObjectURL(url);
+    setQueue([]);
+    setLocalSelection([]);
+    setMediaSelection([]);
+    setCover(null);
+    setPreview(false);
+    setError(null);
+    setNotice(null);
+  }
+
+  function edit(gallery: AdminGallerySummary) {
+    resetQueue();
+    setSelectedId(gallery.id);
+    setEditingId(gallery.id);
+    setForm({
+      title: gallery.title, type: gallery.type, pin: "",
+      includedPhotos: String(gallery.includedPhotos),
+      includedVideos: String(gallery.includedVideos),
+      discountMinQuantity: String(gallery.discountMinQuantity),
+      discountPercent: String(gallery.discountPercent),
+      photoPrice: formatCentsForInput(gallery.photoPriceCents),
+      videoPrice: formatCentsForInput(gallery.videoPriceCents),
+    });
+    setCover(gallery.coverPhotoId);
+  }
+
+  function startCreating() {
+    resetQueue();
+    setEditingId(null);
+    setForm(emptyGalleryForm);
+  }
+
+  async function requestGallery(url: string, method: string, body: unknown) {
+    const response = await fetch(url, {
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    if (response.status === 401) handleUnauthorized();
+    if (!response.ok) throw new Error(await errorMessage(response, "Falha ao salvar as alterações."));
+    return response;
+  }
+
+  async function saveGallery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validated = validateGalleryForm(form, { privatePinRequired: !editingId || !selected?.isPrivate });
+    if (!validated.payload) return setError(validated.error);
+    if (form.type === GalleryType.PUBLIC_EVENT && queue.some(item => VIDEO_TYPES.includes(item.file.type))) {
+      return setError("Remova os vídeos da fila para salvar um álbum público.");
+    }
     setCreating(true);
+    setNotice(null);
+    setError(null);
     try {
-      const response = await fetch("/api/admin/galleries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: form.title.trim(),
-          type: form.type,
-          ...(isPublicAlbum ? {} : { includedPhotos: validated.includedPhotos }),
-          discountPercent: Number(form.discountPercent),
-          extraPhotoUnitPriceCents: validated.cents,
-          pin: validated.pin,
-        }),
-      });
-      if (response.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (!response.ok) {
-        setError(
-          await errorMessage(response, "Não foi possível criar a galeria."),
-        );
-        return;
-      }
-      const created = (await response.json()) as CreateGalleryOutput;
-      const summary: AdminGallerySummary = { ...created, photoCount: 0 };
-      setGalleries((current) => [summary, ...current]);
-      setSelectedId(created.id);
-      setForm({
-        title: "",
-        type: GalleryType.PRIVATE,
-        includedPhotos: "20",
-        discountPercent: "0",
-        extraPrice: "30,00",
-        pin: "",
-      });
-      clearQueue();
-      setNotice(`Galeria "${created.title}" criada como rascunho.`);
-    } catch {
-      setError("Falha de conexão ao criar a galeria.");
+      const localCover = queue.some(item => item.id === cover);
+      const response = editingId
+        ? await requestGallery(`/api/admin/galleries/${encodeURIComponent(editingId)}`, "PATCH", {
+            ...validated.payload, ...(localCover ? {} : { coverPhotoId: cover }),
+          })
+        : await requestGallery("/api/admin/galleries", "POST", validated.payload);
+      const saved: CreateGalleryOutput | UpdateGalleryOutput = await response.json();
+      setGalleries(current => editingId
+        ? current.map(item => item.id === saved.id ? { ...item, ...saved } : item)
+        : [{ ...saved, photoCount: 0, videoCount: 0 }, ...current]);
+      setPreview(false);
+      setEditingId(saved.id);
+      setSelectedId(saved.id);
+      setForm(current => ({ ...current, pin: "" }));
+      setRevision(value => value + 1);
+      setNotice(`Galeria "${saved.title}" salva.`);
+      await uploadPending(saved.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível salvar o álbum.");
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleUpdateGallery(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!editingId) return;
+  async function deleteMedia() {
+    if (!editingId || mediaSelection.length < 2) return;
+    setCreating(true);
     setError(null);
-    setNotice(null);
-    const isPublicAlbum = editForm.type === GalleryType.PUBLIC_EVENT;
-    const pinRequiredForPrivate =
-      !isPublicAlbum && !(editingGallery?.isPrivate ?? false);
-    const validated = validateGalleryForm(editForm, {
-      privatePinRequired: pinRequiredForPrivate,
-    });
-    if ("error" in validated) {
-      setError(validated.error);
-      return;
-    }
-
-    setSavingEdit(true);
     try {
-      const response = await fetch(
-        `/api/admin/galleries/${encodeURIComponent(editingId)}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: editForm.title.trim(),
-            type: editForm.type,
-            ...(isPublicAlbum
-              ? {}
-              : { includedPhotos: validated.includedPhotos }),
-            discountPercent: Number(editForm.discountPercent),
-            extraPhotoUnitPriceCents: validated.cents,
-            ...(validated.pin ? { pin: validated.pin } : {}),
-          }),
-        },
-      );
-      if (response.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (!response.ok) {
-        setError(
-          await errorMessage(response, "Não foi possível atualizar a galeria."),
-        );
-        return;
-      }
-      const updated = (await response.json()) as UpdateGalleryOutput;
-      setGalleries((current) =>
-        current.map((gallery) =>
-          gallery.id === updated.id ? { ...gallery, ...updated } : gallery,
-        ),
-      );
-      setSelectedId(updated.id);
-      setEditingId(null);
-      clearQueue();
-      setNotice(`Galeria "${updated.title}" atualizada.`);
-    } catch {
-      setError("Falha de conexão ao atualizar a galeria.");
+      await requestGallery(`/api/admin/galleries/${encodeURIComponent(editingId)}/media`, "DELETE", { photoIds: mediaSelection });
+      if (cover && mediaSelection.includes(cover)) setCover(null);
+      setMediaSelection([]);
+      setRevision(value => value + 1);
+      await loadGalleries();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Falha ao remover mídias.");
     } finally {
-      setSavingEdit(false);
+      setCreating(false);
     }
   }
 
@@ -636,7 +605,7 @@ export function GalleryManager() {
     const added: QueueItem[] = [];
 
     incoming.forEach((file, index) => {
-      if (!ALLOWED_TYPES.includes(file.type)) {
+      if (!PHOTO_TYPES.includes(file.type) && !(form.type === GalleryType.PRIVATE && VIDEO_TYPES.includes(file.type))) {
         rejected.push(`${file.name} (formato não suportado)`);
         return;
       }
@@ -668,26 +637,22 @@ export function GalleryManager() {
   function handleDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
-    if (!selectedId) {
-      setError("Crie ou selecione uma galeria antes de enviar fotos.");
-      return;
-    }
+    if (busy) return;
     if (event.dataTransfer.files.length > 0) {
       addFiles(event.dataTransfer.files);
     }
   }
 
-  function removeQueueItem(id: string) {
-    setQueue((current) => {
-      const target = current.find((item) => item.id === id);
-      if (target) {
-        URL.revokeObjectURL(target.previewUrl);
-        previewUrlsRef.current = previewUrlsRef.current.filter(
-          (url) => url !== target.previewUrl,
-        );
-      }
-      return current.filter((item) => item.id !== id);
-    });
+  function removeLocal(ids: string[]) {
+    const removed = new Set(ids);
+    for (const item of queue.filter(item => removed.has(item.id))) {
+      URL.revokeObjectURL(item.previewUrl);
+      const index = previewUrlsRef.current.indexOf(item.previewUrl);
+      if (index >= 0) previewUrlsRef.current.splice(index, 1);
+    }
+    setQueue(current => current.filter(item => !removed.has(item.id)));
+    setLocalSelection(current => current.filter(id => !removed.has(id)));
+    if (cover && removed.has(cover)) setCover(null);
   }
 
   function updateQueueItems(
@@ -759,12 +724,7 @@ export function GalleryManager() {
     }
   }
 
-  async function uploadPending() {
-    if (!selectedId) {
-      setError("Selecione uma galeria para receber as fotos.");
-      return;
-    }
-    const targetGalleryId = selectedId;
+  async function uploadPending(targetGalleryId: string) {
     const pending = queue.filter((item) => item.status === "pending");
     if (pending.length === 0) return;
 
@@ -773,6 +733,8 @@ export function GalleryManager() {
     setNotice(null);
     let uploadedTotal = 0;
     let derivativeTotal = 0;
+    const completed: string[] = [];
+    let savedCover: string | undefined;
 
     try {
       for (
@@ -784,124 +746,64 @@ export function GalleryManager() {
         const batchIds = batch.map((item) => item.id);
         updateQueueItems(batchIds, (item) => ({ ...item, status: "uploading" }));
 
-        const dimensionResults = await mapWithConcurrency(
-          batch,
-          DIMENSION_CONCURRENCY,
-          async (
-            item,
-          ): Promise<
-            | { item: QueueItem; width: number; height: number }
-            | { item: QueueItem; error: string }
-          > => {
-            try {
-              const dimensions = await getImageDimensions(item.file);
-              return {
-                item,
-                width: dimensions.width,
-                height: dimensions.height,
-              };
-            } catch {
-              return { item, error: "Não foi possível ler a imagem." };
-            }
-          },
-        );
-
-        const metadata: Array<{
-          item: QueueItem;
-          width: number;
-          height: number;
-        }> = [];
-        for (const result of dimensionResults) {
-          if ("error" in result) {
-            updateQueueItems([result.item.id], (item) => ({
-              ...item,
-              status: "error",
-              message: result.error,
+        const tickets = new Map<string, NonNullable<QueueItem["ticket"]>>();
+        const needTickets = batch.filter(item => !item.ticket);
+        const dimensions = await mapWithConcurrency(needTickets, DIMENSION_CONCURRENCY, async item => {
+          try {
+            return { item, ...await getMediaDimensions(item.file) };
+          } catch {
+            updateQueueItems([item.id], current => ({
+              ...current, status: "error", message: "Não foi possível ler as dimensões da mídia.",
             }));
-          } else {
-            metadata.push(result);
+            return null;
           }
-        }
-        if (metadata.length === 0) continue;
-        const metadataIds = metadata.map(({ item }) => item.id);
-
-        let tickets: RequestPhotoUploadBatchOutput;
-        try {
-          const response = await fetch("/api/admin/uploads", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+        });
+        const metadata = dimensions.filter(entry => entry !== null);
+        if (metadata.length) {
+          try {
+            const response = await requestGallery("/api/admin/uploads", "POST", {
               galleryId: targetGalleryId,
               files: metadata.map(({ item, width, height }) => ({
-                fileName: item.file.name,
-                contentType: item.file.type,
-                sizeBytes: item.file.size,
-                width,
-                height,
+                fileName: item.file.name, contentType: item.file.type, sizeBytes: item.file.size,
+                mediaType: VIDEO_TYPES.includes(item.file.type) ? "VIDEO" : "PHOTO",
+                width, height,
               })),
-            }),
-          });
-          if (response.status === 401) {
-            handleUnauthorized();
-            return;
+            });
+            const result: RequestPhotoUploadBatchOutput = await response.json();
+            metadata.forEach(({ item }, index) => {
+              const ticket = result.uploads[index];
+              if (ticket) tickets.set(item.id, ticket);
+            });
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Falha ao solicitar uploads.");
           }
-          if (!response.ok) {
-            const message = await errorMessage(
-              response,
-              "Não foi possível solicitar os uploads.",
-            );
-            updateQueueItems(metadataIds, (item) => ({
-              ...item,
-              status: "error",
-              message,
-            }));
-            setError(message);
-            continue;
-          }
-          tickets = (await response.json()) as RequestPhotoUploadBatchOutput;
-        } catch {
-          updateQueueItems(metadataIds, (item) => ({
-            ...item,
-            status: "error",
-            message: "Falha de conexão ao solicitar upload.",
-          }));
-          continue;
         }
 
         const uploaded: Array<{ itemId: string; photoId: string }> = [];
-        for (let index = 0; index < metadata.length; index += 1) {
-          const { item } = metadata[index]!;
-          const ticket = tickets.uploads[index];
+        for (const item of batch) {
+          const ticket = item.ticket ?? tickets.get(item.id);
           if (!ticket) {
-            updateQueueItems([item.id], (current) => ({
-              ...current,
-              status: "error",
-              message: "Ticket de upload ausente.",
-            }));
+            if (metadata.some(entry => entry.item.id === item.id)) {
+              updateQueueItems([item.id], current => ({
+                ...current, status: "error", message: "Ticket de upload indisponível.",
+              }));
+            }
             continue;
           }
           try {
-            const put = await fetch(ticket.uploadUrl, {
-              method: "PUT",
-              headers: {
-                "Content-Type": item.file.type || "application/octet-stream",
-              },
-              body: item.file,
-            });
-            if (!put.ok) {
-              throw new Error(`HTTP ${put.status}`);
+            if (!item.transferred) {
+              const put = await fetch(ticket.uploadUrl, {
+                method: "PUT", headers: { "Content-Type": item.file.type }, body: item.file,
+              });
+              if (!put.ok) throw new Error("Falha ao enviar o arquivo.");
             }
             uploaded.push({ itemId: item.id, photoId: ticket.photoId });
-            updateQueueItems([item.id], (current) => ({
-              ...current,
-              status: "processing",
-              message: undefined,
+            updateQueueItems([item.id], current => ({
+              ...current, status: "processing", ticket, transferred: true, message: undefined,
             }));
           } catch {
-            updateQueueItems([item.id], (current) => ({
-              ...current,
-              status: "error",
-              message: "Falha ao enviar o arquivo.",
+            updateQueueItems([item.id], current => ({
+              ...current, status: "error", ticket, message: "Falha ao enviar o arquivo.",
             }));
           }
         }
@@ -950,6 +852,10 @@ export function GalleryManager() {
           );
           for (const [photoId, itemId] of itemByPhoto) {
             const reason = failedByPhoto.get(photoId);
+            if (!reason) {
+              completed.push(itemId);
+              if (cover === itemId) savedCover = photoId;
+            }
             updateQueueItems([itemId], (item) => ({
               ...item,
               status: reason ? "error" : "done",
@@ -966,13 +872,19 @@ export function GalleryManager() {
         }
       }
 
+      removeLocal(completed);
+      if (savedCover) {
+        setCover(savedCover);
+        await requestGallery(`/api/admin/galleries/${encodeURIComponent(targetGalleryId)}`, "PATCH", { coverPhotoId: savedCover });
+      }
       if (uploadedTotal > 0) {
         setNotice(
-          `${uploadedTotal} foto(s) enviada(s). ${derivativeTotal} prévia(s) gerada(s).`,
+          `${uploadedTotal} mídia(s) enviada(s). ${derivativeTotal} prévia(s) gerada(s).`,
         );
-        void loadGalleries();
+        await loadGalleries();
       }
     } finally {
+      setRevision(value => value + 1);
       setUploading(false);
     }
   }
@@ -994,7 +906,7 @@ export function GalleryManager() {
                   Galerias cadastradas
                 </h2>
                 <p className="font-body text-body-sm text-on-surface-muted">
-                  Selecione a galeria que receberá o lote de fotografias.
+                  Selecione um álbum para editar suas configurações e mídias.
                 </p>
               </div>
               <Button
@@ -1026,8 +938,8 @@ export function GalleryManager() {
                     <button
                       key={gallery.id}
                       type="button"
-                      onClick={() => selectGallery(gallery.id)}
-                      disabled={uploading}
+                      onClick={() => { if (editingId !== gallery.id) edit(gallery); }}
+                      disabled={busy}
                       aria-pressed={active}
                       className={cn(
                         "flex min-h-11 flex-col gap-1.5 rounded-sm border p-3 text-left transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-70",
@@ -1050,10 +962,10 @@ export function GalleryManager() {
                         </div>
                       </div>
                       <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
-                        {gallery.photoCount} foto(s) ·{" "}
+                        {gallery.photoCount} foto(s) · {gallery.videoCount} vídeo(s) ·{" "}
                         {gallery.type === GalleryType.PUBLIC_EVENT
-                          ? `${formatPrice(gallery.extraPhotoUnitPriceCents)} por foto`
-                          : `${gallery.includedPhotos} inclusa(s) · extra ${formatPrice(gallery.extraPhotoUnitPriceCents)}`}
+                          ? `${formatPrice(gallery.photoPriceCents)} por foto`
+                          : `${gallery.includedPhotos} inclusa(s) · extra ${formatPrice(gallery.photoPriceCents)}`}
                       </span>
                     </button>
                   );
@@ -1066,7 +978,7 @@ export function GalleryManager() {
             htmlFor="gallery-batch-files"
             onDragOver={(event) => {
               event.preventDefault();
-              if (selectedId) setDragging(true);
+              if (!busy) setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
@@ -1075,7 +987,7 @@ export function GalleryManager() {
               dragging
                 ? "border-primary bg-soft-highlight"
                 : "border-border hover:border-primary",
-              !selectedId && "cursor-not-allowed opacity-70",
+              busy && "cursor-not-allowed opacity-70",
             )}
           >
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-soft-highlight text-primary">
@@ -1096,17 +1008,11 @@ export function GalleryManager() {
             </div>
             <div>
               <h2 className="font-headline text-headline-md text-on-surface">
-                Arraste e solte as fotografias em alta resolução
+                Arraste e solte as mídias do álbum
               </h2>
               <p className="mt-1 font-body text-body-md text-on-surface-muted">
-                Envio em lote (.JPG, .PNG ou .WEBP até 50 MB por arquivo) com
-                geração automática de prévia e marca d&apos;água.
+                {form.type === GalleryType.PRIVATE ? "JPG, PNG, WEBP, MP4, MOV e WEBM" : "JPG, PNG e WEBP"} · até 50 MB por arquivo
               </p>
-              {!selectedId ? (
-                <p className="mt-2 font-body text-body-sm text-error">
-                  Crie ou selecione uma galeria antes de enviar fotos.
-                </p>
-              ) : null}
             </div>
             <span className="inline-flex items-center justify-center rounded-sm bg-primary px-6 py-2.5 font-label text-label-md text-on-primary transition-colors hover:bg-primary-hover">
               Selecionar Arquivos do Computador
@@ -1115,9 +1021,9 @@ export function GalleryManager() {
               id="gallery-batch-files"
               type="file"
               multiple
-              accept="image/jpeg,image/png,image/webp"
+              accept={[...PHOTO_TYPES, ...(form.type === GalleryType.PRIVATE ? VIDEO_TYPES : [])].join(",")}
               className="hidden"
-              disabled={!selectedId || uploading}
+              disabled={busy}
               onChange={(event) => {
                 if (event.target.files && event.target.files.length > 0) {
                   addFiles(event.target.files);
@@ -1141,11 +1047,11 @@ export function GalleryManager() {
               <Button
                 type="button"
                 size="sm"
-                loading={uploading}
-                disabled={!selectedId || pendingCount === 0}
-                onClick={() => void uploadPending()}
+                variant="secondary"
+                disabled={busy || localSelection.length < 2}
+                onClick={() => removeLocal(localSelection)}
               >
-                Enviar {pendingCount > 0 ? `${pendingCount} foto(s)` : "fotos"}
+                Remover selecionadas ({localSelection.length})
               </Button>
             </div>
 
@@ -1160,12 +1066,27 @@ export function GalleryManager() {
                     key={item.id}
                     className="flex flex-col overflow-hidden rounded-sm border border-border bg-background"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {VIDEO_TYPES.includes(item.file.type) ? (
+                      <video controls preload="metadata" src={item.previewUrl} className="aspect-[4/3] w-full" />
+                    ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={item.previewUrl}
                       alt={item.file.name}
                       className="aspect-[4/3] w-full object-cover"
                     />
+                    )}
+                    <label className="flex min-h-11 items-center gap-2 px-2">
+                      <input type="checkbox" disabled={busy} checked={localSelection.includes(item.id)}
+                        onChange={event => setLocalSelection(toggleQueueSelection(localSelection, item.id, event.target.checked))} />
+                      Selecionar {item.file.name}
+                    </label>
+                    {PHOTO_TYPES.includes(item.file.type) && (
+                      <label className="flex min-h-11 items-center gap-2 px-2">
+                        <input type="radio" name="album-cover" disabled={busy} checked={cover === item.id}
+                          onChange={() => setCover(item.id)} /> Usar como capa
+                      </label>
+                    )}
                     <div className="flex flex-col gap-1.5 px-2.5 py-2 font-body text-body-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-on-surface">
@@ -1187,16 +1108,16 @@ export function GalleryManager() {
                         <button
                           type="button"
                           onClick={() => retryQueueItem(item.id)}
-                          disabled={uploading}
+                          disabled={busy}
                           className="min-h-11 self-start font-label text-label-sm text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          Tentar novamente
+                          Recolocar na fila
                         </button>
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => removeQueueItem(item.id)}
-                        disabled={uploading || item.status === "uploading"}
+                        onClick={() => removeLocal([item.id])}
+                        disabled={busy}
                         className="min-h-11 self-start font-label text-label-sm text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Remover
@@ -1207,6 +1128,49 @@ export function GalleryManager() {
               </div>
             )}
           </Card>
+          {activeId && (
+            <Card className="flex flex-col gap-gutter-md p-gutter-lg">
+              <h3 className="font-title text-title-md">{preview ? `Preview · ${selected?.title}` : "Mídias do álbum"}</h3>
+              {media?.galleryId !== activeId ? <p>Carregando mídias…</p> : items.length === 0 ? <p>Álbum sem mídias.</p> : (
+                <div className="grid grid-cols-2 gap-gutter-md sm:grid-cols-3">
+                  {items.map(item => (
+                    <div key={item.photoId} className="flex flex-col gap-2 rounded-sm border border-border p-2">
+                      {item.previewUrl && (item.mediaType === "VIDEO" ? (
+                        <video controls preload="metadata" src={item.previewUrl} className="aspect-[4/3] w-full" />
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={item.previewUrl} alt={item.fileName} className="aspect-[4/3] w-full object-cover" />
+                      ))}
+                      <span className="break-words">{item.fileName}</span>
+                      {item.isCover && <Badge tone="primary">Capa atual</Badge>}
+                      {!preview && (
+                        <>
+                          <label className="flex min-h-11 items-center gap-2">
+                            <input type="checkbox" checked={mediaSelection.includes(item.photoId)}
+                              disabled={busy || item.paid || item.reserved || item.includedInPackage || (mediaSelection.length >= 500 && !mediaSelection.includes(item.photoId))}
+                              onChange={event => setMediaSelection(toggleQueueSelection(mediaSelection, item.photoId, event.target.checked))} />
+                            Selecionar
+                          </label>
+                          {item.mediaType === "PHOTO" && (
+                            <label className="flex min-h-11 items-center gap-2">
+                              <input type="radio" name="album-cover" disabled={busy} checked={cover === item.photoId}
+                                onChange={() => setCover(item.photoId)} /> Usar como capa
+                            </label>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {preview ? (
+                <Button variant="secondary" onClick={() => setPreview(false)}>Fechar preview</Button>
+              ) : (
+                <Button variant="secondary" disabled={busy || mediaSelection.length < 2}
+                  onClick={() => void deleteMedia()}>Remover mídias selecionadas ({mediaSelection.length})</Button>
+              )}
+            </Card>
+          )}
         </section>
 
         <aside className="lg:sticky lg:top-8 lg:col-span-4">
@@ -1216,7 +1180,7 @@ export function GalleryManager() {
                 Configuração da Galeria
               </h2>
               <p className="mt-1 font-body text-body-sm text-on-surface-muted">
-                Crie uma nova galeria com regras de seleção, upsell e proteção.
+                {editingId ? "Salve para aplicar as alterações e enviar a fila." : "Crie o álbum para enviar os arquivos selecionados."}
               </p>
             </header>
 
@@ -1237,18 +1201,23 @@ export function GalleryManager() {
                   </Badge>
                 </div>
                 <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
-                  {selected.photoCount} foto(s) ·{" "}
+                  {selected.photoCount} foto(s) · {selected.videoCount} vídeo(s) ·{" "}
                   {selected.type === GalleryType.PUBLIC_EVENT
-                    ? `${formatPrice(selected.extraPhotoUnitPriceCents)} por foto`
-                    : `${selected.includedPhotos} inclusa(s) · extra ${formatPrice(selected.extraPhotoUnitPriceCents)}`}
+                    ? `${formatPrice(selected.photoPriceCents)} por foto`
+                    : `${selected.includedPhotos} inclusa(s) · extra ${formatPrice(selected.photoPriceCents)}`}
                 </span>
+                {(selected.status === GalleryStatus.READY || selected.status === GalleryStatus.DELIVERED) && (
+                  <Button variant="secondary" disabled={busy} onClick={() => { setPreview(!preview); setRevision(value => value + 1); }}>
+                    {preview ? "Fechar preview" : "Preview"}
+                  </Button>
+                )}
                 {selected.status === GalleryStatus.DRAFT ||
                 selected.status === GalleryStatus.PROCESSING ? (
                   <Button
                     type="button"
                     size="sm"
                     loading={updatingStatus}
-                    disabled={uploading}
+                    disabled={busy}
                     onClick={() =>
                       void changeSelectedGalleryStatus(GalleryStatus.READY)
                     }
@@ -1261,7 +1230,7 @@ export function GalleryManager() {
                     type="button"
                     size="sm"
                     loading={updatingStatus}
-                    disabled={uploading}
+                    disabled={busy}
                     onClick={() =>
                       void changeSelectedGalleryStatus(GalleryStatus.DELIVERED)
                     }
@@ -1276,30 +1245,16 @@ export function GalleryManager() {
               </p>
             )}
 
-            {selected && !editingId && <Button onClick={startEditing}>Editar álbum</Button>}
-            {editingGallery && (
-              <form onSubmit={handleUpdateGallery} className="flex flex-col gap-4">
-                <GalleryFormFields values={editForm} onChange={setEditForm} pinRequired={!editingGallery.isPrivate} />
-                <Button type="submit" loading={savingEdit}>Salvar alterações</Button>
-                <Button type="button" onClick={cancelEditing}>Cancelar</Button>
-              </form>
-            )}
-
-            <form
-              className="flex flex-col gap-gutter-md"
-              onSubmit={handleCreateGallery}
-              noValidate
-            >
-              <div className="border-b border-border pb-gutter-sm">
-                <h3 className="font-title text-title-md text-on-surface">
-                  Nova galeria
-                </h3>
-              </div>
-
-              <GalleryFormFields values={form} onChange={setForm} pinRequired />
-              <Button type="submit" fullWidth loading={creating}>
-                Criar Galeria
+            {selected && !editingId && <Button disabled={busy} onClick={() => edit(selected)}>Editar álbum</Button>}
+            <form className="flex flex-col gap-gutter-md" onSubmit={saveGallery}>
+              <h3 className="font-title text-title-md">{editingId ? "Editar álbum" : "Nova galeria"}</h3>
+              <fieldset disabled={busy} className="flex flex-col gap-gutter-md">
+                <GalleryFormFields values={form} onChange={setForm} pinRequired={!editingId || !selected?.isPrivate} />
+              </fieldset>
+              <Button type="submit" fullWidth loading={creating} disabled={busy}>
+                {editingId ? "Salvar alterações" : "Criar galeria"}
               </Button>
+              {editingId && <Button variant="secondary" disabled={busy} onClick={startCreating}>Voltar ao modo criação</Button>}
             </form>
           </Card>
         </aside>

@@ -16,6 +16,7 @@ export interface GalleryRepository {
   listPublic(): Promise<Gallery[]>;
   listAll(): Promise<Gallery[]>;
   countPhotos(galleryId: string): Promise<number>;
+  countVideos(galleryId: string): Promise<number>;
   findPhotoById(photoId: string): Promise<GalleryPhoto | null>;
   findPhotosByGalleryId(
     galleryId: string,
@@ -27,8 +28,10 @@ export interface GalleryRepository {
   ): Promise<PhotoCursorPage>;
   save(gallery: Gallery): Promise<void>;
   savePhotos(photos: readonly GalleryPhoto[]): Promise<void>;
+  deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean>;
   markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void>;
   countIncludedPhotos(galleryId: string): Promise<number>;
+  countIncludedVideos(galleryId: string): Promise<number>;
   grantIncludedPhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean>;
   reservePhotos(galleryId: string, photoIds: readonly string[], orderId: string): Promise<boolean>;
   confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean>;

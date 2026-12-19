@@ -7,6 +7,7 @@ import { Proposal } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
 import { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
@@ -116,8 +117,12 @@ export function galleryToRow(gallery: Gallery): GalleryRow {
     status: gallery.status,
     pinHash: gallery.pinHash,
     includedPhotos: gallery.includedPhotos,
+    includedVideos: gallery.includedVideos,
+    discountMinQuantity: gallery.discountMinQuantity,
     discountPercent: gallery.discountPercent,
-    extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+    photoPriceCents: gallery.photoPrice.toCents(),
+    videoPriceCents: gallery.videoPrice.toCents(),
+    coverPhotoId: gallery.coverPhotoId,
     createdAt: gallery.createdAt,
     deliveredAt: gallery.deliveredAt,
     expiresAt: gallery.expiresAt,
@@ -132,8 +137,12 @@ export function galleryFromRow(row: GalleryRow): Gallery {
     status: row.status as GalleryStatus,
     pinHash: row.pinHash ?? undefined,
     includedPhotos: row.includedPhotos,
+    includedVideos: row.includedVideos,
+    discountMinQuantity: row.discountMinQuantity,
     discountPercent: row.discountPercent,
-    extraPhotoUnitPrice: Money.fromCents(row.extraPhotoUnitPriceCents),
+    photoPrice: Money.fromCents(row.photoPriceCents),
+    videoPrice: Money.fromCents(row.videoPriceCents),
+    coverPhotoId: row.coverPhotoId,
     createdAt: row.createdAt,
     deliveredAt: row.deliveredAt ?? undefined,
     expiresAt: row.expiresAt ?? undefined,
@@ -145,6 +154,7 @@ export function galleryPhotoToRow(photo: GalleryPhoto): GalleryPhotoRow {
     id: photo.id,
     galleryId: photo.galleryId,
     fileName: photo.fileName,
+    mediaType: photo.mediaType,
     originalKey: photo.originalKey,
     previewKey: photo.previewKey,
     width: photo.width,
@@ -162,6 +172,7 @@ export function galleryPhotoFromRow(row: GalleryPhotoRow): GalleryPhoto {
     id: row.id,
     galleryId: row.galleryId,
     fileName: row.fileName,
+    mediaType: row.mediaType as GalleryMediaType,
     originalKey: row.originalKey,
     previewKey: row.previewKey ?? undefined,
     width: row.width,

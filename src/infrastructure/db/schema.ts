@@ -77,12 +77,16 @@ export const galleries = pgTable("galleries", {
   status: text("status").notNull(),
   pinHash: text("pin_hash"),
   includedPhotos: integer("included_photos").notNull().default(0),
+  includedVideos: integer("included_videos").notNull().default(0),
+  discountMinQuantity: integer("discount_min_quantity").notNull().default(0),
   discountPercent: integer("discount_percent").notNull().default(0),
-  extraPhotoUnitPriceCents: bigint("extra_photo_unit_price_cents", {
-    mode: "number",
-  })
+  photoPriceCents: bigint("photo_price_cents", { mode: "number" })
     .notNull()
     .default(0),
+  videoPriceCents: bigint("video_price_cents", { mode: "number" })
+    .notNull()
+    .default(0),
+  coverPhotoId: text("cover_photo_id"),
   createdAt: timestamp("created_at", {
     withTimezone: true,
     mode: "date",
@@ -102,6 +106,7 @@ export const galleryPhotos = pgTable(
       .notNull()
       .references(() => galleries.id, { onDelete: "cascade" }),
     fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull().default("PHOTO"),
     originalKey: text("original_key").notNull(),
     previewKey: text("preview_key"),
     width: integer("width").notNull(),

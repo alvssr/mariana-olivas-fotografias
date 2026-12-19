@@ -4,6 +4,8 @@ import {
   type UpdateGalleryOutput,
 } from "@/application/dtos/admin";
 import { NotFoundError } from "@/application/errors/application-error";
+import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
@@ -33,16 +35,34 @@ export class UpdateGalleryUseCase {
         ? await this.deps.hasher.hash(input.pin)
         : undefined;
 
+    if (typeof input.coverPhotoId === "string") {
+      const cover = await this.deps.galleries.findPhotoById(input.coverPhotoId);
+      if (
+        !cover ||
+        cover.galleryId !== gallery.id ||
+        cover.mediaType !== GalleryMediaType.PHOTO
+      ) {
+        throw new BusinessRuleError("A capa deve ser uma foto desta galeria.");
+      }
+    }
+
     gallery.updateDetails({
       title: input.title,
       type: input.type,
       pinHash,
       includedPhotos: input.includedPhotos,
+      includedVideos: input.includedVideos,
+      discountMinQuantity: input.discountMinQuantity,
       discountPercent: input.discountPercent,
-      extraPhotoUnitPrice:
-        input.extraPhotoUnitPriceCents !== undefined
-          ? Money.fromCents(input.extraPhotoUnitPriceCents)
+      photoPrice:
+        input.photoPriceCents !== undefined || input.extraPhotoUnitPriceCents !== undefined
+          ? Money.fromCents(input.photoPriceCents ?? input.extraPhotoUnitPriceCents!)
           : undefined,
+      videoPrice:
+        input.videoPriceCents !== undefined
+          ? Money.fromCents(input.videoPriceCents)
+          : undefined,
+      coverPhotoId: input.coverPhotoId,
     });
     await this.deps.galleries.save(gallery);
 
@@ -61,8 +81,13 @@ export class UpdateGalleryUseCase {
       status: gallery.status,
       isPrivate: gallery.isPrivate,
       includedPhotos: gallery.includedPhotos,
+      includedVideos: gallery.includedVideos,
+      discountMinQuantity: gallery.discountMinQuantity,
       discountPercent: gallery.discountPercent,
-      extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+      photoPriceCents: gallery.photoPrice.toCents(),
+      videoPriceCents: gallery.videoPrice.toCents(),
+      coverPhotoId: gallery.coverPhotoId,
+      extraPhotoUnitPriceCents: gallery.photoPrice.toCents(),
       createdAt: gallery.createdAt.toISOString(),
     });
   }

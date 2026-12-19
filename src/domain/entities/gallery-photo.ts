@@ -1,4 +1,5 @@
 import { BusinessRuleError } from "../errors/domain-error";
+import { GalleryMediaType } from "../enums/gallery-media-type";
 import { requireIntegerAtLeast, requireNonEmptyString } from "./validation";
 
 export interface GalleryPhotoProps {
@@ -14,6 +15,7 @@ export interface GalleryPhotoProps {
   includedInPackage?: boolean;
   orderId?: string;
   displayOrder?: number;
+  mediaType?: GalleryMediaType;
 }
 
 /**
@@ -29,6 +31,7 @@ export class GalleryPhoto {
   private previewKeyValue: string | null;  private readonly widthValue: number;
   private readonly heightValue: number;
   private readonly displayOrderValue: number;
+  private readonly mediaTypeValue: GalleryMediaType;
   private selectedValue: boolean;
   private paidValue: boolean;
   readonly includedInPackage: boolean;
@@ -52,6 +55,7 @@ export class GalleryPhoto {
       0,
       "Ordem de exibição",
     );
+    this.mediaTypeValue = props.mediaType ?? GalleryMediaType.PHOTO;
     this.selectedValue = props.selected ?? false;
     this.paidValue = props.paid ?? false;
     this.includedInPackage = props.includedInPackage ?? false;
@@ -98,6 +102,10 @@ export class GalleryPhoto {
 
   get displayOrder(): number {
     return this.displayOrderValue;
+  }
+
+  get mediaType(): GalleryMediaType {
+    return this.mediaTypeValue;
   }
 
   get selected(): boolean {

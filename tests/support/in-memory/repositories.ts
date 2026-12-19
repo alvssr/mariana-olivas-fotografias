@@ -189,7 +189,7 @@ export class InMemoryGalleryRepository
 
   async countPhotos(galleryId: string): Promise<number> {
     return [...this.photos.values()].filter(
-      (photo) => photo.galleryId === galleryId && photo.previewKey !== null,
+      (photo) => photo.galleryId === galleryId && photo.mediaType === "PHOTO" && photo.previewKey !== null,
     ).length;
   }
 
@@ -251,6 +251,7 @@ export class InMemoryGalleryRepository
     this.photos.set(photo.id, GalleryPhoto.create({
         id: photo.id,
         galleryId: photo.galleryId,
+        mediaType: photo.mediaType,
         fileName: photo.fileName,
         originalKey: photo.originalKey,
         previewKey: photo.previewKey ?? undefined,
@@ -265,9 +266,30 @@ export class InMemoryGalleryRepository
     }));
   }
 
+  async countVideos(galleryId: string): Promise<number> {
+    const media = await this.findPhotosByGalleryId(galleryId);
+    return media.filter(item => item.mediaType === "VIDEO").length;
+  }
+
+  async countIncludedVideos(galleryId: string): Promise<number> {
+    const media = await this.findPhotosByGalleryId(galleryId);
+    return media.filter(item => item.mediaType === "VIDEO" && item.includedInPackage).length;
+  }
+
+  async deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<boolean> {
+    const media = await this.findPhotosByGalleryId(galleryId, photoIds);
+    if (media.length !== photoIds.length || media.some(item => item.orderId || item.paid || item.includedInPackage)) return false;
+    for (const item of media) this.photos.delete(item.id);
+    const gallery = this.galleries.get(galleryId);
+    if (gallery?.coverPhotoId && photoIds.includes(gallery.coverPhotoId)) {
+      gallery.updateDetails({ coverPhotoId: null });
+    }
+    return true;
+  }
+
   async countIncludedPhotos(galleryId: string): Promise<number> {
     const photos = await this.findPhotosByGalleryId(galleryId);
-    const included = photos.filter((photo) => photo.includedInPackage).length;
+    const included = photos.filter((photo) => photo.mediaType === "PHOTO" && photo.includedInPackage).length;
     const legacy = this.listOrders()
       .filter((order) => order.galleryId === galleryId && order.type === "EXTRA_PHOTOS" &&
         order.status !== "REFUNDED" && order.status !== "CANCELLED")

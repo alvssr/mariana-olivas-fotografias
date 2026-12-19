@@ -8,6 +8,7 @@ import {
   paginationInputSchema,
 } from "./common";
 import { paymentMethodSchema } from "./proposals";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 
 export const listPublicGalleryPhotosInputSchema = z
   .object({ galleryId: idSchema })
@@ -19,6 +20,7 @@ export type ListPublicGalleryPhotosInput = z.infer<
 
 export const publicGalleryPhotoSchema = z.object({
   photoId: z.string(),
+  mediaType: z.enum(GalleryMediaType).default(GalleryMediaType.PHOTO),
   fileName: z.string(),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
@@ -81,6 +83,9 @@ export const publicGallerySummarySchema = z.object({
   title: z.string(),
   status: z.string(),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
+  photoPriceCents: z.number().int().nonnegative().default(0),
+  discountMinQuantity: z.number().int().nonnegative().default(0),
+  discountPercent: z.number().int().min(0).max(99).default(0),
   createdAt: z.iso.datetime(),
   coverPreviewUrl: z.url().nullable(),
   coverPreviewExpiresAt: z.iso.datetime().nullable(),

@@ -1,4 +1,5 @@
 import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { AccessDeniedError } from "@/domain/errors/domain-error";
 import {
   getGalleryDetailsInputSchema,
@@ -82,14 +83,18 @@ export class GetGalleryDetailsUseCase {
 
     const items = await Promise.all(
       page.items.map(async (photo) => {
-        const signed = photo.previewKey
+        const previewKey = photo.mediaType === GalleryMediaType.VIDEO
+          ? photo.originalKey
+          : photo.previewKey;
+        const signed = previewKey
           ? await this.deps.storage.createDownloadUrl({
-              key: photo.previewKey,
+              key: previewKey,
               expiresInSeconds: PREVIEW_TTL_SECONDS,
             })
           : null;
         return {
           photoId: photo.id,
+          mediaType: photo.mediaType,
           fileName: photo.fileName,
           width: photo.width,
           height: photo.height,
@@ -114,7 +119,13 @@ export class GetGalleryDetailsUseCase {
       remainingIncludedPhotos: gallery.isPrivate
         ? Math.max(0, gallery.includedPhotos - await this.deps.galleries.countIncludedPhotos(gallery.id))
         : 0,
-      extraPhotoUnitPriceCents: gallery.saleUnitPrice.toCents(),
+      includedVideos: gallery.includedVideos,
+      remainingIncludedVideos: gallery.isPrivate
+        ? Math.max(0, gallery.includedVideos - await this.deps.galleries.countIncludedVideos(gallery.id))
+        : 0,
+      photoPriceCents: gallery.photoPrice.toCents(),
+      videoPriceCents: gallery.videoPrice.toCents(),
+      extraPhotoUnitPriceCents: gallery.photoPrice.toCents(),
       items,
       nextCursor: page.nextCursor,
     });
