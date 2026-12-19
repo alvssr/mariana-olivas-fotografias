@@ -57,6 +57,18 @@ export const proposals = pgTable(
       mode: "date",
     }).notNull(),
     status: text("status").notNull(),
+    publicCode: text("public_code").notNull(),
+    items: jsonb("items").notNull().default([]),
+    discountCents: bigint("discount_cents", { mode: "number" })
+      .notNull()
+      .default(0),
+    paymentTerms: text("payment_terms").notNull().default(""),
+    deadlineDays: integer("deadline_days").notNull().default(0),
+    counterProposalMessage: text("counter_proposal_message"),
+    counterProposedAt: timestamp("counter_proposed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date",
@@ -67,6 +79,7 @@ export const proposals = pgTable(
   },
   (table) => [
     index("proposals_quote_request_idx").on(table.quoteRequestId),
+    uniqueIndex("proposals_public_code_idx").on(table.publicCode),
   ],
 );
 

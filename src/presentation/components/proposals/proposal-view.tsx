@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
   acceptProposalOutputSchema,
+  counterProposalOutputSchema,
   getProposalOutputSchema,
   type AcceptProposalOutput,
+  type CounterProposalOutput,
   type GetProposalOutput,
 } from "@/application/dtos/proposals";
 import { Alert } from "../ui/alert";
@@ -15,6 +17,7 @@ import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { Textarea } from "../ui/textarea";
 
 type LoadState = "loading" | "ready" | "not-found" | "error";
 type PaymentChoice = "PIX" | "CREDIT_CARD";
@@ -27,6 +30,7 @@ const STATUS_META: Record<
   DRAFT: { label: "Em preparação", tone: "muted" },
   SENT: { label: "Aguardando aceite", tone: "soft" },
   VIEWED: { label: "Aguardando aceite", tone: "soft" },
+  COUNTER_PROPOSAL: { label: "Contra-proposta enviada", tone: "soft" },
   ACCEPTED: { label: "Aceita", tone: "primary" },
   DECLINED: { label: "Recusada", tone: "error" },
   EXPIRED: { label: "Expirada", tone: "error" },
@@ -132,6 +136,11 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<AcceptProposalOutput | null>(null);
+  const [counterMessage, setCounterMessage] = useState("");
+  const [counterSending, setCounterSending] = useState(false);
+  const [counterError, setCounterError] = useState<string | null>(null);
+  const [counterResult, setCounterResult] =
+    useState<CounterProposalOutput | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {

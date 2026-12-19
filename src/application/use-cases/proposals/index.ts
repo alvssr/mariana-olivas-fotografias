@@ -11,3 +11,16 @@ export {
   GetProposalUseCase,
   type GetProposalDeps,
 } from "./get-proposal.use-case";
+export {
+  UpdateProposalUseCase,
+  type UpdateProposalDeps,
+} from "./update-proposal.use-case";
+export {
+  CounterProposalUseCase,
+  type CounterProposalDeps,
+} from "./counter-proposal.use-case";
+export {
+  ListAdminProposalsUseCase,
+  type ListAdminProposalsDeps,
+} from "./list-admin-proposals.use-case";
+export { computeCrmMetrics } from "./crm-metrics";

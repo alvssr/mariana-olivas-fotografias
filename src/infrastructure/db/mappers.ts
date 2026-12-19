@@ -3,7 +3,7 @@ import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
-import { Proposal } from "@/domain/entities/proposal";
+import { Proposal, ProposalItem } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
 import { Testimonial } from "@/domain/entities/testimonial";
 import { Transaction } from "@/domain/entities/transaction";
@@ -79,6 +79,42 @@ export function quoteRequestFromRow(
   });
 }
 
+function proposalItemsToJson(items: ProposalItem[]) {
+  return items.map((item) => ({
+    description: item.description,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPrice.toCents(),
+  }));
+}
+
+function proposalItemsFromJson(raw: unknown): ProposalItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: ProposalItem[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const item = entry as {
+      description?: unknown;
+      quantity?: unknown;
+      unitPriceCents?: unknown;
+    };
+    if (
+      typeof item.description !== "string" ||
+      typeof item.quantity !== "number" ||
+      typeof item.unitPriceCents !== "number"
+    ) {
+      continue;
+    }
+    items.push(
+      ProposalItem.create({
+        description: item.description,
+        quantity: item.quantity,
+        unitPrice: Money.fromCents(item.unitPriceCents),
+      }),
+    );
+  }
+  return items;
+}
+
 export function proposalToRow(proposal: Proposal): ProposalRow {
   return {
     id: proposal.id,
@@ -88,6 +124,13 @@ export function proposalToRow(proposal: Proposal): ProposalRow {
     depositCents: proposal.depositAmount.toCents(),
     expiresAt: proposal.expiresAt,
     status: proposal.status,
+    publicCode: proposal.publicCode,
+    items: proposalItemsToJson(proposal.items),
+    discountCents: proposal.discount.toCents(),
+    paymentTerms: proposal.paymentTerms,
+    deadlineDays: proposal.deadlineDays,
+    counterProposalMessage: proposal.counterProposalMessage,
+    counterProposedAt: proposal.counterProposedAt,
     createdAt: proposal.createdAt,
     sentAt: proposal.sentAt,
     acceptedAt: proposal.acceptedAt,
@@ -104,6 +147,13 @@ export function proposalFromRow(row: ProposalRow): Proposal {
     depositAmount: Money.fromCents(row.depositCents),
     expiresAt: row.expiresAt,
     status: row.status as ProposalStatus,
+    publicCode: row.publicCode,
+    items: proposalItemsFromJson(row.items),
+    discount: Money.fromCents(row.discountCents),
+    paymentTerms: row.paymentTerms,
+    deadlineDays: row.deadlineDays,
+    counterProposalMessage: row.counterProposalMessage ?? null,
+    counterProposedAt: row.counterProposedAt ?? null,
     createdAt: row.createdAt,
     sentAt: row.sentAt ?? undefined,
     acceptedAt: row.acceptedAt ?? undefined,

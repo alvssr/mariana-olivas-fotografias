@@ -53,6 +53,25 @@ export const status = command(cases.UpdateQuoteStatusUseCase, true);
 export const proposal = command(cases.CreateProposalUseCase, true, 201);
 export const sendProposal = command(cases.SendProposalUseCase, true);
 export const accept = command(cases.AcceptProposalAndCreateDepositUseCase);
+export const counterProposal = command(cases.CounterProposalUseCase);
+
+export const adminProposals = route(async (deps) =>
+  json(await new cases.ListAdminProposalsUseCase(deps).execute()), true);
+
+export const updateProposal = route(async (deps, request) => {
+  const proposalId = lastPathSegment(request);
+  const body = await readJson(request);
+  const payload =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : {};
+  return json(
+    await new cases.UpdateProposalUseCase(deps).execute({
+      ...payload,
+      proposalId,
+    }),
+  );
+}, true);
 export const purchase = command(cases.PurchasePublicPhotosUseCase);
 export const uploads = command(cases.RequestPhotoUploadBatchUseCase, true);
 export const derivatives = command(cases.ProcessPhotoDerivativesUseCase, true);

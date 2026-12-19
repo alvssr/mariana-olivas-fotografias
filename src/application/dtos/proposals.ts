@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import {
+  centsSchema,
   dateInputSchema,
   idSchema,
   idempotencyKeySchema,
@@ -11,27 +12,93 @@ import {
 export const paymentMethodSchema = z.enum(PaymentMethod);
 export const proposalStatusSchema = z.enum(ProposalStatus);
 
-export const createProposalInputSchema = z.object({
-  quoteRequestId: idSchema,
-  title: z.string().trim().min(2).max(200),
-  totalCents: positiveCentsSchema,
-  depositCents: z.number().int().nonnegative(),
-  expiresAt: dateInputSchema,
+export const proposalItemInputSchema = z.object({
+  description: z.string().trim().min(2, "Descrição do item muito curta.").max(200),
+  quantity: z.coerce.number().int().min(1, "Quantidade mínima é 1.").max(10000),
+  unitPriceCents: centsSchema,
 });
+
+export type ProposalItemInput = z.infer<typeof proposalItemInputSchema>;
+
+export const proposalItemOutputSchema = z.object({
+  description: z.string(),
+  quantity: z.number().int().positive(),
+  unitPriceCents: z.number().int().nonnegative(),
+  subtotalCents: z.number().int().nonnegative(),
+});
+
+export type ProposalItemOutput = z.infer<typeof proposalItemOutputSchema>;
+
+export const createProposalInputSchema = z
+  .object({
+    quoteRequestId: idSchema,
+    title: z.string().trim().min(2).max(200),
+    totalCents: positiveCentsSchema.optional(),
+    depositCents: z.number().int().nonnegative().default(0),
+    expiresAt: dateInputSchema,
+    items: z.array(proposalItemInputSchema).max(50).default([]),
+    discountCents: centsSchema.default(0),
+    paymentTerms: z.string().trim().max(1000).default(""),
+    deadlineDays: z.coerce.number().int().min(0).max(3650).default(0),
+  })
+  .refine((value) => value.items.length > 0 || value.totalCents !== undefined, {
+    message: "Informe ao menos um item ou o valor total.",
+    path: ["totalCents"],
+  })
+  .refine(
+    (value) =>
+      value.items.length > 0 ||
+      value.discountCents === 0,
+    { message: "Desconto exige itens na proposta.", path: ["discountCents"] },
+  );
 
 export type CreateProposalInput = z.infer<typeof createProposalInputSchema>;
 
 export const createProposalOutputSchema = z.object({
   id: z.string(),
   quoteRequestId: z.string(),
+  publicCode: z.string(),
+  title: z.string(),
   status: proposalStatusSchema,
+  items: z.array(proposalItemOutputSchema),
+  subtotalCents: z.number().int().nonnegative(),
+  discountCents: z.number().int().nonnegative(),
   totalCents: z.number().int(),
   depositCents: z.number().int(),
+  paymentTerms: z.string(),
+  deadlineDays: z.number().int().nonnegative(),
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
 });
 
 export type CreateProposalOutput = z.infer<typeof createProposalOutputSchema>;
+
+export const updateProposalInputSchema = z
+  .object({
+    proposalId: idSchema,
+    title: z.string().trim().min(2).max(200).optional(),
+    items: z.array(proposalItemInputSchema).max(50).optional(),
+    discountCents: centsSchema.optional(),
+    totalCents: positiveCentsSchema.optional(),
+    depositCents: z.number().int().nonnegative().optional(),
+    paymentTerms: z.string().trim().max(1000).optional(),
+    deadlineDays: z.coerce.number().int().min(0).max(3650).optional(),
+    expiresAt: dateInputSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.items !== undefined ||
+      value.discountCents !== undefined ||
+      value.totalCents !== undefined ||
+      value.depositCents !== undefined ||
+      value.paymentTerms !== undefined ||
+      value.deadlineDays !== undefined ||
+      value.expiresAt !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateProposalInput = z.infer<typeof updateProposalInputSchema>;
 
 export const sendProposalInputSchema = z.object({ proposalId: idSchema });
 
@@ -59,18 +126,48 @@ export const proposalEventContextSchema = z.object({
 export const getProposalOutputSchema = z.object({
   id: z.string(),
   quoteRequestId: z.string(),
+  publicCode: z.string(),
   title: z.string(),
   status: proposalStatusSchema,
+  items: z.array(proposalItemOutputSchema),
+  subtotalCents: z.number().int().nonnegative(),
+  discountCents: z.number().int().nonnegative(),
   totalCents: z.number().int(),
   depositCents: z.number().int(),
+  paymentTerms: z.string(),
+  deadlineDays: z.number().int().nonnegative(),
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   acceptedAt: z.iso.datetime().nullable(),
   expired: z.boolean(),
+  counterProposalMessage: z.string().nullable(),
+  counterProposedAt: z.iso.datetime().nullable(),
   event: proposalEventContextSchema.nullable(),
 });
 
 export type GetProposalOutput = z.infer<typeof getProposalOutputSchema>;
+
+export const counterProposalInputSchema = z.object({
+  publicCode: idSchema,
+  message: z
+    .string()
+    .trim()
+    .min(10, "Descreva o ajuste desejado com pelo menos 10 caracteres.")
+    .max(2000),
+});
+
+export type CounterProposalInput = z.infer<typeof counterProposalInputSchema>;
+
+export const counterProposalOutputSchema = z.object({
+  proposalId: z.string(),
+  status: proposalStatusSchema,
+  message: z.string(),
+  counterProposedAt: z.iso.datetime(),
+});
+
+export type CounterProposalOutput = z.infer<
+  typeof counterProposalOutputSchema
+>;
 
 export const acceptProposalInputSchema = z.object({
   proposalId: idSchema,
@@ -93,3 +190,59 @@ export const acceptProposalOutputSchema = z.object({
 });
 
 export type AcceptProposalOutput = z.infer<typeof acceptProposalOutputSchema>;
+
+// ---------------------------------------------------------------------------
+// CRM (admin)
+// ---------------------------------------------------------------------------
+
+export const adminProposalSchema = z.object({
+  id: z.string(),
+  quoteRequestId: z.string(),
+  publicCode: z.string(),
+  title: z.string(),
+  status: proposalStatusSchema,
+  items: z.array(proposalItemOutputSchema),
+  subtotalCents: z.number().int().nonnegative(),
+  discountCents: z.number().int().nonnegative(),
+  totalCents: z.number().int(),
+  depositCents: z.number().int(),
+  paymentTerms: z.string(),
+  deadlineDays: z.number().int().nonnegative(),
+  expiresAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+  sentAt: z.iso.datetime().nullable(),
+  acceptedAt: z.iso.datetime().nullable(),
+  declinedAt: z.iso.datetime().nullable(),
+  counterProposalMessage: z.string().nullable(),
+  counterProposedAt: z.iso.datetime().nullable(),
+});
+
+export type AdminProposal = z.infer<typeof adminProposalSchema>;
+
+export const crmProposalMetricsSchema = z.object({
+  totalProposals: z.number().int().nonnegative(),
+  openCount: z.number().int().nonnegative(),
+  openValueCents: z.number().int().nonnegative(),
+  acceptedCount: z.number().int().nonnegative(),
+  closedRevenueCents: z.number().int().nonnegative(),
+  averageTicketCents: z.number().int().nonnegative(),
+  conversionRatePct: z.number().int().min(0).max(100),
+  byStatus: z.array(
+    z.object({
+      status: proposalStatusSchema,
+      count: z.number().int().nonnegative(),
+      totalCents: z.number().int().nonnegative(),
+    }),
+  ),
+});
+
+export type CrmProposalMetrics = z.infer<typeof crmProposalMetricsSchema>;
+
+export const listAdminProposalsOutputSchema = z.object({
+  items: z.array(adminProposalSchema),
+  metrics: crmProposalMetricsSchema,
+});
+
+export type ListAdminProposalsOutput = z.infer<
+  typeof listAdminProposalsOutputSchema
+>;

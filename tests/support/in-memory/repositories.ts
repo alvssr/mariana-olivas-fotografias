@@ -129,6 +129,23 @@ export class InMemoryProposalRepository
     return this.findById(id);
   }
 
+  async findByPublicCode(publicCode: string): Promise<Proposal | null> {
+    const code = publicCode.trim().toUpperCase();
+    return (
+      [...this.items.values()].find(
+        (proposal) => proposal.publicCode === code,
+      ) ?? null
+    );
+  }
+
+  async listAll(): Promise<Proposal[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
   async findByQuoteRequestId(quoteRequestId: string): Promise<Proposal[]> {
     return [...this.items.values()].filter(
       (proposal) => proposal.quoteRequestId === quoteRequestId,

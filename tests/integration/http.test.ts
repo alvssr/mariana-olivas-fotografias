@@ -11,7 +11,12 @@ import { GET as details } from "@/app/api/galleries/details/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
 import { GET as dashboard } from "@/app/api/admin/dashboard/route";
 import { POST as uploads } from "@/app/api/admin/uploads/route";
-import { POST as createProposal } from "@/app/api/admin/proposals/route";
+import {
+  GET as listProposals,
+  POST as createProposal,
+} from "@/app/api/admin/proposals/route";
+import { PATCH as updateProposal } from "@/app/api/admin/proposals/[id]/route";
+import { POST as counterProposal } from "@/app/api/proposals/counter/route";
 import { POST as sendProposal } from "@/app/api/admin/proposals/send/route";
 import { GET as publicGalleries } from "@/app/api/store/galleries/route";
 import { GET as publicPhotos } from "@/app/api/store/photos/route";
@@ -132,6 +137,125 @@ it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", a
     new Request("https://studio.test/api/proposals/inexistente"),
   );
   expect(missing.status).toBe(404);
+});
+
+it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública", async () => {
+  h.repositories.quoteRequests.seed(aQuoteRequest());
+  const token = await new SignJWT({ role: "admin" }).setSubject("studio")
+    .setExpirationTime("5m").setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(secret));
+  const headers = { authorization: `Bearer ${token}` };
+
+  const created = await createProposal(post({
+    quoteRequestId: "quote-1",
+    title: "Casamento",
+    depositCents: 150000,
+    expiresAt: "2030-06-01T12:00:00.000Z",
+    paymentTerms: "50% no aceite",
+    deadlineDays: 30,
+    items: [
+      { description: "Cobertura 8h", quantity: 2, unitPriceCents: 200000 },
+      { description: "Álbum 30x30", quantity: 1, unitPriceCents: 100000 },
+    ],
+    discountCents: 50000,
+  }, headers));
+  expect(created.status).toBe(201);
+  const proposal = await created.json();
+  expect(proposal).toMatchObject({
+    totalCents: 450000,
+    subtotalCents: 500000,
+    discountCents: 50000,
+  });
+  expect(proposal.publicCode).toMatch(/^PROP-[A-Z0-9]{6}$/);
+
+  expect((await listProposals(new Request("https://studio.test/api/admin/proposals"))).status).toBe(401);
+  const listed = await listProposals(new Request("https://studio.test/api/admin/proposals", { headers }));
+  expect(listed.status).toBe(200);
+  const crm = await listed.json();
+  expect(crm.items).toHaveLength(1);
+  expect(crm.metrics).toMatchObject({
+    totalProposals: 1,
+    openCount: 0,
+    openValueCents: 0,
+    acceptedCount: 0,
+    closedRevenueCents: 0,
+    conversionRatePct: 0,
+  });
+
+  const url = `https://studio.test/api/admin/proposals/${proposal.id}`;
+  const patch = (body: unknown, extra?: Record<string, string>) =>
+    new Request(url, { method: "PATCH", body: JSON.stringify(body), headers: extra });
+  expect((await updateProposal(patch({ title: "Sem auth" }))).status).toBe(401);
+  const updated = await updateProposal(patch({
+    title: "Casamento revisado",
+    depositCents: 100000,
+    deadlineDays: 20,
+  }, headers));
+  expect(updated.status).toBe(200);
+  expect(await updated.json()).toMatchObject({
+    id: proposal.id,
+    title: "Casamento revisado",
+    totalCents: 450000,
+    depositCents: 100000,
+    deadlineDays: 20,
+  });
+
+  expect((await counterProposal(post({
+    publicCode: proposal.publicCode,
+    message: "Podemos incluir o álbum impresso?",
+  }))).status).toBe(409);
+
+  expect((await sendProposal(post({ proposalId: proposal.id }, headers))).status).toBe(200);
+  const countered = await counterProposal(post({
+    publicCode: proposal.publicCode.toLowerCase(),
+    message: "Podemos incluir o álbum impresso no pacote?",
+  }));
+  expect(countered.status).toBe(200);
+  expect(await countered.json()).toMatchObject({
+    proposalId: proposal.id,
+    status: ProposalStatus.COUNTER_PROPOSAL,
+    message: "Podemos incluir o álbum impresso no pacote?",
+  });
+
+  const afterCounter = await (await listProposals(
+    new Request("https://studio.test/api/admin/proposals", { headers }),
+  )).json();
+  expect(afterCounter.items[0]).toMatchObject({
+    status: ProposalStatus.COUNTER_PROPOSAL,
+    counterProposalMessage: "Podemos incluir o álbum impresso no pacote?",
+  });
+  expect(afterCounter.metrics).toMatchObject({
+    openCount: 1,
+    openValueCents: 450000,
+    acceptedCount: 0,
+    closedRevenueCents: 0,
+    conversionRatePct: 0,
+  });
+
+  const pub = await proposalById(new Request(
+    `https://studio.test/api/proposals/${proposal.publicCode.toLowerCase()}`,
+  ));
+  expect(pub.status).toBe(200);
+  expect(await pub.json()).toMatchObject({
+    publicCode: proposal.publicCode,
+    counterProposalMessage: "Podemos incluir o álbum impresso no pacote?",
+    items: [
+      { description: "Cobertura 8h", quantity: 2, unitPriceCents: 200000, subtotalCents: 400000 },
+      { description: "Álbum 30x30", quantity: 1, unitPriceCents: 100000, subtotalCents: 100000 },
+    ],
+  });
+
+  expect((await counterProposal(post({
+    publicCode: "PROP-NAOEXI",
+    message: "Mensagem detalhada para proposta inexistente.",
+  }))).status).toBe(404);
+  expect((await counterProposal(post({
+    publicCode: proposal.publicCode.toLowerCase(),
+    message: "curta",
+  }))).status).toBe(400);
+
+  const resent = await sendProposal(post({ proposalId: proposal.id }, headers));
+  expect(resent.status).toBe(200);
+  expect(await resent.json()).toMatchObject({ status: ProposalStatus.SENT });
 });
 
 const credentials = { galleryId: "gallery-1", pin: "123456" };

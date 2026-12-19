@@ -117,12 +117,29 @@ export class DrizzleProposalRepository implements ProposalRepository {
     return row ? proposalFromRow(row) : null;
   }
 
+  async findByPublicCode(publicCode: string): Promise<Proposal | null> {
+    const [row] = await this.db
+      .select()
+      .from(proposals)
+      .where(eq(proposals.publicCode, publicCode.trim().toUpperCase()))
+      .limit(1);
+    return row ? proposalFromRow(row) : null;
+  }
+
   async findByQuoteRequestId(quoteRequestId: string): Promise<Proposal[]> {
     const rows = await this.db
       .select()
       .from(proposals)
       .where(eq(proposals.quoteRequestId, quoteRequestId))
       .orderBy(asc(proposals.createdAt));
+    return rows.map(proposalFromRow);
+  }
+
+  async listAll(): Promise<Proposal[]> {
+    const rows = await this.db
+      .select()
+      .from(proposals)
+      .orderBy(desc(proposals.createdAt), asc(proposals.id));
     return rows.map(proposalFromRow);
   }
 
@@ -140,6 +157,13 @@ export class DrizzleProposalRepository implements ProposalRepository {
           depositCents: row.depositCents,
           expiresAt: row.expiresAt,
           status: row.status,
+          publicCode: row.publicCode,
+          items: row.items,
+          discountCents: row.discountCents,
+          paymentTerms: row.paymentTerms,
+          deadlineDays: row.deadlineDays,
+          counterProposalMessage: row.counterProposalMessage,
+          counterProposedAt: row.counterProposedAt,
           createdAt: row.createdAt,
           sentAt: row.sentAt,
           acceptedAt: row.acceptedAt,
