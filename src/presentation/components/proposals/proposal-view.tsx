@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import {
   acceptProposalOutputSchema,
@@ -19,7 +19,7 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 
-type LoadState = "loading" | "ready" | "not-found" | "error";
+type LoadState = "loading" | "ready" | "pin" | "not-found" | "error";
 type PaymentChoice = "PIX" | "CREDIT_CARD";
 type ProposalStatusValue = GetProposalOutput["status"];
 
@@ -130,6 +130,8 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
   const [state, setState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [pinInput, setPinInput] = useState("");
+  const [pin, setPin] = useState("");
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
   const [customerEmail, setCustomerEmail] = useState("");
@@ -149,6 +151,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
 
     fetch(`/api/proposals/${encodeURIComponent(proposalId)}`, {
       cache: "no-store",
+      headers: pin ? { "x-proposal-pin": pin } : undefined,
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -156,6 +159,12 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
         if (response.status === 404) {
           if (!active) return;
           setState("not-found");
+          return;
+        }
+        if (response.status === 403 || response.status === 429) {
+          if (!active) return;
+          setLoadError(pin ? (body as ApiErrorBody | null)?.message ?? "Verifique o PIN informado." : null);
+          setState("pin");
           return;
         }
         if (!response.ok) {
@@ -188,7 +197,13 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
       active = false;
       controller.abort();
     };
-  }, [proposalId, attempt]);
+  }, [proposalId, attempt, pin]);
+
+  function submitPin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPin(pinInput.trim().toUpperCase());
+    retry();
+  }
 
   function retry() {
     setLoadError(null);
@@ -197,7 +212,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
   }
 
   async function handleAccept() {
-    if (!proposal) return;
+    if (!proposal || !pin || counterSending) return;
 
     const email = customerEmail.trim();
     if (email && !emailSchema.safeParse(email).success) {
@@ -215,7 +230,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     try {
       const response = await fetch("/api/proposals/accept", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
         body: JSON.stringify({
           proposalId: proposal.id,
           paymentMethod,
@@ -276,6 +291,73 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     );
   }
 
+  async function handleCounter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!proposal || !pin || accepting) return;
+    const message = counterMessage.trim();
+    if (message.length < 10) {
+      setCounterError("Descreva o ajuste desejado com pelo menos 10 caracteres.");
+      return;
+    }
+    setCounterSending(true);
+    setCounterError(null);
+    try {
+      const response = await fetch("/api/proposals/counter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
+        body: JSON.stringify({ publicCode: proposal.publicCode, message }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (response.status === 410) {
+          setProposal({ ...proposal, expired: true });
+        }
+        setCounterError((body as ApiErrorBody | null)?.message ?? "Não foi possível enviar a contraproposta.");
+        return;
+      }
+      const parsed = counterProposalOutputSchema.safeParse(body);
+      if (!parsed.success) {
+        setCounterError("Resposta inesperada ao enviar a contraproposta.");
+        return;
+      }
+      setCounterResult(parsed.data);
+      setCounterMessage("");
+      setProposal({
+        ...proposal,
+        status: parsed.data.status,
+        counterProposalMessage: parsed.data.message,
+        counterProposedAt: parsed.data.counterProposedAt,
+      });
+    } catch {
+      setCounterError("Falha de conexão ao enviar a contraproposta. Tente novamente.");
+    } finally {
+      setCounterSending(false);
+    }
+  }
+
+  if (state === "pin") {
+    return (
+      <Card className="p-6 md:p-8">
+        <form className="flex flex-col gap-4" onSubmit={submitPin}>
+          <Input
+            label="PIN da proposta"
+            type="password"
+            name="proposalPin"
+            autoComplete="off"
+            required
+            minLength={6}
+            maxLength={6}
+            value={pinInput}
+            error={loadError ?? undefined}
+            onChange={(event) => setPinInput(event.target.value)}
+            hint="Use o PIN de seis caracteres enviado pelo estúdio."
+          />
+          <Button type="submit" className="self-start">Abrir proposta</Button>
+        </form>
+      </Card>
+    );
+  }
+
   if (state === "not-found") {
     return (
       <Card className="flex flex-col items-start gap-4 p-6 md:p-8">
@@ -321,10 +403,11 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     0,
     proposal.totalCents - proposal.depositCents,
   );
-  const canAccept =
-    !proposal.expired &&
-    proposal.depositCents > 0 &&
+  const canCounter = Boolean(pin) && !proposal.expired &&
     (proposal.status === "SENT" || proposal.status === "VIEWED");
+  const canAccept = canCounter && proposal.depositCents > 0;
+  const awaitingCounterReview = proposal.status === "COUNTER_PROPOSAL";
+  const adminPreview = !pin && (proposal.status === "SENT" || proposal.status === "VIEWED");
   const isAccepted = proposal.status === "ACCEPTED";
   const eventType = proposal.event?.type ?? "Ensaio";
   const items = includedItems(eventType);
@@ -570,6 +653,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                   size="lg"
                   fullWidth
                   loading={accepting}
+                  disabled={counterSending}
                   onClick={handleAccept}
                 >
                   {accepting
@@ -581,7 +665,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                   autoriza a emissão da cobrança do sinal.
                 </p>
               </div>
-            ) : (
+            ) : awaitingCounterReview || adminPreview ? null : (
               <div className="border-t border-border pt-5">
                 {proposal.expired || proposal.status === "EXPIRED" ? (
                   <Alert tone="error" title="Proposta expirada">
@@ -616,6 +700,33 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
               </div>
             )}
           </Card>
+          {awaitingCounterReview ? (
+            <Alert tone="info" title="Contraproposta enviada">
+              <p>{counterResult?.message ?? proposal.counterProposalMessage}</p>
+              <p>O estúdio vai analisar seu pedido.</p>
+            </Alert>
+          ) : canCounter ? (
+            <Card className="p-6">
+              <form className="flex flex-col gap-4" onSubmit={handleCounter}>
+                <Textarea
+                  label="Ajustes solicitados"
+                  name="counterProposalMessage"
+                  required
+                  minLength={10}
+                  maxLength={2000}
+                  value={counterMessage}
+                  onChange={(event) => {
+                    setCounterMessage(event.target.value);
+                    setCounterError(null);
+                  }}
+                />
+                <Button type="submit" variant="secondary" loading={counterSending} disabled={accepting}>
+                  Enviar contraproposta
+                </Button>
+              </form>
+            </Card>
+          ) : null}
+          {counterError ? <Alert tone="error">{counterError}</Alert> : null}
         </aside>
       </div>
     </div>

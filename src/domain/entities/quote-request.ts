@@ -38,6 +38,7 @@ const QUOTE_STATUS_TRANSITIONS: Record<
     QuoteRequestStatus.LOST,
   ],
   [QuoteRequestStatus.PROPOSAL_SENT]: [
+    QuoteRequestStatus.IN_REVIEW,
     QuoteRequestStatus.WON,
     QuoteRequestStatus.LOST,
   ],

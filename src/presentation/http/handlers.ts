@@ -52,8 +52,14 @@ export const quote = command(cases.CreateQuoteRequestUseCase, false, 201);
 export const status = command(cases.UpdateQuoteStatusUseCase, true);
 export const proposal = command(cases.CreateProposalUseCase, true, 201);
 export const sendProposal = command(cases.SendProposalUseCase, true);
-export const accept = command(cases.AcceptProposalAndCreateDepositUseCase);
-export const counterProposal = command(cases.CounterProposalUseCase);
+function proposalPin(request: Request): string | undefined {
+  return request.headers.get("x-proposal-pin") ?? undefined;
+}
+
+export const accept = route(async (deps, request) =>
+  json(await new cases.AcceptProposalAndCreateDepositUseCase(deps).execute(await readJson(request), proposalPin(request))));
+export const counterProposal = route(async (deps, request) =>
+  json(await new cases.CounterProposalUseCase(deps).execute(await readJson(request), proposalPin(request))));
 
 export const adminProposals = route(async (deps) =>
   json(await new cases.ListAdminProposalsUseCase(deps).execute()), true);
@@ -301,7 +307,9 @@ export const proposalDetails = route(async (deps, request) => {
   } catch {
     id = rawId;
   }
-  return json(await new cases.GetProposalUseCase(deps).execute({ id }));
+  const credential = adminCredential(request);
+  const admin = credential !== null && await deps.adminAuth.isAuthorized(credential);
+  return json(await new cases.GetProposalUseCase(deps).execute({ id }, { admin, pin: proposalPin(request) }));
 });
 
 export const dashboard = route(async (deps, request) => {

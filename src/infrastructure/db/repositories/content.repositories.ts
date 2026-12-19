@@ -163,6 +163,7 @@ export class DrizzleProposalRepository implements ProposalRepository {
           expiresAt: row.expiresAt,
           status: row.status,
           publicCode: row.publicCode,
+          pinHash: row.pinHash,
           items: row.items,
           discountCents: row.discountCents,
           paymentTerms: row.paymentTerms,

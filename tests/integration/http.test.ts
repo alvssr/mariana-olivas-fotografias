@@ -34,7 +34,7 @@ import { getContainer } from "@/infrastructure/composition/container";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
 import {
-  aDeliveredGallery, aGallery, aPhoto, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness,
+  aDeliveredGallery, aGallery, aPhoto, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness, PROPOSAL_PIN,
 } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
@@ -68,6 +68,8 @@ it("valida consentimento antes de persistir o orçamento", async () => {
   expect(h.repositories.quoteRequests.all()).toHaveLength(1);
 });
 
+const proposalPinHeader = { "x-proposal-pin": PROPOSAL_PIN };
+
 it("envia proposta criada pela API e habilita o aceite do cliente", async () => {
   h.repositories.quoteRequests.seed(aQuoteRequest());
   const token = await new SignJWT({ role: "admin" }).setSubject("studio")
@@ -81,27 +83,32 @@ it("envia proposta criada pela API e habilita o aceite do cliente", async () => 
   const { id } = await created.json();
   expect((await sendProposal(post({ proposalId: id }))).status).toBe(401);
   const acceptance = { proposalId: id, paymentMethod: "PIX", idempotencyKey: "deposit-send" };
-  expect((await accept(post(acceptance))).status).toBe(409);
+  const detailsUrl = `https://studio.test/api/proposals/${id}`;
+  expect((await proposalById(new Request(detailsUrl, { headers: proposalPinHeader }))).status).toBe(404);
+  expect((await proposalById(new Request(detailsUrl, { headers }))).status).toBe(200);
+  expect((await accept(post(acceptance, proposalPinHeader))).status).toBe(404);
   expect(h.payments.charges).toHaveLength(0);
 
   const sent = await sendProposal(post({ proposalId: id }, headers));
   expect(sent.status).toBe(200);
   const body = await sent.json();
-  expect(body).toEqual({ id, status: ProposalStatus.SENT, sentAt: h.now().toISOString() });
-  expect(await (await sendProposal(post({ proposalId: id }, headers))).json()).toEqual(body);
+  expect(body).toMatchObject({ id, status: ProposalStatus.SENT, sentAt: h.now().toISOString() });
+  expect(body.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  expect(await (await sendProposal(post({ proposalId: id }, headers))).json()).toEqual({ ...body, pin: null });
   expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(QuoteRequestStatus.PROPOSAL_SENT);
-  const accepted = await accept(post(acceptance));
+  expect((await accept(post({ ...acceptance, admin: true }, headers))).status).toBe(403);
+  const accepted = await accept(post(acceptance, { "x-proposal-pin": body.pin }));
   expect(accepted.status).toBe(200);
   expect(await accepted.json()).toMatchObject({ proposalStatus: ProposalStatus.ACCEPTED });
   expect((await sendProposal(post({ proposalId: id }, headers))).status).toBe(409);
 });
 
 it("aceita proposta, gera sinal e confirma uma única vez via Asaas", async () => {
-  h.repositories.quoteRequests.seed(aQuoteRequest());
+  h.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
   h.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: h.now() }));
   const response = await accept(post({
     proposalId: "proposal-1", paymentMethod: "PIX", idempotencyKey: "deposit-1",
-  }));
+  }, proposalPinHeader));
   const deposit = await response.json();
   expect(deposit).toMatchObject({ amountCents: 150000, proposalStatus: "ACCEPTED" });
   const event = {
@@ -122,9 +129,9 @@ it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", a
   h.repositories.proposals.seed(
     aProposal({ status: ProposalStatus.SENT, sentAt: h.now() }),
   );
-  const response = await proposalById(
-    new Request("https://studio.test/api/proposals/proposal-1"),
-  );
+  const url = "https://studio.test/api/proposals/proposal-1";
+  expect((await proposalById(new Request(url))).status).toBe(403);
+  const response = await proposalById(new Request(url, { headers: proposalPinHeader }));
   expect(response.status).toBe(200);
   const body = await response.json();
   expect(body).toMatchObject({
@@ -204,14 +211,17 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   expect((await counterProposal(post({
     publicCode: proposal.publicCode,
     message: "Podemos incluir o álbum impresso?",
-  }))).status).toBe(409);
+  }))).status).toBe(404);
 
-  expect((await sendProposal(post({ proposalId: proposal.id }, headers))).status).toBe(200);
+  const sent = await sendProposal(post({ proposalId: proposal.id }, headers));
+  expect(sent.status).toBe(200);
+  const customerHeaders = { "x-proposal-pin": (await sent.json()).pin };
   const countered = await counterProposal(post({
     publicCode: proposal.publicCode.toLowerCase(),
     message: "Podemos incluir o álbum impresso no pacote?",
-  }));
+  }, customerHeaders));
   expect(countered.status).toBe(200);
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(QuoteRequestStatus.IN_REVIEW);
   expect(await countered.json()).toMatchObject({
     proposalId: proposal.id,
     status: ProposalStatus.COUNTER_PROPOSAL,
@@ -234,7 +244,7 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   });
 
   const pub = await proposalById(new Request(
-    `https://studio.test/api/proposals/${proposal.publicCode.toLowerCase()}`,
+    `https://studio.test/api/proposals/${proposal.publicCode.toLowerCase()}`, { headers: customerHeaders },
   ));
   expect(pub.status).toBe(200);
   expect(await pub.json()).toMatchObject({
@@ -258,6 +268,25 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   const resent = await sendProposal(post({ proposalId: proposal.id }, headers));
   expect(resent.status).toBe(200);
   expect(await resent.json()).toMatchObject({ status: ProposalStatus.SENT });
+});
+
+it("compartilha o limite de PIN entre leitura, aceite e contraproposta", async () => {
+  h.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+  const proposal = aProposal({ status: ProposalStatus.SENT, sentAt: h.now() });
+  h.repositories.proposals.seed(proposal);
+  const wrongPin = { "x-proposal-pin": "Z9Z9Z9" };
+  const counter = { publicCode: proposal.publicCode, message: "Podemos incluir o álbum impresso?" };
+  const acceptance = { proposalId: proposal.id, paymentMethod: "PIX", idempotencyKey: "deposit-limited" };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const url = `https://studio.test/api/proposals/${proposal.publicCode}`;
+    expect((await proposalById(new Request(url, { headers: wrongPin }))).status).toBe(403);
+  }
+  expect((await accept(post(acceptance, wrongPin))).status).toBe(403);
+  expect((await counterProposal(post(counter, wrongPin))).status).toBe(403);
+  expect((await counterProposal(post(counter, proposalPinHeader))).status).toBe(429);
+  expect(h.payments.charges).toHaveLength(0);
+  expect(h.repositories.proposals.all()[0]?.status).toBe(ProposalStatus.SENT);
+  expect(h.repositories.quoteRequests.all()[0]?.status).toBe(QuoteRequestStatus.PROPOSAL_SENT);
 });
 
 const credentials = { galleryId: "gallery-1", pin: "123456" };

@@ -58,6 +58,7 @@ export const proposals = pgTable(
     }).notNull(),
     status: text("status").notNull(),
     publicCode: text("public_code").notNull(),
+    pinHash: text("pin_hash"),
     items: jsonb("items").notNull().default([]),
     discountCents: bigint("discount_cents", { mode: "number" })
       .notNull()

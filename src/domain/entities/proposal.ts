@@ -72,6 +72,7 @@ export interface ProposalProps {
   declinedAt?: Date;
   /** Código público compartilhável com o cliente (ex.: PROP-ABC123). */
   publicCode?: string;
+  pinHash?: string | null;
   items?: ProposalItem[];
   discount?: Money;
   paymentTerms?: string;
@@ -153,6 +154,7 @@ export class Proposal {
   private declinedAtValue: Date | null;
   private statusValue: ProposalStatus;
   private readonly publicCodeValue: string;
+  private pinHashValue: string | null;
   private itemsValue: ProposalItem[];
   private discountValue: Money;
   private paymentTermsValue: string;
@@ -193,6 +195,7 @@ export class Proposal {
       0,
       "Prazo em dias",
     );
+    this.pinHashValue = props.pinHash ?? null;
     this.counterProposalMessageValue = props.counterProposalMessage?.trim()
       ? props.counterProposalMessage.trim()
       : null;
@@ -294,6 +297,14 @@ export class Proposal {
 
   get isExpired(): boolean {
     return this.statusValue === ProposalStatus.EXPIRED;
+  }
+
+  get pinHash(): string | null {
+    return this.pinHashValue;
+  }
+
+  setPinHash(hash: string): void {
+    this.pinHashValue = requireNonEmptyString(hash, "Hash do PIN");
   }
 
   get publicCode(): string {
@@ -421,8 +432,10 @@ export class Proposal {
   counterPropose(message: string, at: Date = new Date()): void {
     this.assertTransition(ProposalStatus.COUNTER_PROPOSAL);
     const text = requireNonEmptyString(message, "Mensagem da contra-proposta");
+    const respondedAt = requireValidDate(at, "Data da contra-proposta");
+    if (respondedAt.getTime() > this.expiresAtValue.getTime()) throw new ProposalExpiredError();
     this.counterProposalMessageValue = text;
-    this.counterProposedAtValue = requireValidDate(at, "Data da contra-proposta");
+    this.counterProposedAtValue = respondedAt;
     this.statusValue = ProposalStatus.COUNTER_PROPOSAL;
   }
 

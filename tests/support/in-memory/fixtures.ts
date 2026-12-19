@@ -35,6 +35,8 @@ export function aQuoteRequest(
   });
 }
 
+export const PROPOSAL_PIN = "A2B3C4";
+
 export function aProposal(
   overrides: Partial<Parameters<typeof Proposal.create>[0]> = {},
 ): Proposal {
@@ -42,6 +44,7 @@ export function aProposal(
     id: "proposal-1",
     quoteRequestId: "quote-1",
     title: "Proposta Casamento",
+    pinHash: `argon2id$${PROPOSAL_PIN}`,
     total: Money.fromCents(500000),
     depositAmount: Money.fromCents(150000),
     expiresAt: new Date("2026-06-01T12:00:00.000Z"),

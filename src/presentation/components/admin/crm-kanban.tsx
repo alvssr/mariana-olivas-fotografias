@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { listAdminProposalsOutputSchema, sendProposalOutputSchema, type ListAdminProposalsOutput, type AdminProposal } from "@/application/dtos/proposals";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { Alert } from "../ui/alert";
@@ -64,6 +65,8 @@ const STATUS_TONE: Record<QuoteRequestStatus, BadgeTone> = {
   [QuoteRequestStatus.LOST]: "muted",
 };
 
+const currencyFormatter = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
@@ -100,13 +103,16 @@ export function CrmKanban() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [proposalData, setProposalData] = useState<ListAdminProposalsOutput | null>(null);
+  const [issuedPin, setIssuedPin] = useState<{ proposalId: string; pin: string } | null>(null);
 
-  const loadQuotes = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/admin/quotes", { cache: "no-store" });
-      if (response.status === 401) {
+  const loadQuotes = useCallback((signal?: AbortSignal) => Promise.all([
+    fetch("/api/admin/quotes", { cache: "no-store", signal }),
+    fetch("/api/admin/proposals", { cache: "no-store", signal }),
+  ])
+    .then(async ([response, proposalsResponse]) => {
+      if (signal?.aborted) return;
+      if (response.status === 401 || proposalsResponse.status === 401) {
         router.replace("/admin/login");
         router.refresh();
         return;
@@ -123,57 +129,33 @@ export function CrmKanban() {
       const payload = (await response.json()) as {
         items: AdminQuoteRequest[];
       };
+      if (signal?.aborted) return;
       setQuotes(payload.items);
-    } catch {
-      setError("Falha de conexão ao carregar o CRM.");
-    } finally {
-      setLoading(false);
-    }
-  }, [router]);
+      if (!proposalsResponse.ok) {
+        setProposalData(null);
+        setError(await errorMessage(proposalsResponse, "Não foi possível carregar as métricas de propostas."));
+        return;
+      }
+      const proposals = listAdminProposalsOutputSchema.parse(await proposalsResponse.json());
+      if (!signal?.aborted) setProposalData(proposals);
+    })
+    .catch(() => {
+      if (signal?.aborted) return;
+      setProposalData(null);
+      setError("Falha ao carregar o CRM.");
+    })
+    .finally(() => {
+      if (!signal?.aborted) setLoading(false);
+    }), [router]);
 
   useEffect(() => {
-    let active = true;
-    async function loadInitial() {
-      try {
-        const response = await fetch("/api/admin/quotes", {
-          cache: "no-store",
-        });
-        if (!active) return;
-        if (response.status === 401) {
-          router.replace("/admin/login");
-          router.refresh();
-          return;
-        }
-        if (!response.ok) {
-          const message = await errorMessage(
-            response,
-            "Não foi possível carregar as solicitações de orçamento.",
-          );
-          if (active) {
-            setError(message);
-            setLoading(false);
-          }
-          return;
-        }
-        const payload = (await response.json()) as {
-          items: AdminQuoteRequest[];
-        };
-        if (active) {
-          setQuotes(payload.items);
-          setLoading(false);
-        }
-      } catch {
-        if (active) {
-          setError("Falha de conexão ao carregar o CRM.");
-          setLoading(false);
-        }
-      }
-    }
-    void loadInitial();
-    return () => {
-      active = false;
-    };
-  }, [router]);
+    const controller = new AbortController();
+    void loadQuotes(controller.signal);
+    return () => controller.abort();
+  }, [loadQuotes]);
+
+  const proposalsById = useMemo(() =>
+    new Map(proposalData?.items.map((proposal) => [proposal.id, proposal])), [proposalData]);
 
   const grouped = useMemo(() => {
     const map = new Map<QuoteRequestStatus, AdminQuoteRequest[]>();
@@ -195,6 +177,34 @@ export function CrmKanban() {
       quote.status !== QuoteRequestStatus.WON &&
       quote.status !== QuoteRequestStatus.LOST,
   ).length;
+
+  async function issueProposalPin(quoteId: string, proposal: AdminProposal) {
+    setBusyId(quoteId);
+    setError(null);
+    setIssuedPin(null);
+    try {
+      const response = await fetch("/api/admin/proposals/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposalId: proposal.id, issuePin: proposal.status !== "DRAFT" }),
+      });
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      if (!response.ok) {
+        setError(await errorMessage(response, "Não foi possível emitir o PIN da proposta."));
+        return;
+      }
+      const result = sendProposalOutputSchema.parse(await response.json());
+      if (result.pin) setIssuedPin({ proposalId: result.id, pin: result.pin });
+      await loadQuotes();
+    } catch {
+      setError("Falha ao emitir o PIN da proposta.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function moveQuote(id: string, status: QuoteRequestStatus) {
     setBusyId(id);
@@ -245,13 +255,33 @@ export function CrmKanban() {
           variant="secondary"
           size="sm"
           loading={loading}
-          onClick={() => void loadQuotes()}
+          onClick={() => {
+            setLoading(true);
+            setError(null);
+            void loadQuotes();
+          }}
         >
           Atualizar
         </Button>
       </div>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
+
+      {proposalData ? (
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            ["Pipeline aberto", currencyFormatter.format(proposalData.metrics.openValueCents / 100)],
+            ["Valor das propostas aceitas", currencyFormatter.format(proposalData.metrics.closedRevenueCents / 100)],
+            ["Ticket médio", currencyFormatter.format(proposalData.metrics.averageTicketCents / 100)],
+            ["Conversão", `${proposalData.metrics.conversionRatePct}%`],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-sm border border-border bg-surface p-3">
+              <dt className="font-body text-body-sm text-on-surface-muted">{label}</dt>
+              <dd className="font-title text-title-md tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       {loading && quotes.length === 0 ? (
         <Card className="flex items-center justify-center gap-3 p-8 font-body text-body-md text-on-surface-muted">
@@ -316,6 +346,7 @@ export function CrmKanban() {
                   ) : (
                     items.map((quote) => {
                       const busy = busyId === quote.id;
+                      const proposal = proposalsById.get(quote.linkedProposalId ?? "");
                       return (
                         <article
                           key={quote.id}
@@ -371,6 +402,31 @@ export function CrmKanban() {
                               </a>
                             ) : null}
                           </div>
+
+                          {proposal?.counterProposalMessage ? (
+                            <p className="whitespace-pre-wrap break-words font-body text-body-sm text-on-surface">
+                              {proposal.counterProposalMessage}
+                            </p>
+                          ) : null}
+                          {proposal && proposal.status !== "CANCELLED" ? (
+                            <div className="flex flex-col gap-2 border-t border-border pt-2">
+                              {proposal.status !== "DRAFT" ? (
+                                <a className="break-all text-body-sm text-primary underline" href={`/proposta/${encodeURIComponent(proposal.publicCode)}`}>
+                                  Link do cliente
+                                </a>
+                              ) : null}
+                              {issuedPin && issuedPin.proposalId === proposal.id ? (
+                                <p role="status" className="font-body text-body-sm text-on-surface">
+                                  PIN <strong>{issuedPin.pin}</strong>. Envie o PIN separadamente do link.
+                                </p>
+                              ) : (
+                                <Button type="button" size="sm" variant="secondary" loading={busy} disabled={busyId !== null}
+                                  onClick={() => void issueProposalPin(quote.id, proposal)}>
+                                  {proposal.status === "DRAFT" ? "Liberar proposta e emitir PIN" : "Emitir novo PIN"}
+                                </Button>
+                              )}
+                            </div>
+                          ) : null}
 
                           {column.next.length > 0 ? (
                             <div className="flex flex-col gap-2 border-t border-border pt-2">

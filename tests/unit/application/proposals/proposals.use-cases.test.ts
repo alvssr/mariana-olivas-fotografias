@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProposalItem } from "@/domain/entities/proposal";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import {
   BusinessRuleError,
@@ -19,6 +20,7 @@ import {
   aProposal,
   aQuoteRequest,
   createHarness,
+  PROPOSAL_PIN,
 } from "../../../support/in-memory";
 
 describe("CreateProposalUseCase", () => {
@@ -98,11 +100,9 @@ describe("GetProposalUseCase", () => {
     harness.repositories.proposals.seed(
       aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }),
     );
-    const useCase = new GetProposalUseCase({
-      unitOfWork: harness.unitOfWork,
-    });
+    const useCase = new GetProposalUseCase(harness);
 
-    const output = await useCase.execute({ id: "proposal-1" });
+    const output = await useCase.execute({ id: "proposal-1" }, { pin: PROPOSAL_PIN });
 
     expect(output).toMatchObject({
       id: "proposal-1",
@@ -118,9 +118,7 @@ describe("GetProposalUseCase", () => {
 
   it("lança NotFound quando a proposta não existe", async () => {
     const harness = createHarness();
-    const useCase = new GetProposalUseCase({
-      unitOfWork: harness.unitOfWork,
-    });
+    const useCase = new GetProposalUseCase(harness);
 
     await expect(useCase.execute({ id: "inexistente" })).rejects.toBeInstanceOf(
       NotFoundError,
@@ -134,22 +132,18 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     harness.repositories.proposals.seed(
       aProposal({ status: ProposalStatus.SENT, sentAt: new Date("2026-04-01T12:00:00.000Z") }),
     );
-    const useCase = new AcceptProposalAndCreateDepositUseCase({
-      unitOfWork: harness.unitOfWork,
-      payments: harness.payments,
-      logger: harness.logger,
-      idFactory: harness.idFactory,
-      now: harness.now,
-    });
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
 
     const output = await useCase.execute({
       proposalId: "proposal-1",
       paymentMethod: "PIX",
       idempotencyKey: "deposit-key-0001",
       customerEmail: "ana@example.com",
-    });
+    }, PROPOSAL_PIN);
 
     expect(output.proposalStatus).toBe(ProposalStatus.ACCEPTED);
+    expect(harness.repositories.quoteRequests.all()[0]?.status).toBe(QuoteRequestStatus.WON);
     expect(output.amountCents).toBe(150000);
     expect(output.duplicate).toBe(false);
     expect(harness.repositories.orders.all()).toHaveLength(1);
@@ -162,21 +156,17 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     harness.repositories.proposals.seed(
       aProposal({ status: ProposalStatus.SENT, sentAt: new Date("2026-04-01T12:00:00.000Z") }),
     );
-    const useCase = new AcceptProposalAndCreateDepositUseCase({
-      unitOfWork: harness.unitOfWork,
-      payments: harness.payments,
-      logger: harness.logger,
-      idFactory: harness.idFactory,
-      now: harness.now,
-    });
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
     const input = {
       proposalId: "proposal-1",
       paymentMethod: "PIX" as const,
       idempotencyKey: "deposit-key-0001",
     };
 
-    const first = await useCase.execute(input);
-    const second = await useCase.execute(input);
+    const first = await useCase.execute(input, PROPOSAL_PIN);
+    await expect(useCase.execute(input)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const second = await useCase.execute(input, PROPOSAL_PIN);
 
     expect(first.duplicate).toBe(false);
     expect(second.duplicate).toBe(true);
@@ -189,24 +179,20 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
     harness.repositories.proposals.seed(
       aProposal({ status: ProposalStatus.SENT, sentAt: new Date("2026-04-01T12:00:00.000Z") }),
     );
-    const useCase = new AcceptProposalAndCreateDepositUseCase({
-      unitOfWork: harness.unitOfWork,
-      payments: harness.payments,
-      logger: harness.logger,
-      now: harness.now,
-    });
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
     await useCase.execute({
       proposalId: "proposal-1",
       paymentMethod: "PIX",
       idempotencyKey: "deposit-key-0001",
-    });
+    }, PROPOSAL_PIN);
 
     await expect(
       useCase.execute({
         proposalId: "proposal-1",
         paymentMethod: "PIX",
         idempotencyKey: "deposit-key-0002",
-      }),
+      }, PROPOSAL_PIN),
     ).rejects.toBeInstanceOf(InvalidStateTransitionError);
   });
 
@@ -219,19 +205,15 @@ describe("AcceptProposalAndCreateDepositUseCase", () => {
         depositAmount: Money.zero(),
       }),
     );
-    const useCase = new AcceptProposalAndCreateDepositUseCase({
-      unitOfWork: harness.unitOfWork,
-      payments: harness.payments,
-      logger: harness.logger,
-      now: harness.now,
-    });
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
 
     await expect(
       useCase.execute({
         proposalId: "proposal-1",
         paymentMethod: "PIX",
         idempotencyKey: "deposit-key-0001",
-      }),
+      }, PROPOSAL_PIN),
     ).rejects.toBeInstanceOf(BusinessRuleError);
   });
 });
@@ -359,9 +341,9 @@ describe("GetProposalUseCase por código público", () => {
         publicCode: "PROP-ABC123",
       }),
     );
-    const useCase = new GetProposalUseCase({ unitOfWork: harness.unitOfWork });
+    const useCase = new GetProposalUseCase(harness);
 
-    const output = await useCase.execute({ id: "prop-abc123" });
+    const output = await useCase.execute({ id: "prop-abc123" }, { pin: PROPOSAL_PIN });
 
     expect(output).toMatchObject({
       id: "proposal-1",
@@ -387,16 +369,13 @@ describe("CounterProposalUseCase", () => {
         publicCode: "PROP-ABC123",
       }),
     );
-    const useCase = new CounterProposalUseCase({
-      unitOfWork: harness.unitOfWork,
-      logger: harness.logger,
-      now: harness.now,
-    });
+    const useCase = new CounterProposalUseCase(harness);
 
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
     const output = await useCase.execute({
       publicCode: "prop-abc123",
       message: "Podemos incluir o álbum impresso no pacote?",
-    });
+    }, PROPOSAL_PIN);
 
     expect(output).toEqual({
       proposalId: "proposal-1",
@@ -407,14 +386,12 @@ describe("CounterProposalUseCase", () => {
     expect(
       harness.repositories.proposals.all()[0]?.status,
     ).toBe(ProposalStatus.COUNTER_PROPOSAL);
+    expect(harness.repositories.quoteRequests.all()[0]?.status).toBe(QuoteRequestStatus.IN_REVIEW);
   });
 
   it("rejeita mensagem curta e proposta inexistente", async () => {
     const harness = createHarness();
-    const useCase = new CounterProposalUseCase({
-      unitOfWork: harness.unitOfWork,
-      logger: harness.logger,
-    });
+    const useCase = new CounterProposalUseCase(harness);
 
     await expect(
       useCase.execute({ publicCode: "PROP-ZZZ999", message: "curta" }),
@@ -423,26 +400,23 @@ describe("CounterProposalUseCase", () => {
       useCase.execute({
         publicCode: "PROP-ZZZ999",
         message: "Mensagem detalhada de ajuste na proposta.",
-      }),
+      }, PROPOSAL_PIN),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("exige proposta enviada ou visualizada", async () => {
+  it("oculta rascunho mesmo com o PIN correto", async () => {
     const harness = createHarness();
     harness.repositories.proposals.seed(
       aProposal({ status: ProposalStatus.DRAFT, publicCode: "PROP-ABC123" }),
     );
-    const useCase = new CounterProposalUseCase({
-      unitOfWork: harness.unitOfWork,
-      logger: harness.logger,
-    });
+    const useCase = new CounterProposalUseCase(harness);
 
     await expect(
       useCase.execute({
         publicCode: "PROP-ABC123",
         message: "Mensagem detalhada de ajuste na proposta.",
-      }),
-    ).rejects.toBeInstanceOf(InvalidStateTransitionError);
+      }, PROPOSAL_PIN),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 
@@ -521,14 +495,14 @@ describe("UpdateProposalUseCase", () => {
 describe("Métricas do CRM de propostas", () => {
   it("deriva pipeline, receita, ticket médio e conversão apenas das propostas", () => {
     const metrics = computeCrmMetrics([
-      { status: ProposalStatus.DRAFT, totalCents: 100000 },
-      { status: ProposalStatus.SENT, totalCents: 500000 },
-      { status: ProposalStatus.VIEWED, totalCents: 200000 },
-      { status: ProposalStatus.COUNTER_PROPOSAL, totalCents: 300000 },
-      { status: ProposalStatus.ACCEPTED, totalCents: 400000 },
-      { status: ProposalStatus.ACCEPTED, totalCents: 600000 },
-      { status: ProposalStatus.DECLINED, totalCents: 700000 },
-      { status: ProposalStatus.EXPIRED, totalCents: 800000 },
+      { status: ProposalStatus.DRAFT, totalCents: 100000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.SENT, totalCents: 500000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.VIEWED, totalCents: 200000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.COUNTER_PROPOSAL, totalCents: 300000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.ACCEPTED, totalCents: 400000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.ACCEPTED, totalCents: 600000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.DECLINED, totalCents: 700000, expiresAt: "2030-06-01T00:00:00Z" },
+      { status: ProposalStatus.EXPIRED, totalCents: 800000, expiresAt: "2030-06-01T00:00:00Z" },
     ]);
 
     expect(metrics).toMatchObject({
@@ -550,6 +524,15 @@ describe("Métricas do CRM de propostas", () => {
       { status: ProposalStatus.EXPIRED, count: 1, totalCents: 800000 },
       { status: ProposalStatus.CANCELLED, count: 0, totalCents: 0 },
     ]);
+  });
+
+  it("trata proposta em aberto com validade passada como expirada", () => {
+    const metrics = computeCrmMetrics([
+      { status: ProposalStatus.SENT, totalCents: 70000, expiresAt: "2026-05-01T00:00:00Z" },
+      { status: ProposalStatus.SENT, totalCents: 40000, expiresAt: "2026-06-01T00:00:00Z" },
+    ], new Date("2026-05-02T00:00:00Z"));
+    expect(metrics).toMatchObject({ openCount: 1, openValueCents: 40000 });
+    expect(metrics.byStatus).toContainEqual({ status: ProposalStatus.EXPIRED, count: 1, totalCents: 70000 });
   });
 
   it("zera métricas quando não há propostas", () => {
@@ -585,9 +568,7 @@ describe("Métricas do CRM de propostas", () => {
         createdAt: new Date("2026-04-10T12:00:00.000Z"),
       }),
     );
-    const useCase = new ListAdminProposalsUseCase({
-      unitOfWork: harness.unitOfWork,
-    });
+    const useCase = new ListAdminProposalsUseCase(harness);
 
     const output = await useCase.execute();
 

@@ -8,7 +8,9 @@ import { NotFoundError } from "@/application/errors/application-error";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { toProposalItemOutput } from "./proposal-mappers";
 
-export interface GetProposalDeps {
+import { authorizeProposalClient, type ProposalAccessDeps } from "./proposal-access";
+
+export interface GetProposalDeps extends ProposalAccessDeps {
   unitOfWork: UnitOfWorkPort;
 }
 
@@ -20,7 +22,7 @@ export interface GetProposalDeps {
 export class GetProposalUseCase {
   constructor(private readonly deps: GetProposalDeps) {}
 
-  async execute(rawInput: unknown): Promise<GetProposalOutput> {
+  async execute(rawInput: unknown, access: { admin?: boolean; pin?: string } = {}): Promise<GetProposalOutput> {
     const input = getProposalInputSchema.parse(rawInput);
 
     const result = await this.deps.unitOfWork.run(async (tx) => {
@@ -31,6 +33,7 @@ export class GetProposalUseCase {
         throw new NotFoundError("Proposta");
       }
 
+      if (!access.admin) await authorizeProposalClient(proposal, access.pin, this.deps);
       const quote = await tx.quoteRequests.findById(proposal.quoteRequestId);
 
       return {

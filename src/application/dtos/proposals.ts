@@ -100,12 +100,16 @@ export const updateProposalInputSchema = z
 
 export type UpdateProposalInput = z.infer<typeof updateProposalInputSchema>;
 
-export const sendProposalInputSchema = z.object({ proposalId: idSchema });
+export const sendProposalInputSchema = z.object({
+  proposalId: idSchema,
+  issuePin: z.boolean().default(false),
+});
 
 export const sendProposalOutputSchema = z.object({
   id: z.string(),
   status: proposalStatusSchema,
   sentAt: z.iso.datetime().nullable(),
+  pin: z.string().nullable(),
 });
 
 export type SendProposalOutput = z.infer<typeof sendProposalOutputSchema>;

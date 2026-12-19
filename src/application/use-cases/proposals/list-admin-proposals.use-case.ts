@@ -8,6 +8,7 @@ import { toAdminProposal } from "./proposal-mappers";
 
 export interface ListAdminProposalsDeps {
   unitOfWork: UnitOfWorkPort;
+  now?: () => Date;
 }
 
 export class ListAdminProposalsUseCase {
@@ -20,7 +21,7 @@ export class ListAdminProposalsUseCase {
     const items = proposals.map(toAdminProposal);
     return listAdminProposalsOutputSchema.parse({
       items,
-      metrics: computeCrmMetrics(items),
+      metrics: computeCrmMetrics(items, this.deps.now?.()),
     });
   }
 }

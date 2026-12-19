@@ -4,6 +4,7 @@ import { ProposalStatus } from "@/domain/enums/proposal-status";
 interface MetricProposal {
   status: ProposalStatus;
   totalCents: number;
+  expiresAt: string;
 }
 
 const OPEN_STATUSES: readonly ProposalStatus[] = [
@@ -25,14 +26,18 @@ const DECIDED_STATUSES: readonly ProposalStatus[] = [
  */
 export function computeCrmMetrics(
   proposals: readonly MetricProposal[],
+  now = new Date(),
 ): CrmProposalMetrics {
-  const open = proposals.filter((proposal) =>
-    OPEN_STATUSES.includes(proposal.status),
+  const effective = proposals.map((proposal) =>
+    OPEN_STATUSES.includes(proposal.status) && Date.parse(proposal.expiresAt) < now.getTime()
+      ? { ...proposal, status: ProposalStatus.EXPIRED }
+      : proposal,
   );
-  const accepted = proposals.filter(
+  const open = effective.filter((proposal) => OPEN_STATUSES.includes(proposal.status));
+  const accepted = effective.filter(
     (proposal) => proposal.status === ProposalStatus.ACCEPTED,
   );
-  const decided = proposals.filter((proposal) =>
+  const decided = effective.filter((proposal) =>
     DECIDED_STATUSES.includes(proposal.status),
   );
   const openValueCents = open.reduce(
@@ -61,7 +66,7 @@ export function computeCrmMetrics(
     averageTicketCents,
     conversionRatePct,
     byStatus: Object.values(ProposalStatus).map((status) => {
-      const matching = proposals.filter(
+      const matching = effective.filter(
         (proposal) => proposal.status === status,
       );
       return {

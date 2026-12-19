@@ -107,11 +107,7 @@ describe("UpdateQuoteStatusUseCase", () => {
   it("atualiza status no CRM", async () => {
     const harness = createHarness();
     harness.repositories.quoteRequests.seed(aQuoteRequest());
-    const useCase = new UpdateQuoteStatusUseCase({
-      quoteRequests: harness.repositories.quoteRequests,
-      logger: harness.logger,
-      now: harness.now,
-    });
+    const useCase = new UpdateQuoteStatusUseCase(harness);
 
     const output = await useCase.execute({
       quoteRequestId: "quote-1",
@@ -127,10 +123,7 @@ describe("UpdateQuoteStatusUseCase", () => {
   it("rejeita salto inválido de status", async () => {
     const harness = createHarness();
     harness.repositories.quoteRequests.seed(aQuoteRequest());
-    const useCase = new UpdateQuoteStatusUseCase({
-      quoteRequests: harness.repositories.quoteRequests,
-      logger: harness.logger,
-    });
+    const useCase = new UpdateQuoteStatusUseCase(harness);
 
     await expect(
       useCase.execute({
@@ -142,10 +135,7 @@ describe("UpdateQuoteStatusUseCase", () => {
 
   it("lança NotFound quando a solicitação não existe", async () => {
     const harness = createHarness();
-    const useCase = new UpdateQuoteStatusUseCase({
-      quoteRequests: harness.repositories.quoteRequests,
-      logger: harness.logger,
-    });
+    const useCase = new UpdateQuoteStatusUseCase(harness);
 
     await expect(
       useCase.execute({

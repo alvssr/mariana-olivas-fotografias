@@ -3,13 +3,14 @@ import {
   updateQuoteStatusOutputSchema,
   type UpdateQuoteStatusOutput,
 } from "@/application/dtos/quotes";
-import { NotFoundError } from "@/application/errors/application-error";
+import { CheckoutPendingError, NotFoundError } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
-import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
+import { PROPOSAL_DEPOSIT_RESERVATION } from "../proposals/proposal-access";
 
 export interface UpdateQuoteStatusDeps {
-  quoteRequests: QuoteRequestRepository;
+  unitOfWork: UnitOfWorkPort;
   logger: LoggerPort;
   now?: () => Date;
 }
@@ -21,13 +22,21 @@ export class UpdateQuoteStatusUseCase {
     const input = updateQuoteStatusInputSchema.parse(rawInput);
     const now = this.deps.now?.() ?? new Date();
 
-    const quote = await this.deps.quoteRequests.findById(input.quoteRequestId);
-    if (!quote) {
-      throw new NotFoundError("Solicitação de orçamento");
-    }
-
-    quote.updateStatus(input.status);
-    await this.deps.quoteRequests.save(quote);
+    const quote = await this.deps.unitOfWork.run(async (tx) => {
+      let current = await tx.quoteRequests.findById(input.quoteRequestId);
+      if (current?.linkedProposalId) {
+        const proposalId = current.linkedProposalId;
+        await tx.proposals.findByIdForUpdate(proposalId);
+        if (await tx.idempotency.get(PROPOSAL_DEPOSIT_RESERVATION, proposalId)) {
+          throw new CheckoutPendingError();
+        }
+        current = await tx.quoteRequests.findById(input.quoteRequestId);
+      }
+      if (!current) throw new NotFoundError("Solicitação de orçamento");
+      current.updateStatus(input.status);
+      await tx.quoteRequests.save(current);
+      return current;
+    });
 
     this.deps.logger.info(
       "quote.status.updated",
