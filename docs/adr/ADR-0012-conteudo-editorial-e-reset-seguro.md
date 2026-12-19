@@ -45,3 +45,9 @@ A fotógrafa precisa ajustar o bloco Hero (imagem, localização, título, descr
 - (−) A home passa a consultar o banco a cada requisição (aceitável para o volume single-tenant e necessário para refletir edições imediatamente).
 - (−) Imagens externas fora dos `remotePatterns` não recebem otimização automática do Next.
 - (−) Novas tabelas de negócio devem ser adicionadas manualmente à lista `BUSINESS_TABLES` do script de reset.
+
+## Dados públicos do estúdio
+
+A migração `0012_site_content_studio_footer.sql` estende o singleton com nome, localização, e-mail e usuário do Instagram. Campos vazios continuam usando os valores padrão da vitrine, inclusive em registros criados antes da migração. A validação de entrada reutiliza Zod e o Instagram é armazenado sem o prefixo `@`.
+
+O card salva por meio do PATCH existente. O upsert do Drizzle atualiza somente as colunas enviadas, preservando alterações independentes feitas por outras sessões administrativas. A separação entre validação, persistência e apresentação segue a regra de dependência de *Clean Architecture* (Martin, 2017). A validação de formato por lista de caracteres segue o princípio de validação positiva do OWASP *Input Validation Cheat Sheet*. A vitrine lê os dados por requisição e compartilha essa leitura entre os componentes públicos.

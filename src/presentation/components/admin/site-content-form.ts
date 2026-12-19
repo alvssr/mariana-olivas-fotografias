@@ -1,4 +1,10 @@
-import type { SiteContentOutput } from "@/application/dtos/site-content";
+import {
+  instagramHandleSchema,
+  studioDetailsSchema,
+  type SiteContentOutput,
+} from "@/application/dtos/site-content";
+import { DEFAULT_SITE_CONTENT } from "@/application/use-cases/site-content/site-content-defaults";
+import type { z } from "zod";
 import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
 import { isValidContentImageUrl } from "./content-manager-helpers";
 
@@ -116,4 +122,30 @@ export function validateSiteContentForm(values: SiteContentFormState) {
       aboutDescription,
     },
   } as const;
+}
+
+export type StudioDetailsFormState = z.input<typeof studioDetailsSchema>;
+
+export function studioDetailsFormFromContent(
+  { studio }: SiteContentOutput,
+): StudioDetailsFormState {
+  return {
+    studioName: studio.name,
+    studioLocation: studio.location,
+    studioEmail: studio.email,
+    instagramHandle: studio.instagramHandle,
+  };
+}
+
+export function validateStudioDetailsForm(values: StudioDetailsFormState) {
+  const result = studioDetailsSchema.safeParse(values);
+  return result.success
+    ? { payload: result.data }
+    : { error: result.error.issues[0].message };
+}
+
+export function instagramLinkPreview(value: string): string | null {
+  const handle = instagramHandleSchema.safeParse(value);
+  if (!handle.success) return null;
+  return `https://instagram.com/${handle.data || DEFAULT_SITE_CONTENT.studio.instagramHandle}`;
 }

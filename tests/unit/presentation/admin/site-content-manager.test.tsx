@@ -76,3 +76,53 @@ it.each([
     vi.unstubAllGlobals();
   }
 });
+
+it("só envia o PATCH de rodapé após confirmar e preserva o rascunho do Hero", async () => {
+  const content = defaultSiteContent();
+  const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+    expect(path).toBe("/api/admin/site-content");
+    if (init?.method === "PATCH") {
+      expect(JSON.parse(String(init.body))).toEqual({
+        studioName: content.studio.name,
+        studioLocation: content.studio.location,
+        studioEmail: content.studio.email,
+        instagramHandle: "estudio.luz",
+      });
+      return Response.json({ ...content, studio: { ...content.studio, instagramHandle: "estudio.luz" } });
+    }
+    return Response.json(content);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+
+  try {
+    await act(async () => root.render(<SiteContentManager />));
+    const instagram = container.querySelector<HTMLInputElement>('[name="instagram-handle"]')!;
+    const hero = container.querySelector<HTMLInputElement>('[name="hero-title"]')!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setValue.call(hero, "Rascunho do Hero");
+      hero.dispatchEvent(new Event("input", { bubbles: true }));
+      setValue.call(instagram, "@estudio.luz");
+      instagram.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("https://instagram.com/estudio.luz");
+
+    await act(async () => instagram.form!.requestSubmit());
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Salvar rodapé");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => clickDialogButton(container, "Cancelar"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => instagram.form!.requestSubmit());
+    await act(async () => clickDialogButton(container, "Confirmar"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(instagram.value).toBe("estudio.luz");
+    expect(hero.value).toBe("Rascunho do Hero");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

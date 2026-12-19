@@ -461,6 +461,10 @@ export function siteContentToRow(content: SiteContent): SiteContentRow {
     aboutImageUrl: content.aboutImageUrl,
     aboutImageAlt: content.aboutImageAlt,
     aboutDescription: content.aboutDescription,
+    studioName: content.studioName,
+    studioLocation: content.studioLocation,
+    studioEmail: content.studioEmail,
+    instagramHandle: content.instagramHandle,
     updatedAt: content.updatedAt,
   };
 }
@@ -478,6 +482,10 @@ export function siteContentFromRow(row: SiteContentRow): SiteContent {
     aboutImageUrl: row.aboutImageUrl ?? null,
     aboutImageAlt: row.aboutImageAlt,
     aboutDescription: row.aboutDescription,
+    studioName: row.studioName,
+    studioLocation: row.studioLocation,
+    studioEmail: row.studioEmail,
+    instagramHandle: row.instagramHandle,
     updatedAt: row.updatedAt,
   });
 }

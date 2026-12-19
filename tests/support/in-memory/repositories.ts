@@ -871,8 +871,8 @@ export class InMemorySiteContentRepository
   }
 
   async updateDetails(changes: SiteContentDetailsUpdate, updatedAt: Date): Promise<SiteContent> {
-    const content = this.item ?? SiteContent.create();
-    content.updateDetails(changes, updatedAt);
+    const content = this.item ?? SiteContent.create({ ...changes, updatedAt });
+    if (this.item) content.updateDetails(changes, updatedAt);
     this.item = content;
     return content;
   }

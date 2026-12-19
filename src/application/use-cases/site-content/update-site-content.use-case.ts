@@ -14,7 +14,7 @@ export interface UpdateSiteContentDeps {
 }
 
 /**
- * Atualiza o conteúdo editorial único da vitrine (Hero e Sobre). Campos
+ * Atualiza apenas os campos enviados do conteúdo da vitrine. Campos
  * vazios persistem como override vazio e voltam a usar o fallback padrão.
  */
 export class UpdateSiteContentUseCase {

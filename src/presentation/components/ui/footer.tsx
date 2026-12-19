@@ -1,4 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import type { SiteContentOutput } from "@/application/dtos/site-content";
+import { DEFAULT_SITE_CONTENT } from "@/application/use-cases/site-content/site-content-defaults";
+import { loadPublicSiteContent } from "@/presentation/http/load-public-site-content";
 
 const FOOTER_LINKS = [
   { label: "Portfólio", href: "/portfolio" },
@@ -10,14 +14,30 @@ const FOOTER_LINKS = [
 
 export function Footer() {
   return (
+    <Suspense fallback={<FooterContent studio={DEFAULT_SITE_CONTENT.studio} />}>
+      <PublicFooterContent />
+    </Suspense>
+  );
+}
+
+async function PublicFooterContent() {
+  const { studio } = await loadPublicSiteContent();
+  return <FooterContent studio={studio} />;
+}
+
+function FooterContent({ studio }: { studio: SiteContentOutput["studio"] }) {
+  return (
     <footer className="border-t border-border bg-surface py-8">
       <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-6 px-5 md:flex-row md:items-center md:px-8 lg:px-12">
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
           <span className="font-headline text-headline-sm text-on-surface">
-            Mariana Olivas Fotografias
+            {studio.name}
           </span>
           <span className="font-body text-body-sm text-on-surface-muted">
-            Estúdio em Pinheiros, São Paulo · contato@marianaolivas.com.br
+            {studio.location} ·{" "}
+            <a href={`mailto:${studio.email}`} className="break-all hover:text-primary">
+              {studio.email}
+            </a>
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-4 md:gap-6">
@@ -30,9 +50,12 @@ export function Footer() {
               {link.label}
             </Link>
           ))}
-          <span className="font-body text-body-sm text-on-surface-muted">
-            @marianaolivasfoto
-          </span>
+          <a
+            href={`https://instagram.com/${studio.instagramHandle}`}
+            className="font-body text-body-sm text-on-surface-muted hover:text-primary"
+          >
+            {`@${studio.instagramHandle}`}
+          </a>
         </div>
       </div>
     </footer>

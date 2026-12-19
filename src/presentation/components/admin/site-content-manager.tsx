@@ -12,6 +12,7 @@ import {
   siteContentSchema,
   type UpdateSiteContentInput,
 } from "@/application/dtos/site-content";
+import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -20,9 +21,13 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import {
+  instagramLinkPreview,
   siteContentFormFromContent,
+  studioDetailsFormFromContent,
   validateSiteContentForm,
+  validateStudioDetailsForm,
   type SiteContentFormState,
+  type StudioDetailsFormState,
 } from "./site-content-form";
 import {
   ContentUploadError,
@@ -44,6 +49,13 @@ const EMPTY_FORM: SiteContentFormState = {
   aboutDescription: "",
 };
 
+const EMPTY_STUDIO_FORM: StudioDetailsFormState = {
+  studioName: "",
+  studioLocation: "",
+  studioEmail: "",
+  instagramHandle: "",
+};
+
 async function errorMessage(response: Response, fallback: string) {
   const payload = (await response.json().catch(() => null)) as {
     message?: string;
@@ -56,6 +68,7 @@ type UploadField = "heroImageUrl" | "aboutImageUrl";
 export function SiteContentManager() {
   const router = useRouter();
   const [form, setForm] = useState<SiteContentFormState>(EMPTY_FORM);
+  const [studioForm, setStudioForm] = useState(EMPTY_STUDIO_FORM);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<UploadField | null>(
@@ -65,6 +78,7 @@ export function SiteContentManager() {
   const [notice, setNotice] = useState<string | null>(null);
   const confirmation = useConfirmDialog();
 
+  const instagramLink = instagramLinkPreview(studioForm.instagramHandle);
   const busy = saving || uploadingField !== null || confirmation.loading;
 
   const handleUnauthorized = useCallback(() => {
@@ -97,7 +111,10 @@ export function SiteContentManager() {
       try {
         const content = await fetchContent();
         if (!active) return;
-        if (content) setForm(siteContentFormFromContent(content));
+        if (content) {
+          setForm(siteContentFormFromContent(content));
+          setStudioForm(studioDetailsFormFromContent(content));
+        }
         setLoading(false);
       } catch (cause) {
         if (!active) return;
@@ -187,9 +204,25 @@ export function SiteContentManager() {
     });
   }
 
+  function saveStudio(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { error, payload } = validateStudioDetailsForm(studioForm);
+    if (!payload) {
+      setError(error ?? "Revise os dados do estúdio.");
+      return;
+    }
+
+    confirmation.ask({
+      title: "Salvar rodapé e informações do estúdio?",
+      description: "As alterações serão exibidas na vitrine pública.",
+      tone: "primary",
+      action: () => performSave(payload, "studio"),
+    });
+  }
+
   async function performSave(
     payload: UpdateSiteContentInput,
-    imageField?: UploadField,
+    section?: UploadField | "studio",
   ) {
     setSaving(true);
     setError(null);
@@ -213,17 +246,17 @@ export function SiteContentManager() {
         );
         return;
       }
-      const saved = siteContentFormFromContent(
-        siteContentSchema.parse(await response.json()),
-      );
-      if (imageField) {
-        if (saved[imageField] !== payload[imageField]) {
+      const content = siteContentSchema.parse(await response.json());
+      if (section === "studio") {
+        setStudioForm(studioDetailsFormFromContent(content));
+      } else {
+        const saved = siteContentFormFromContent(content);
+        if (section && saved[section] !== payload[section]) {
           setError("O servidor não confirmou a nova imagem da vitrine.");
           return;
         }
-        updateField(imageField, saved[imageField]);
-      } else {
-        setForm(saved);
+        if (section) updateField(section, saved[section]);
+        else setForm(saved);
       }
       setNotice("Conteúdo da vitrine atualizado.");
       router.refresh();
@@ -235,7 +268,7 @@ export function SiteContentManager() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] p-5 md:p-8">
+    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-gutter-xl p-5 md:p-8">
       {error ? <Alert tone="error">{error}</Alert> : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
 
@@ -463,6 +496,68 @@ export function SiteContentManager() {
               Salvar conteúdo da vitrine
             </Button>
           </div>
+        </form>
+      )}
+
+      {!loading && (
+        <form onSubmit={saveStudio}>
+          <fieldset disabled={busy}>
+            <Card className="flex flex-col gap-gutter-md p-gutter-lg">
+              <header className="border-b border-border pb-gutter-md">
+                <h2 className="font-title text-title-md text-on-surface">
+                  Rodapé &amp; Informações do Estúdio
+                </h2>
+                <p className="font-body text-body-sm text-on-surface-muted">
+                  Campos em branco usam os valores padrão da vitrine.
+                </p>
+              </header>
+              <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2">
+                <Input
+                  label="Nome do estúdio"
+                  name="studio-name"
+                  maxLength={SITE_CONTENT_LIMITS.studioName}
+                  value={studioForm.studioName}
+                  onChange={(event) =>
+                    setStudioForm({ ...studioForm, studioName: event.target.value })
+                  }
+                />
+                <Input
+                  label="Localização"
+                  name="studio-location"
+                  maxLength={SITE_CONTENT_LIMITS.studioLocation}
+                  value={studioForm.studioLocation}
+                  onChange={(event) =>
+                    setStudioForm({ ...studioForm, studioLocation: event.target.value })
+                  }
+                />
+                <Input
+                  label="E-mail"
+                  name="studio-email"
+                  type="email"
+                  maxLength={SITE_CONTENT_LIMITS.studioEmail}
+                  value={studioForm.studioEmail}
+                  onChange={(event) =>
+                    setStudioForm({ ...studioForm, studioEmail: event.target.value })
+                  }
+                />
+                <Input
+                  label="@ do Instagram"
+                  name="instagram-handle"
+                  maxLength={SITE_CONTENT_LIMITS.instagramHandle + 1}
+                  value={studioForm.instagramHandle}
+                  onChange={(event) =>
+                    setStudioForm({ ...studioForm, instagramHandle: event.target.value })
+                  }
+                  hint={instagramLink ?? "Use letras, números, pontos ou sublinhados."}
+                />
+              </div>
+              <div className="flex justify-end">
+                <Button type="submit" size="lg" loading={saving} disabled={busy}>
+                  Salvar rodapé e estúdio
+                </Button>
+              </div>
+            </Card>
+          </fieldset>
         </form>
       )}
 

@@ -24,4 +24,10 @@ export const DEFAULT_SITE_CONTENT = {
     description:
       "O estúdio nasceu da vontade de fotografar sem pressa. Cada encontro é conduzido com escuta, direção gentil e respeito ao ritmo de quem está diante da câmera.\n\nTrabalhamos com luz natural e uma paleta editorial atemporal, criando imagens que permanecem — no álbum, na parede e na memória.",
   },
+  studio: {
+    name: "Mariana Olivas Fotografias",
+    location: "Estúdio em Pinheiros, São Paulo",
+    email: "contato@marianaolivas.com.br",
+    instagramHandle: "marianaolivasfoto",
+  },
 } as const;

@@ -339,6 +339,10 @@ export const siteContent = pgTable("site_content", {
   aboutImageUrl: text("about_image_url"),
   aboutImageAlt: text("about_image_alt").notNull().default(""),
   aboutDescription: text("about_description").notNull().default(""),
+  studioName: text("studio_name").notNull().default(""),
+  studioLocation: text("studio_location").notNull().default(""),
+  studioEmail: text("studio_email").notNull().default(""),
+  instagramHandle: text("instagram_handle").notNull().default(""),
   updatedAt: timestamp("updated_at", {
     withTimezone: true,
     mode: "date",

@@ -23,13 +23,10 @@ describe.runIf(Boolean(connectionString))(
       await client.query("BEGIN");
       await client.query(`CREATE SCHEMA ${namespace}`);
       await client.query(`SET LOCAL search_path TO ${namespace}`);
-      const migration = await readFile(
-        new URL("../../drizzle/0009_site_content.sql", import.meta.url),
-        "utf8",
-      );
-      await client.query(
-        migration.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""),
-      );
+      for (const path of ["0009_site_content.sql", "0012_site_content_studio_footer.sql"]) {
+        const migration = await readFile(new URL(`../../drizzle/${path}`, import.meta.url), "utf8");
+        await client.query(migration.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""));
+      }
       db = drizzle(client, { schema });
     });
 
@@ -49,14 +46,24 @@ describe.runIf(Boolean(connectionString))(
         id: "site",
         heroTitle: "Título inicial",
         aboutDescription: "Sobre inicial",
+        studioName: "",
+        instagramHandle: "",
         updatedAt: FIXED_NOW,
       });
 
       const updatedAt = new Date(FIXED_NOW.getTime() + 60_000);
       const heroImageUrl = "/api/media/site/uploads/new-hero.jpg";
       const aboutImageUrl = "/api/media/site/uploads/new-about.jpg";
-      const saved = await repository.updateDetails({ heroImageUrl, aboutImageUrl }, updatedAt);
+      await repository.updateDetails({ heroImageUrl, aboutImageUrl }, updatedAt);
+      const studioDetails = {
+        studioName: "Estúdio Luz",
+        studioLocation: "Cuiabá, MT",
+        studioEmail: "oi@estudioluz.com.br",
+        instagramHandle: "estudio.luz",
+      };
+      const saved = await repository.updateDetails(studioDetails, updatedAt);
       const expected = {
+        ...studioDetails,
         id: "site",
         heroTitle: "Título inicial",
         heroImageUrl,

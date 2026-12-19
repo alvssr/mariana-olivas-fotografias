@@ -8,7 +8,7 @@ export interface GetPublicSiteContentDeps {
 
 /**
  * Entrega o conteúdo da vitrine com fallback para os valores atuais,
- * pronto para renderização pública (Hero e seção Sobre).
+ * pronto para renderização pública.
  */
 export class GetPublicSiteContentUseCase {
   constructor(private readonly deps: GetPublicSiteContentDeps) {}

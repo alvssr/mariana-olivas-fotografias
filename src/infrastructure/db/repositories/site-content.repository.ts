@@ -22,6 +22,7 @@ export class DrizzleSiteContentRepository implements SiteContentRepository {
     updatedAt: Date,
   ): Promise<SiteContent> {
     const row = siteContentToRow(SiteContent.create({ ...changes, updatedAt }));
+    // No conflito, preserve as colunas omitidas, inclusive em edições concorrentes.
     const changedFields = (Object.keys(changes) as (keyof SiteContentDetailsUpdate)[])
       .filter((key) => changes[key] !== undefined);
     const [saved] = await this.db

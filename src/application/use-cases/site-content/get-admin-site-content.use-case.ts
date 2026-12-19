@@ -8,7 +8,7 @@ export interface GetAdminSiteContentDeps {
 
 /**
  * Carrega o conteúdo editorial vigente (já com fallback aplicado) para
- * preencher o formulário administrativo de Sobre e Hero.
+ * preencher o formulário administrativo da vitrine.
  */
 export class GetAdminSiteContentUseCase {
   constructor(private readonly deps: GetAdminSiteContentDeps) {}

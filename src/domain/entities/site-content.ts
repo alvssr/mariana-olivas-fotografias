@@ -2,7 +2,7 @@ import { ValidationError } from "../errors/domain-error";
 import { requireValidDate } from "./validation";
 
 /**
- * Conteúdo editorial editável da vitrine (bloco Hero e seção Sobre).
+ * Conteúdo editável da vitrine e dados públicos do estúdio.
  * Campos de texto vazios representam "usar o valor padrão atual" — o
  * fallback é resolvido na camada de aplicação (ADR-0011 / RFC editorial).
  */
@@ -16,6 +16,10 @@ export const SITE_CONTENT_LIMITS = {
   aboutDescription: 2000,
   imageAlt: 200,
   imageUrl: 2048,
+  studioName: 120,
+  studioLocation: 160,
+  studioEmail: 254,
+  instagramHandle: 30,
 } as const;
 
 export interface SiteContentProps {
@@ -30,6 +34,10 @@ export interface SiteContentProps {
   aboutImageUrl?: string | null;
   aboutImageAlt?: string;
   aboutDescription?: string;
+  studioName?: string;
+  studioLocation?: string;
+  studioEmail?: string;
+  instagramHandle?: string;
   updatedAt?: Date;
 }
 
@@ -44,6 +52,10 @@ export interface SiteContentDetailsUpdate {
   aboutImageUrl?: string | null;
   aboutImageAlt?: string;
   aboutDescription?: string;
+  studioName?: string;
+  studioLocation?: string;
+  studioEmail?: string;
+  instagramHandle?: string;
 }
 
 function normalizeText(
@@ -94,6 +106,10 @@ export class SiteContent {
   private aboutImageUrlValue: string | null;
   private aboutImageAltValue: string;
   private aboutDescriptionValue: string;
+  private studioNameValue: string;
+  private studioLocationValue: string;
+  private studioEmailValue: string;
+  private instagramHandleValue: string;
   private updatedAtValue: Date;
 
   private constructor(props: SiteContentProps) {
@@ -146,6 +162,10 @@ export class SiteContent {
       "Descrição do Sobre",
       SITE_CONTENT_LIMITS.aboutDescription,
     );
+    this.studioNameValue = normalizeText(props.studioName, "Nome do estúdio", SITE_CONTENT_LIMITS.studioName);
+    this.studioLocationValue = normalizeText(props.studioLocation, "Localização do estúdio", SITE_CONTENT_LIMITS.studioLocation);
+    this.studioEmailValue = normalizeText(props.studioEmail, "E-mail do estúdio", SITE_CONTENT_LIMITS.studioEmail);
+    this.instagramHandleValue = normalizeText(props.instagramHandle, "Usuário do Instagram", SITE_CONTENT_LIMITS.instagramHandle);
     this.updatedAtValue = requireValidDate(
       props.updatedAt ?? new Date(),
       "Data de atualização",
@@ -198,6 +218,22 @@ export class SiteContent {
 
   get aboutDescription(): string {
     return this.aboutDescriptionValue;
+  }
+
+  get studioName(): string {
+    return this.studioNameValue;
+  }
+
+  get studioLocation(): string {
+    return this.studioLocationValue;
+  }
+
+  get studioEmail(): string {
+    return this.studioEmailValue;
+  }
+
+  get instagramHandle(): string {
+    return this.instagramHandleValue;
   }
 
   get updatedAt(): Date {
@@ -272,6 +308,18 @@ export class SiteContent {
         "Descrição do Sobre",
         SITE_CONTENT_LIMITS.aboutDescription,
       );
+    }
+    if (changes.studioName !== undefined) {
+      this.studioNameValue = normalizeText(changes.studioName, "Nome do estúdio", SITE_CONTENT_LIMITS.studioName);
+    }
+    if (changes.studioLocation !== undefined) {
+      this.studioLocationValue = normalizeText(changes.studioLocation, "Localização do estúdio", SITE_CONTENT_LIMITS.studioLocation);
+    }
+    if (changes.studioEmail !== undefined) {
+      this.studioEmailValue = normalizeText(changes.studioEmail, "E-mail do estúdio", SITE_CONTENT_LIMITS.studioEmail);
+    }
+    if (changes.instagramHandle !== undefined) {
+      this.instagramHandleValue = normalizeText(changes.instagramHandle, "Usuário do Instagram", SITE_CONTENT_LIMITS.instagramHandle);
     }
     this.updatedAtValue = requireValidDate(at, "Data de atualização");
   }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
+import { updateSiteContentInputSchema } from "@/application/dtos/site-content";
+import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
 import { GetAdminSiteContentUseCase } from "@/application/use-cases/site-content/get-admin-site-content.use-case";
 import { GetPublicSiteContentUseCase } from "@/application/use-cases/site-content/get-public-site-content.use-case";
 import { UpdateSiteContentUseCase } from "@/application/use-cases/site-content/update-site-content.use-case";
@@ -36,6 +38,7 @@ describe("conteúdo da vitrine (Hero e Sobre)", () => {
         imageAlt: DEFAULT_SITE_CONTENT.about.imageAlt,
         description: DEFAULT_SITE_CONTENT.about.description,
       },
+      studio: DEFAULT_SITE_CONTENT.studio,
       updatedAt: null,
     });
   });
@@ -73,6 +76,7 @@ describe("conteúdo da vitrine (Hero e Sobre)", () => {
         imageAlt: "Retrato da fotógrafa no estúdio",
         description: "Primeiro parágrafo do Sobre.\n\nSegundo parágrafo do Sobre.",
       },
+      studio: DEFAULT_SITE_CONTENT.studio,
       updatedAt: harness.now().toISOString(),
     });
 
@@ -111,6 +115,35 @@ describe("conteúdo da vitrine (Hero e Sobre)", () => {
     expect(cleared.hero.title).toBe(DEFAULT_SITE_CONTENT.hero.title);
     expect(cleared.hero.imageUrl).toBe(DEFAULT_SITE_CONTENT.hero.imageUrl);
     expect(cleared.about.imageUrl).toBe(DEFAULT_SITE_CONTENT.about.imageUrl);
+  });
+
+  it.each(["estudio.foto", "  @estudio.foto  "])("normaliza o Instagram %s", (instagramHandle) => {
+    expect(updateSiteContentInputSchema.parse({ instagramHandle })).toEqual({
+      instagramHandle: "estudio.foto",
+    });
+  });
+
+  it.each([
+    { studioName: "x".repeat(SITE_CONTENT_LIMITS.studioName + 1) },
+    { studioLocation: "x".repeat(SITE_CONTENT_LIMITS.studioLocation + 1) },
+    { studioEmail: "sem-arroba" },
+    { instagramHandle: "x".repeat(SITE_CONTENT_LIMITS.instagramHandle + 1) },
+    { instagramHandle: "@@estudio" },
+    { instagramHandle: "@" },
+    { instagramHandle: "estudio/redirect" },
+    { instagramHandle: ".." },
+  ])("rejeita dados do estúdio inválidos %j", (input) => {
+    expect(updateSiteContentInputSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("aplica fallback por campo após limpar uma personalização", async () => {
+    const { deps } = setup();
+    const update = new UpdateSiteContentUseCase(deps);
+    await update.execute({ studioName: "Estúdio novo", studioEmail: "foto@example.com" });
+
+    const saved = await update.execute({ studioEmail: "  " });
+
+    expect(saved.studio).toEqual({ ...DEFAULT_SITE_CONTENT.studio, name: "Estúdio novo" });
   });
 
   it("rejeita payload vazio, URLs inválidas e textos acima do limite", async () => {

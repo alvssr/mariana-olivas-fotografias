@@ -1,12 +1,5 @@
 import Image from "next/image";
-import { connection } from "next/server";
 import { Suspense } from "react";
-import type { SiteContentOutput } from "@/application/dtos/site-content";
-import {
-  defaultSiteContent,
-  GetPublicSiteContentUseCase,
-} from "@/application/use-cases/site-content";
-import { getContainer } from "@/infrastructure/composition/container";
 import {
   PROCESS_STEPS,
   shouldBypassImageOptimization,
@@ -19,16 +12,7 @@ import { ButtonLink } from "@/presentation/components/ui/button";
 import { cn } from "@/presentation/components/ui/cn";
 import { Footer } from "@/presentation/components/ui/footer";
 import { Header } from "@/presentation/components/ui/header";
-
-async function loadSiteContent(): Promise<SiteContentOutput> {
-  try {
-    await connection();
-    return await new GetPublicSiteContentUseCase(getContainer()).execute();
-  } catch {
-    // Vitrine nunca deve quebrar por indisponibilidade do conteúdo editorial.
-    return defaultSiteContent();
-  }
-}
+import { loadPublicSiteContent } from "@/presentation/http/load-public-site-content";
 
 function splitParagraphs(text: string): string[] {
   return text
@@ -58,7 +42,7 @@ export default function Home() {
 }
 
 async function HomeMain() {
-  const content = await loadSiteContent();
+  const content = await loadPublicSiteContent();
   const aboutParagraphs = splitParagraphs(content.about.description);
 
   return (

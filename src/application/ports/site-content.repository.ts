@@ -1,7 +1,7 @@
 import type { SiteContent, SiteContentDetailsUpdate } from "@/domain/entities/site-content";
 
 /**
- * Conteúdo editorial único da vitrine (Hero + Sobre). Retorna `null`
+ * Conteúdo editorial único da vitrine e dados públicos do estúdio. Retorna `null`
  * enquanto a fotógrafa ainda não personalizou, permitindo fallback.
  */
 export interface SiteContentRepository {

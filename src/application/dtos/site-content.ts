@@ -6,6 +6,37 @@ const nullableImageUrlSchema = z
   .union([contentImageUrlSchema, z.literal(""), z.null()])
   .transform((value) => (value ? value : null));
 
+const studioNameSchema = z
+  .string()
+  .trim()
+  .max(SITE_CONTENT_LIMITS.studioName, "Nome do estúdio muito longo.");
+const studioLocationSchema = z
+  .string()
+  .trim()
+  .max(SITE_CONTENT_LIMITS.studioLocation, "Localização do estúdio muito longa.");
+const studioEmailSchema = z
+  .string()
+  .trim()
+  .max(SITE_CONTENT_LIMITS.studioEmail, "E-mail muito longo.")
+  .pipe(z.union([z.literal(""), z.email()], { error: "Informe um e-mail válido." }));
+
+export const instagramHandleSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^(?:@?[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*)?$/,
+    "Informe um usuário válido do Instagram.",
+  )
+  .transform((value) => value.replace(/^@/, ""))
+  .pipe(z.string().max(SITE_CONTENT_LIMITS.instagramHandle, "Usuário do Instagram muito longo."));
+
+export const studioDetailsSchema = z.object({
+  studioName: studioNameSchema,
+  studioLocation: studioLocationSchema,
+  studioEmail: studioEmailSchema,
+  instagramHandle: instagramHandleSchema,
+});
+
 /**
  * Conteúdo público resolvido da vitrine (com fallback aplicado) e também
  * usado no formulário administrativo para exibir os valores vigentes.
@@ -25,6 +56,12 @@ export const siteContentSchema = z.object({
     imageAlt: z.string().max(SITE_CONTENT_LIMITS.imageAlt),
     description: z.string().max(SITE_CONTENT_LIMITS.aboutDescription),
   }),
+  studio: z.object({
+    name: studioNameSchema,
+    location: studioLocationSchema,
+    email: studioEmailSchema,
+    instagramHandle: instagramHandleSchema,
+  }),
   updatedAt: z.iso.datetime().nullable(),
 });
 
@@ -32,6 +69,7 @@ export type SiteContentOutput = z.infer<typeof siteContentSchema>;
 
 export const updateSiteContentInputSchema = z
   .object({
+    ...studioDetailsSchema.partial().shape,
     heroImageUrl: nullableImageUrlSchema.optional(),
     heroImageAlt: z
       .string()
@@ -76,17 +114,7 @@ export const updateSiteContentInputSchema = z
       .optional(),
   })
   .refine(
-    (value) =>
-      value.heroImageUrl !== undefined ||
-      value.heroImageAlt !== undefined ||
-      value.heroKicker !== undefined ||
-      value.heroTitle !== undefined ||
-      value.heroDescription !== undefined ||
-      value.heroPrimaryCtaLabel !== undefined ||
-      value.heroSecondaryCtaLabel !== undefined ||
-      value.aboutImageUrl !== undefined ||
-      value.aboutImageAlt !== undefined ||
-      value.aboutDescription !== undefined,
+    (value) => Object.values(value).some((field) => field !== undefined),
     { message: "Informe ao menos um campo para atualizar." },
   );
 

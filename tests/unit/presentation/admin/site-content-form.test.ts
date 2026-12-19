@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  instagramLinkPreview,
   siteContentFormFromContent,
+  validateStudioDetailsForm,
   validateSiteContentForm,
 } from "@/presentation/components/admin/site-content-form";
 
@@ -33,6 +35,12 @@ describe("formulário de Sobre e Hero", () => {
         imageUrl: "/api/media/site/uploads/sobre.jpg",
         imageAlt: "Sobre alt",
         description: "Sobre",
+      },
+      studio: {
+        name: "Estúdio Luz",
+        location: "Cuiabá, MT",
+        email: "oi@estudioluz.com.br",
+        instagramHandle: "estudio.luz",
       },
       updatedAt: "2026-05-01T12:00:00.000Z",
     });
@@ -88,4 +96,19 @@ describe("formulário de Sobre e Hero", () => {
       validateSiteContentForm({ ...baseForm, heroTitle: "x".repeat(301) }),
     ).toMatchObject({ error: expect.stringContaining("título") });
   });
+});
+
+it("normaliza os dados do estúdio e usa o mesmo usuário na prévia do link", () => {
+  const form = {
+    studioName: "  Estúdio Luz  ",
+    studioLocation: "Cuiabá, MT",
+    studioEmail: "oi@estudioluz.com.br",
+    instagramHandle: " @estudio.luz ",
+  };
+  expect(validateStudioDetailsForm(form)).toEqual({
+    payload: { ...form, studioName: "Estúdio Luz", instagramHandle: "estudio.luz" },
+  });
+  expect(instagramLinkPreview(form.instagramHandle)).toBe("https://instagram.com/estudio.luz");
+  expect(instagramLinkPreview("")).toBe("https://instagram.com/marianaolivasfoto");
+  expect(instagramLinkPreview("https://example.com")).toBeNull();
 });

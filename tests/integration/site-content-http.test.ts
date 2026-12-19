@@ -88,6 +88,7 @@ it("expõe o conteúdo público com fallback e depois reflete o que foi editado"
       imageAlt: DEFAULT_SITE_CONTENT.about.imageAlt,
       description: DEFAULT_SITE_CONTENT.about.description,
     },
+    studio: DEFAULT_SITE_CONTENT.studio,
     updatedAt: null,
   });
 
@@ -212,6 +213,50 @@ it("devolve as fotos trocadas no PATCH e recarrega Admin, API pública e Home", 
   expect(html).toContain(`src="${aboutImageUrl}"`);
   expect(html).not.toContain(initial.hero.imageUrl);
   expect(html).not.toContain(initial.about.imageUrl);
+});
+
+it("atualiza somente os dados do estúdio e renderiza os contatos no rodapé", async () => {
+  h.repositories.siteContent.seed(aSiteContent({
+    heroTitle: "Hero personalizado",
+    aboutDescription: "Sobre personalizado",
+  }));
+  const renderHome = async () => {
+    const stream = await renderToReadableStream(createElement(Home));
+    await stream.allReady;
+    return new Response(stream).text();
+  };
+  const defaultHtml = await renderHome();
+  expect(defaultHtml).toContain('href="https://instagram.com/marianaolivasfoto"');
+  expect(defaultHtml).toContain("Estúdio em Pinheiros, São Paulo");
+
+  const headers = { authorization: `Bearer ${await adminToken()}` };
+  const updated = await updateSiteContent(patch({
+    studioName: "Estúdio Luz",
+    studioLocation: "Cuiabá, MT",
+    studioEmail: "  oi@estudioluz.com.br  ",
+    instagramHandle: "  @estudio.luz  ",
+  }, headers));
+  expect(updated.status).toBe(200);
+  const body = await updated.json();
+  expect(body).toMatchObject({
+    hero: { title: "Hero personalizado" },
+    about: { description: "Sobre personalizado" },
+    studio: {
+      name: "Estúdio Luz",
+      location: "Cuiabá, MT",
+      email: "oi@estudioluz.com.br",
+      instagramHandle: "estudio.luz",
+    },
+  });
+  const publicView = await publicSiteContent(new Request("https://studio.test/api/site-content"));
+  expect(await publicView.json()).toEqual(body);
+
+  const footer = (await renderHome()).match(/<footer[\s\S]*?<\/footer>/)?.[0];
+  expect(footer).toContain("Estúdio Luz");
+  expect(footer).toContain("Cuiabá, MT");
+  expect(footer).toContain('href="mailto:oi@estudioluz.com.br"');
+  expect(footer).toContain('href="https://instagram.com/estudio.luz"');
+  expect(footer).toContain(">@estudio.luz</a>");
 });
 
 it("retorna 400 para payload vazio ou imagem inválida", async () => {

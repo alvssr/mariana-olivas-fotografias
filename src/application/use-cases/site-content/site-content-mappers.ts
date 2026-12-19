@@ -71,6 +71,15 @@ export function resolveSiteContent(
         DEFAULT_SITE_CONTENT.about.description,
       ),
     },
+    studio: {
+      name: textOrFallback(content?.studioName, DEFAULT_SITE_CONTENT.studio.name),
+      location: textOrFallback(content?.studioLocation, DEFAULT_SITE_CONTENT.studio.location),
+      email: textOrFallback(content?.studioEmail, DEFAULT_SITE_CONTENT.studio.email),
+      instagramHandle: textOrFallback(
+        content?.instagramHandle,
+        DEFAULT_SITE_CONTENT.studio.instagramHandle,
+      ),
+    },
     updatedAt: content ? content.updatedAt.toISOString() : null,
   });
 }

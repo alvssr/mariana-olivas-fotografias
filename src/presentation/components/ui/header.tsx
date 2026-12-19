@@ -1,145 +1,21 @@
-"use client";
+import { Suspense } from "react";
+import { DEFAULT_SITE_CONTENT } from "@/application/use-cases/site-content/site-content-defaults";
+import { loadPublicSiteContent } from "@/presentation/http/load-public-site-content";
+import { HeaderNavigation } from "./header-navigation";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { ButtonLink } from "./button";
-import { cn } from "./cn";
-
-const NAV_ITEMS = [
-  { label: "Portfólio", href: "/portfolio" },
-  { label: "Como funciona", href: "/#como-funciona" },
-  { label: "Depoimentos", href: "/#depoimentos" },
-  { label: "Sobre", href: "/#sobre" },
-  { label: "Galeria", href: "/galeria" },
-] as const;
-
-function MenuIcon() {
-  return (
-    <svg
-      className="size-5"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="M4 7h16M4 12h16M4 17h16" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg
-      className="size-5"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
-  );
+async function StudioName() {
+  const { studio } = await loadPublicSiteContent();
+  return studio.name;
 }
 
 export function Header() {
-  const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  const isActive = (href: string) =>
-    (href === "/portfolio" && pathname.startsWith("/portfolio")) ||
-    (href === "/galeria" && pathname.startsWith("/galeria"));
-
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface">
-      <div className="mx-auto flex h-20 max-w-[1320px] items-center justify-between gap-4 px-5 md:px-8 lg:px-12">
-        <Link
-          href="/"
-          className="rounded-xs font-headline text-title-lg tracking-tight text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-headline-sm"
-        >
-          Mariana Olivas Fotografias
-        </Link>
-
-        <nav
-          className="hidden items-center gap-8 lg:flex"
-          aria-label="Navegação principal"
-        >
-          {NAV_ITEMS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={isActive(item.href) ? "page" : undefined}
-              className={cn(
-                "font-label text-label-lg transition-colors duration-200",
-                isActive(item.href)
-                  ? "border-b border-primary pb-0.5 text-primary"
-                  : "text-on-surface-muted hover:text-primary",
-              )}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2">
-          <ButtonLink
-            href="/orcamento"
-            className="max-sm:hidden"
-            size="md"
-          >
-            Solicitar orçamento
-          </ButtonLink>
-          <button
-            type="button"
-            onClick={() => setMobileOpen((open) => !open)}
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-navigation"
-            aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
-            className="inline-flex size-10 items-center justify-center rounded-sm border border-border bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
-          >
-            {mobileOpen ? <CloseIcon /> : <MenuIcon />}
-          </button>
-        </div>
-      </div>
-
-      {mobileOpen ? (
-        <div
-          id="mobile-navigation"
-          className="border-t border-border bg-surface px-5 py-6 lg:hidden"
-        >
-          <nav className="flex flex-col gap-4" aria-label="Navegação mobile">
-            {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                aria-current={isActive(item.href) ? "page" : undefined}
-                className={cn(
-                  "font-label text-label-lg",
-                  isActive(item.href)
-                    ? "text-primary"
-                    : "text-on-surface hover:text-primary",
-                )}
-              >
-                {item.label}
-              </Link>
-            ))}
-            <ButtonLink
-              href="/orcamento"
-              className="mt-2"
-              fullWidth
-              size="lg"
-              onClick={() => setMobileOpen(false)}
-            >
-              Solicitar orçamento
-            </ButtonLink>
-          </nav>
-        </div>
-      ) : null}
-    </header>
+    <HeaderNavigation
+      studioName={
+        <Suspense fallback={DEFAULT_SITE_CONTENT.studio.name}>
+          <StudioName />
+        </Suspense>
+      }
+    />
   );
 }
