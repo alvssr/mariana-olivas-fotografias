@@ -208,3 +208,117 @@ describe("barra superior de mídias do álbum", () => {
     }
   });
 });
+
+describe("paginação de mídias do álbum", () => {
+  async function mountWithMedia(total: number) {
+    const media = Array.from({ length: total }, (_, index) => ({
+      photoId: `m${index + 1}`,
+      mediaType: "PHOTO",
+      fileName: `f${index + 1}.jpg`,
+      width: 100,
+      height: 100,
+      previewUrl: null,
+      isCover: index === 0,
+      paid: false,
+      includedInPackage: false,
+      reserved: false,
+    }));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/admin/galleries") return Response.json({ items: [publishedPrivateGallery] });
+      if (url.endsWith("/media")) return Response.json({ galleryId: "album", items: media });
+      throw new Error("Requisição inesperada: " + url);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<GalleryManager />));
+    const galleryButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Casamento"))!;
+    await act(async () => galleryButton.click());
+    const heading = Array.from(container.querySelectorAll("h3")).find(element => element.textContent === "Mídias do álbum")!;
+    const card = heading.parentElement!.parentElement!;
+    const select = () => card.querySelector<HTMLSelectElement>('select[aria-label="Itens por página"]')!;
+    const button = (label: string) =>
+      Array.from(card.querySelectorAll("button")).find(element => element.textContent === label)!;
+    const checkboxes = () => Array.from(card.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    return {
+      container,
+      card,
+      select,
+      button,
+      checkboxes,
+      async setPageSize(value: string) {
+        await act(async () => {
+          const element = select();
+          element.value = value;
+          element.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      },
+      async unmount() {
+        await act(async () => root.unmount());
+        vi.unstubAllGlobals();
+      },
+    };
+  }
+
+  it("exibe seletor 10/30/50, navega páginas e reinicia na página 1 ao trocar o tamanho", async () => {
+    const view = await mountWithMedia(35);
+    try {
+      expect(Array.from(view.select().options).map(option => option.value)).toEqual(["10", "30", "50"]);
+      expect(view.select().value).toBe("30");
+      expect(view.checkboxes()).toHaveLength(30);
+      expect(view.card.textContent).toContain("Página 1 de 2 · 35 mídia(s)");
+      expect(view.button("Anterior").disabled).toBe(true);
+      expect(view.button("Próxima").disabled).toBe(false);
+
+      await act(async () => view.button("Próxima").click());
+      expect(view.checkboxes()).toHaveLength(5);
+      expect(view.card.textContent).toContain("Página 2 de 2 · 35 mídia(s)");
+      expect(view.button("Próxima").disabled).toBe(true);
+      expect(view.card.textContent).toContain("f35.jpg");
+
+      await view.setPageSize("10");
+      expect(view.checkboxes()).toHaveLength(10);
+      expect(view.card.textContent).toContain("Página 1 de 4 · 35 mídia(s)");
+      expect(view.button("Anterior").disabled).toBe(true);
+
+      await view.setPageSize("50");
+      expect(view.checkboxes()).toHaveLength(35);
+      expect(view.card.textContent).toContain("Página 1 de 1 · 35 mídia(s)");
+      expect(view.button("Próxima").disabled).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("mantém seleção e ações em lote previsíveis entre páginas", async () => {
+    const view = await mountWithMedia(35);
+    try {
+      await view.setPageSize("10");
+      await act(async () => view.button("Próxima").click());
+      expect(view.card.textContent).toContain("f11.jpg");
+
+      const secondPageBoxes = view.checkboxes();
+      await act(async () => secondPageBoxes[0]!.click());
+      await act(async () => secondPageBoxes[1]!.click());
+      expect(view.button("Remover selecionadas (2)").disabled).toBe(false);
+
+      await act(async () => view.button("Anterior").click());
+      expect(view.button("Remover selecionadas (2)").disabled).toBe(false);
+      expect(view.checkboxes().every(box => !box.checked)).toBe(true);
+
+      await act(async () => view.button("Próxima").click());
+      expect(view.checkboxes()[0]!.checked).toBe(true);
+      expect(view.checkboxes()[1]!.checked).toBe(true);
+
+      await act(async () => view.button("Marcar todas").click());
+      expect(view.button("Remover selecionadas (35)")).toBeDefined();
+      expect(view.checkboxes().every(box => box.checked)).toBe(true);
+
+      await act(async () => view.button("Desmarcar todas").click());
+      expect(view.button("Remover selecionadas (0)").disabled).toBe(true);
+      expect(view.checkboxes().every(box => !box.checked)).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+});

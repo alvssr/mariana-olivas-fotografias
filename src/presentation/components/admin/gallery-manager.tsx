@@ -26,6 +26,12 @@ import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
+import { PaginationControls } from "../ui/pagination-controls";
+import {
+  DEFAULT_PAGE_SIZE,
+  paginateItems,
+  type PageSize,
+} from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
 import {
   clientPreviewHref,
@@ -350,6 +356,8 @@ export function GalleryManager() {
   const [localSelection, setLocalSelection] = useState<string[]>([]);
   const [mediaSelection, setMediaSelection] = useState<string[]>([]);
   const [media, setMedia] = useState<ListAdminGalleryMediaOutput | null>(null);
+  const [mediaPage, setMediaPage] = useState(1);
+  const [mediaPageSize, setMediaPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [revision, setRevision] = useState(0);
   const busy = creating || uploading || updatingStatus;
   const previewUrlsRef = useRef<string[]>([]);
@@ -455,6 +463,7 @@ export function GalleryManager() {
   const selected = galleries.find((gallery) => gallery.id === selectedId) ?? null;
   const activeId = editingId;
   const items = media && media.galleryId === activeId ? media.items : [];
+  const paginatedMedia = paginateItems(items, mediaPage, mediaPageSize);
 
   useEffect(() => {
     if (!activeId) return;
@@ -486,10 +495,16 @@ export function GalleryManager() {
     setNotice(null);
   }
 
+  function changeMediaPageSize(size: PageSize) {
+    setMediaPageSize(size);
+    setMediaPage(1);
+  }
+
   function edit(gallery: AdminGallerySummary) {
     resetQueue();
     setSelectedId(gallery.id);
     setEditingId(gallery.id);
+    setMediaPage(1);
     setForm({
       title: gallery.title, type: gallery.type, pin: "",
       includedPhotos: String(gallery.includedPhotos),
@@ -505,6 +520,7 @@ export function GalleryManager() {
   function startCreating() {
     resetQueue();
     setEditingId(null);
+    setMediaPage(1);
     setForm(emptyGalleryForm);
   }
 
@@ -1131,9 +1147,21 @@ export function GalleryManager() {
                   </Button>
                 </div>
               </div>
+              {media?.galleryId === activeId ? (
+                <PaginationControls
+                  page={paginatedMedia.page}
+                  totalPages={paginatedMedia.totalPages}
+                  totalItems={paginatedMedia.totalItems}
+                  pageSize={mediaPageSize}
+                  onPageChange={setMediaPage}
+                  onPageSizeChange={changeMediaPageSize}
+                  itemLabel="mídia(s)"
+                  disabled={busy}
+                />
+              ) : null}
               {media?.galleryId !== activeId ? <p>Carregando mídias…</p> : items.length === 0 ? <p>Álbum sem mídias.</p> : (
                 <div className="grid grid-cols-2 gap-gutter-md sm:grid-cols-3">
-                  {items.map(item => (
+                  {paginatedMedia.items.map(item => (
                     <div key={item.photoId} className="flex flex-col gap-2 rounded-sm border border-border p-2">
                       {item.previewUrl && (item.mediaType === "VIDEO" ? (
                         <video controls preload="metadata" src={item.previewUrl} className="aspect-[4/3] w-full" />

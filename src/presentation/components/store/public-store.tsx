@@ -26,6 +26,12 @@ import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
+import { PaginationControls } from "../ui/pagination-controls";
+import {
+  DEFAULT_PAGE_SIZE,
+  paginateItems,
+  type PageSize,
+} from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
 
 type AlbumsPhase = "loading" | "ready" | "error";
@@ -72,6 +78,8 @@ export function PublicStore() {
   const [photosTitle, setPhotosTitle] = useState<string | null>(null);
   const [photosLoading, setPhotosLoading] = useState(false);
   const [photosError, setPhotosError] = useState<string | null>(null);
+  const [photosPage, setPhotosPage] = useState(1);
+  const [photosPageSize, setPhotosPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [cart, setCart] = useState<Set<string>>(() => new Set());
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
@@ -135,6 +143,7 @@ export function PublicStore() {
     const requestId = photosRequestRef.current + 1;
     photosRequestRef.current = requestId;
     setSelectedAlbumId(album.galleryId);
+    setPhotosPage(1);
     setPhotos([]);
     setPhotosTitle(album.title);
     setPhotosError(null);
@@ -192,6 +201,7 @@ export function PublicStore() {
   function backToAlbums() {
     photosRequestRef.current += 1;
     setSelectedAlbumId(null);
+    setPhotosPage(1);
     setPhotos([]);
     setPhotosTitle(null);
     setPhotosError(null);
@@ -255,9 +265,16 @@ export function PublicStore() {
     return () => window.removeEventListener("keydown", onKey);
   }, [lightboxIndex, photos.length]);
 
+  function changePhotosPageSize(size: PageSize) {
+    setPhotosPageSize(size);
+    setPhotosPage(1);
+  }
+
   const selectedAlbum = albums.find(
     (album): album is PublicGallerySummary => !album.isPrivate && album.galleryId === selectedAlbumId,
   ) ?? null;
+  const paginatedPhotos = paginateItems(photos, photosPage, photosPageSize);
+  const visiblePhotos = paginatedPhotos.items;
   const unitPriceCents = selectedAlbum?.extraPhotoUnitPriceCents ?? 0;
   const totalCents = cart.size * unitPriceCents;
   const cartPhotos = photos.filter((photo) => cart.has(photo.photoId));
@@ -606,8 +623,20 @@ export function PublicStore() {
                   </div>
                 ) : null}
                 {!photosLoading && !photosError && photos.length > 0 ? (
+                  <PaginationControls
+                    page={paginatedPhotos.page}
+                    totalPages={paginatedPhotos.totalPages}
+                    totalItems={paginatedPhotos.totalItems}
+                    pageSize={photosPageSize}
+                    onPageChange={setPhotosPage}
+                    onPageSizeChange={changePhotosPageSize}
+                    itemLabel="foto(s)"
+                    className="mb-4 rounded-sm border border-border bg-surface px-4 py-3"
+                  />
+                ) : null}
+                {!photosLoading && !photosError && photos.length > 0 ? (
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-                    {photos.map((photo) => {
+                    {visiblePhotos.map((photo) => {
                       const inCart = cart.has(photo.photoId);
                       return (
                         <article

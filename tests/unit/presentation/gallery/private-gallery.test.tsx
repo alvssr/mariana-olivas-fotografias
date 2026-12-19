@@ -184,4 +184,83 @@ describe("seleção e download do álbum privado", () => {
     const untouched = article("restante").querySelector<HTMLButtonElement>("button[aria-pressed]")!;
     expect(untouched.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("pagina mídias em 10, 30 e 50 por página e reinicia na página 1 ao trocar o tamanho", async () => {
+    items = Array.from({ length: 35 }, (_, index) => media(`foto-${index + 1}`));
+    await open();
+    const select = () => container.querySelector<HTMLSelectElement>('select[aria-label="Itens por página"]')!;
+    const setPageSize = async (value: string) => {
+      await act(async () => {
+        const element = select();
+        element.value = value;
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    const articles = () => container.querySelectorAll("article");
+
+    expect(Array.from(select().options).map(option => option.value)).toEqual(["10", "30", "50"]);
+    expect(select().value).toBe("30");
+    expect(articles()).toHaveLength(30);
+    expect(container.textContent).toContain("Página 1 de 2 · 35 mídia(s)");
+    expect(button("Anterior").disabled).toBe(true);
+
+    await act(async () => button("Próxima").click());
+    expect(articles()).toHaveLength(5);
+    expect(container.textContent).toContain("Página 2 de 2 · 35 mídia(s)");
+    expect(container.textContent).toContain("foto-35");
+    expect(button("Próxima").disabled).toBe(true);
+
+    await setPageSize("10");
+    expect(articles()).toHaveLength(10);
+    expect(container.textContent).toContain("Página 1 de 4 · 35 mídia(s)");
+
+    await act(async () => button("Próxima").click());
+    expect(container.textContent).toContain("Página 2 de 4 · 35 mídia(s)");
+    expect(container.textContent).toContain("foto-11");
+
+    await setPageSize("50");
+    expect(articles()).toHaveLength(35);
+    expect(container.textContent).toContain("Página 1 de 1 · 35 mídia(s)");
+    expect(button("Próxima").disabled).toBe(true);
+  });
+
+  it("mantém seleção em lote e Shift + clique previsíveis entre páginas e filtros", async () => {
+    items = Array.from({ length: 25 }, (_, index) => media(`foto-${index + 1}`));
+    await open();
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Itens por página"]')!;
+    await act(async () => {
+      select.value = "10";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const selectionButton = (fileName: string) =>
+      article(fileName).querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+
+    await act(async () => selectionButton("foto-1").click());
+    await act(async () => {
+      selectionButton("foto-3").dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
+      );
+    });
+    expect(button("Selecionadas (3)")).toBeTruthy();
+
+    await act(async () => button("Próxima").click());
+    expect(container.textContent).toContain("Página 2 de 3 · 25 mídia(s)");
+    await act(async () => {
+      selectionButton("foto-11").dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
+      );
+    });
+    // A âncora do Shift + clique é reiniciada ao trocar de página.
+    expect(button("Selecionadas (4)")).toBeTruthy();
+
+    await act(async () => button("Selecionar todas").click());
+    expect(button("Selecionadas (25)")).toBeTruthy();
+
+    await act(async () => button("Selecionadas (25)").click());
+    expect(container.textContent).toContain("Página 1 de 3 · 25 mídia(s)");
+    expect(container.textContent).toContain("foto-1");
+
+    await act(async () => button("Desmarcar todas").click());
+    expect(container.textContent).toContain("Você ainda não selecionou nenhuma foto.");
+  });
 });

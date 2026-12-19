@@ -23,6 +23,13 @@ import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
+import { PaginationControls } from "../ui/pagination-controls";
+import {
+  DEFAULT_PAGE_SIZE,
+  paginateItems,
+  selectionRangeOnPage,
+  type PageSize,
+} from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
 
 type Phase =
@@ -153,6 +160,8 @@ export function PrivateGallery({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
   const [phone, setPhone] = useState("");
@@ -246,6 +255,7 @@ export function PrivateGallery({
         setPinError(null);
         setRateLimitSeconds(null);
         selectionAnchor.current = null;
+        if (!options.keepSelection) setPage(1);
         const downloaded = readDownloadedMediaIds(data.galleryId);
         setDownloadedIds(downloaded);
         if (!options.keepSelection) setConfirmedIds(new Set());
@@ -368,18 +378,40 @@ export function PrivateGallery({
   }
 
   function toggleSelection(photoId: string, shift: boolean) {
-    const index = filteredItems.findIndex(item => item.photoId === photoId);
-    if (index < 0) return;
-    const anchor = shift ? filteredItems.findIndex(item => item.photoId === selectionAnchor.current) : -1;
-    const start = anchor < 0 ? index : anchor;
-    changeSelection(filteredItems.slice(Math.min(start, index), Math.max(start, index) + 1), !selectedIds.has(photoId));
+    const target = filteredItems.find(item => item.photoId === photoId);
+    if (!target) return;
+    const visibleIds = visibleItems.map(item => item.photoId);
+    if (!shift || !visibleIds.includes(photoId)) {
+      changeSelection([target], !selectedIds.has(photoId));
+      selectionAnchor.current = photoId;
+      return;
+    }
+    const rangeIds = new Set(
+      selectionRangeOnPage(visibleIds, selectionAnchor.current, photoId),
+    );
+    const targets = visibleItems.filter(item => rangeIds.has(item.photoId));
+    changeSelection(targets, !selectedIds.has(photoId));
     selectionAnchor.current = photoId;
   }
 
   function changeFilter(mode: FilterMode) {
     selectionAnchor.current = null;
     setLightboxIndex(null);
+    setPage(1);
     setFilterMode(mode);
+  }
+
+  function changePage(next: number) {
+    selectionAnchor.current = null;
+    setLightboxIndex(null);
+    setPage(next);
+  }
+
+  function changePageSize(size: PageSize) {
+    selectionAnchor.current = null;
+    setLightboxIndex(null);
+    setPageSize(size);
+    setPage(1);
   }
 
   async function handleCheckout() {
@@ -522,6 +554,8 @@ export function PrivateGallery({
   const filteredItems = filterMode === "selected"
     ? items.filter(item => selectedIds.has(item.photoId))
     : items;
+  const paginatedItems = paginateItems(filteredItems, page, pageSize);
+  const visibleItems = paginatedItems.items;
   const lightboxPhoto = lightboxIndex === null ? null : filteredItems[lightboxIndex];
   const visibleCount = filteredItems.length;
 
@@ -801,6 +835,19 @@ export function PrivateGallery({
           <span className="font-body text-body-sm text-on-surface-muted">Use Shift + clique para selecionar um intervalo.</span>
         </div>
 
+        {filteredItems.length > 0 ? (
+          <PaginationControls
+            page={paginatedItems.page}
+            totalPages={paginatedItems.totalPages}
+            totalItems={paginatedItems.totalItems}
+            pageSize={pageSize}
+            onPageChange={changePage}
+            onPageSizeChange={changePageSize}
+            itemLabel="mídia(s)"
+            className="mb-6 rounded-sm border border-border bg-surface px-4 py-3"
+          />
+        ) : null}
+
         {checkoutResult ? (
           checkoutResult.requiresPayment ? (
             <Card className="mb-6 flex flex-col gap-3 border-primary/30 bg-soft-highlight p-5">
@@ -873,7 +920,7 @@ export function PrivateGallery({
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {filteredItems.map((photo) => {
+            {visibleItems.map((photo) => {
               const selected = selectedIds.has(photo.photoId);
               const downloaded = downloadedIds.has(photo.photoId);
               const downloadable = downloadableIds.has(photo.photoId);
