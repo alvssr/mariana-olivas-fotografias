@@ -13,6 +13,7 @@ import type { ProposalRepository } from "@/application/ports/proposal.repository
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
 import type { StoragePort } from "@/application/ports/storage.port";
+import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type { TransactionRepository } from "@/application/ports/transaction.repository";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { WatermarkPort } from "@/application/ports/watermark.port";
@@ -26,6 +27,7 @@ import {
   DrizzlePortfolioRepository,
   DrizzleProposalRepository,
   DrizzleQuoteRequestRepository,
+  DrizzleTestimonialRepository,
   DrizzleTransactionRepository,
   DrizzleUnitOfWork,
   DrizzleWebhookEventRepository,
@@ -50,6 +52,7 @@ export interface AppContainer {
   transactions: TransactionRepository;
   webhookEvents: WebhookEventRepository;
   portfolio: PortfolioRepository;
+  testimonials: TestimonialRepository;
   unitOfWork: UnitOfWorkPort;
   payments: PaymentGatewayPort;
   storage: StoragePort;
@@ -96,6 +99,7 @@ export function createContainer(env: Env): AppContainer {
     transactions: new DrizzleTransactionRepository(db),
     webhookEvents: new DrizzleWebhookEventRepository(db),
     portfolio: new DrizzlePortfolioRepository(db),
+    testimonials: new DrizzleTestimonialRepository(db),
     unitOfWork: new DrizzleUnitOfWork(db),
     payments: new AsaasPaymentGateway(env),
     storage,

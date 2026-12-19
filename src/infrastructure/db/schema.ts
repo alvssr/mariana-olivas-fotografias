@@ -242,6 +242,7 @@ export const portfolioItems = pgTable(
     description: text("description").notNull().default(""),
     featured: boolean("featured").notNull().default(false),
     published: boolean("published").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date",
@@ -250,6 +251,26 @@ export const portfolioItems = pgTable(
   (table) => [
     index("portfolio_category_idx").on(table.category),
     index("portfolio_published_idx").on(table.published, table.createdAt),
+  ],
+);
+
+export const testimonials = pgTable(
+  "testimonials",
+  {
+    id: text("id").primaryKey(),
+    clientName: text("client_name").notNull(),
+    content: text("content").notNull(),
+    rating: integer("rating"),
+    featured: boolean("featured").notNull().default(false),
+    published: boolean("published").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
+    index("testimonials_published_idx").on(table.published, table.sortOrder),
   ],
 );
 
@@ -262,3 +283,4 @@ export type OrderItemRow = typeof orderItems.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type WebhookEventRow = typeof webhookEvents.$inferSelect;
 export type PortfolioItemRow = typeof portfolioItems.$inferSelect;
+export type TestimonialRow = typeof testimonials.$inferSelect;

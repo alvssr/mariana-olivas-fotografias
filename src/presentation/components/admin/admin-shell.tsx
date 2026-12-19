@@ -10,6 +10,8 @@ const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard Financeiro" },
   { href: "/admin/crm", label: "CRM de Orçamentos" },
   { href: "/admin/galerias", label: "Gestão de Galerias" },
+  { href: "/admin/portfolio", label: "Portfólio" },
+  { href: "/admin/depoimentos", label: "Depoimentos" },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {

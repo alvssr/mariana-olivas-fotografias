@@ -518,9 +518,6 @@ export function PublicStore() {
                   </div>
                   <div className="flex flex-1 flex-col gap-3 p-5">
                     <div className="flex flex-col gap-1">
-                      <span className="font-label text-label-sm text-on-surface-muted tabular-nums">
-                        #{album.galleryId}
-                      </span>
                       <h2 className="font-headline text-headline-sm text-on-surface">
                         {album.title}
                       </h2>

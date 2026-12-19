@@ -2,12 +2,14 @@ import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
+import type { Testimonial } from "@/domain/entities/testimonial";
 import { Email } from "@/domain/value-objects/email";
 import type {
   PortfolioListOptions,
   PortfolioPage,
   PortfolioRepository,
 } from "@/application/ports/portfolio.repository";
+import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
@@ -20,11 +22,14 @@ import {
   proposalToRow,
   quoteRequestFromRow,
   quoteRequestToRow,
+  testimonialFromRow,
+  testimonialToRow,
 } from "../mappers";
 import {
   portfolioItems,
   proposals,
   quoteRequests,
+  testimonials,
   type QuoteRequestRow,
 } from "../schema";
 
@@ -194,6 +199,18 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
     };
   }
 
+  async listAll(): Promise<PortfolioItem[]> {
+    const rows = await this.db
+      .select()
+      .from(portfolioItems)
+      .orderBy(
+        asc(portfolioItems.sortOrder),
+        desc(portfolioItems.createdAt),
+        asc(portfolioItems.id),
+      );
+    return rows.map(portfolioItemFromRow);
+  }
+
   async save(item: PortfolioItem): Promise<void> {
     const row = portfolioItemToRow(item);
     await this.db
@@ -208,6 +225,7 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
           description: row.description,
           featured: row.featured,
           published: row.published,
+          sortOrder: row.sortOrder,
           createdAt: row.createdAt,
         },
       });
@@ -215,5 +233,53 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
 
   async delete(id: string): Promise<void> {
     await this.db.delete(portfolioItems).where(eq(portfolioItems.id, id));
+  }
+}
+
+export class DrizzleTestimonialRepository implements TestimonialRepository {
+  constructor(private readonly db: Database) {}
+
+  async findById(id: string): Promise<Testimonial | null> {
+    const [row] = await this.db
+      .select()
+      .from(testimonials)
+      .where(eq(testimonials.id, id))
+      .limit(1);
+    return row ? testimonialFromRow(row) : null;
+  }
+
+  async listAll(): Promise<Testimonial[]> {
+    const rows = await this.db
+      .select()
+      .from(testimonials)
+      .orderBy(
+        asc(testimonials.sortOrder),
+        desc(testimonials.createdAt),
+        asc(testimonials.id),
+      );
+    return rows.map(testimonialFromRow);
+  }
+
+  async save(item: Testimonial): Promise<void> {
+    const row = testimonialToRow(item);
+    await this.db
+      .insert(testimonials)
+      .values(row)
+      .onConflictDoUpdate({
+        target: testimonials.id,
+        set: {
+          clientName: row.clientName,
+          content: row.content,
+          rating: row.rating,
+          featured: row.featured,
+          published: row.published,
+          sortOrder: row.sortOrder,
+          createdAt: row.createdAt,
+        },
+      });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db.delete(testimonials).where(eq(testimonials.id, id));
   }
 }

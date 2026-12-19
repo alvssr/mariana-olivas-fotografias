@@ -27,7 +27,7 @@ import { getContainer } from "@/infrastructure/composition/container";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
 import {
-  aDeliveredGallery, aGallery, aPhoto, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness, InMemoryPortfolioRepository,
+  aDeliveredGallery, aGallery, aPhoto, aProposal, aTransaction, anOrder, aPaidOrder, aQuoteRequest, createHarness,
 } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
@@ -40,7 +40,7 @@ let h: ReturnType<typeof createHarness>;
 beforeEach(() => {
   h = createHarness();
   vi.mocked(getContainer).mockReturnValue({
-    ...h, ...h.repositories, portfolio: new InMemoryPortfolioRepository(),
+    ...h, ...h.repositories,
     adminAuth: new JwtAdminAuthorization(secret),
     webhookMapper: new AsaasWebhookPayloadMapper(),
     webhookVerifier: new AsaasWebhookVerifier(secret),

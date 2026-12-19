@@ -2,6 +2,7 @@ export {
   DrizzlePortfolioRepository,
   DrizzleProposalRepository,
   DrizzleQuoteRequestRepository,
+  DrizzleTestimonialRepository,
 } from "./content.repositories";
 export { DrizzleGalleryRepository } from "./galleries.repository";
 export { DrizzleIdempotencyStore } from "./idempotency-store";

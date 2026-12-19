@@ -5,6 +5,7 @@ import { OrderItem } from "@/domain/entities/order-item";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
+import { Testimonial } from "@/domain/entities/testimonial";
 import { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
@@ -138,6 +139,20 @@ export function aPortfolioItem(
     title: "Ensaio editorial",
     category: "Editorial",
     imageUrl: "https://cdn.test/portfolio.jpg",
+    published: true,
+    createdAt: FIXED_NOW,
+    ...overrides,
+  });
+}
+
+export function aTestimonial(
+  overrides: Partial<Parameters<typeof Testimonial.create>[0]> = {},
+): Testimonial {
+  return Testimonial.create({
+    id: "testimonial-1",
+    clientName: "Camila Ferreira",
+    content: "A Mariana nos deixou completamente à vontade durante o ensaio.",
+    rating: 5,
     published: true,
     createdAt: FIXED_NOW,
     ...overrides,

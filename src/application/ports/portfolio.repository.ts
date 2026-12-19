@@ -14,6 +14,8 @@ export interface PortfolioPage {
 export interface PortfolioRepository {
   findById(id: string): Promise<PortfolioItem | null>;
   listPublished(options: PortfolioListOptions): Promise<PortfolioPage>;
+  /** Lista completa para o painel administrativo, incluindo rascunhos. */
+  listAll(): Promise<PortfolioItem[]>;
   save(item: PortfolioItem): Promise<void>;
   delete(id: string): Promise<void>;
 }

@@ -5,6 +5,7 @@ import { OrderItem } from "@/domain/entities/order-item";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
+import { Testimonial } from "@/domain/entities/testimonial";
 import { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
@@ -27,6 +28,7 @@ import type {
   PortfolioItemRow,
   ProposalRow,
   QuoteRequestRow,
+  TestimonialRow,
   TransactionRow,
   WebhookEventRow,
 } from "./schema";
@@ -307,6 +309,7 @@ export function portfolioItemToRow(item: PortfolioItem): PortfolioItemRow {
     description: item.description,
     featured: item.featured,
     published: item.published,
+    sortOrder: item.sortOrder,
     createdAt: item.createdAt,
   };
 }
@@ -320,6 +323,33 @@ export function portfolioItemFromRow(row: PortfolioItemRow): PortfolioItem {
     description: row.description,
     featured: row.featured,
     published: row.published,
+    sortOrder: row.sortOrder,
+    createdAt: row.createdAt,
+  });
+}
+
+export function testimonialToRow(item: Testimonial): TestimonialRow {
+  return {
+    id: item.id,
+    clientName: item.clientName,
+    content: item.content,
+    rating: item.rating,
+    featured: item.featured,
+    published: item.published,
+    sortOrder: item.sortOrder,
+    createdAt: item.createdAt,
+  };
+}
+
+export function testimonialFromRow(row: TestimonialRow): Testimonial {
+  return Testimonial.create({
+    id: row.id,
+    clientName: row.clientName,
+    content: row.content,
+    rating: row.rating,
+    featured: row.featured,
+    published: row.published,
+    sortOrder: row.sortOrder,
     createdAt: row.createdAt,
   });
 }

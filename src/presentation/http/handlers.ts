@@ -59,15 +59,18 @@ export const derivatives = command(cases.ProcessPhotoDerivativesUseCase, true);
 export const anonymize = command(cases.AnonymizeCustomerDataUseCase, true);
 export const createGallery = command(cases.CreateGalleryUseCase, true, 201);
 
-export const updateGallery = route(async (deps, request) => {
+function lastPathSegment(request: Request): string {
   const segments = new URL(request.url).pathname.split("/").filter(Boolean);
-  const rawId = segments[segments.length - 1] ?? "";
-  let galleryId = rawId;
+  const raw = segments[segments.length - 1] ?? "";
   try {
-    galleryId = decodeURIComponent(rawId);
+    return decodeURIComponent(raw);
   } catch {
-    galleryId = rawId;
+    return raw;
   }
+}
+
+export const updateGallery = route(async (deps, request) => {
+  const galleryId = lastPathSegment(request);
   const body = await readJson(request);
   const payload =
     typeof body === "object" && body !== null
@@ -148,6 +151,68 @@ export const publicGalleries = route(async (deps) =>
 
 export const portfolio = route(async (deps, request) =>
   json(await new cases.ListPublishedPortfolioUseCase(deps).execute(query(request))));
+
+export const adminPortfolio = route(async (deps) =>
+  json(await new cases.ListAdminPortfolioUseCase(deps).execute()), true);
+
+export const createPortfolioItem = command(
+  cases.CreatePortfolioItemUseCase,
+  true,
+  201,
+);
+
+export const updatePortfolioItem = route(async (deps, request) => {
+  const itemId = lastPathSegment(request);
+  const body = await readJson(request);
+  const payload =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : {};
+  return json(
+    await new cases.UpdatePortfolioItemUseCase(deps).execute({
+      ...payload,
+      itemId,
+    }),
+  );
+}, true);
+
+export const deletePortfolioItem = route(async (deps, request) => {
+  const itemId = lastPathSegment(request);
+  return json(
+    await new cases.DeletePortfolioItemUseCase(deps).execute({ itemId }),
+  );
+}, true);
+
+export const adminTestimonials = route(async (deps) =>
+  json(await new cases.ListAdminTestimonialsUseCase(deps).execute()), true);
+
+export const createTestimonial = command(
+  cases.CreateTestimonialUseCase,
+  true,
+  201,
+);
+
+export const updateTestimonial = route(async (deps, request) => {
+  const testimonialId = lastPathSegment(request);
+  const body = await readJson(request);
+  const payload =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : {};
+  return json(
+    await new cases.UpdateTestimonialUseCase(deps).execute({
+      ...payload,
+      testimonialId,
+    }),
+  );
+}, true);
+
+export const deleteTestimonial = route(async (deps, request) => {
+  const testimonialId = lastPathSegment(request);
+  return json(
+    await new cases.DeleteTestimonialUseCase(deps).execute({ testimonialId }),
+  );
+}, true);
 
 export const proposalDetails = route(async (deps, request) => {
   const segments = new URL(request.url).pathname.split("/").filter(Boolean);

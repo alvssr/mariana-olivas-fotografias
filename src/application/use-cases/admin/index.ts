@@ -42,3 +42,35 @@ export {
   DeleteGalleryMediaUseCase,
   type DeleteGalleryMediaDeps,
 } from "./delete-gallery-media.use-case";
+export {
+  ListAdminPortfolioUseCase,
+  type ListAdminPortfolioDeps,
+} from "./list-admin-portfolio.use-case";
+export {
+  CreatePortfolioItemUseCase,
+  type CreatePortfolioItemDeps,
+} from "./create-portfolio-item.use-case";
+export {
+  UpdatePortfolioItemUseCase,
+  type UpdatePortfolioItemDeps,
+} from "./update-portfolio-item.use-case";
+export {
+  DeletePortfolioItemUseCase,
+  type DeletePortfolioItemDeps,
+} from "./delete-portfolio-item.use-case";
+export {
+  ListAdminTestimonialsUseCase,
+  type ListAdminTestimonialsDeps,
+} from "./list-admin-testimonials.use-case";
+export {
+  CreateTestimonialUseCase,
+  type CreateTestimonialDeps,
+} from "./create-testimonial.use-case";
+export {
+  UpdateTestimonialUseCase,
+  type UpdateTestimonialDeps,
+} from "./update-testimonial.use-case";
+export {
+  DeleteTestimonialUseCase,
+  type DeleteTestimonialDeps,
+} from "./delete-testimonial.use-case";

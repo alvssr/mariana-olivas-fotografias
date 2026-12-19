@@ -1,6 +1,7 @@
 export * from "./admin";
 export * from "./billing";
 export * from "./common";
+export * from "./content";
 export * from "./galleries";
 export * from "./portfolio";
 export * from "./proposals";

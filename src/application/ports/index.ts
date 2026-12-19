@@ -39,6 +39,7 @@ export type {
   PresignedUrlResult,
   StoragePort,
 } from "./storage.port";
+export type { TestimonialRepository } from "./testimonial.repository";
 export type {
   TransactionListFilter,
   TransactionRepository,
