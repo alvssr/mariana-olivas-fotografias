@@ -557,6 +557,25 @@ describe("CreateGalleryUseCase", () => {
     expect(saved.type).toBe(GalleryType.PUBLIC_EVENT);
   });
 
+  it("persiste o valor do vídeo no álbum público sem cota inclusa", async () => {
+    const { harness, useCase } = setup();
+
+    const output = await useCase.execute({
+      title: "Evento público",
+      type: GalleryType.PUBLIC_EVENT,
+      includedPhotos: 10,
+      includedVideos: 5,
+      photoPriceCents: 3000,
+      videoPriceCents: 1500,
+    });
+
+    expect(output.videoPriceCents).toBe(1500);
+    expect(output.includedVideos).toBe(0);
+    const saved = harness.repositories.galleries.allGalleries()[0]!;
+    expect(saved.videoPrice.toCents()).toBe(1500);
+    expect(saved.includedVideos).toBe(0);
+  });
+
   it("cria galeria privada com hash de PIN", async () => {
     const { harness, useCase } = setup();
 

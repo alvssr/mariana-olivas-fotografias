@@ -72,3 +72,89 @@ export function toggleQueueSelection(
   }
   return [...next];
 }
+
+export function parsePriceToCents(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  const normalized = trimmed.includes(",")
+    ? trimmed.replace(/\./g, "").replace(",", ".")
+    : trimmed;
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.round(value * 100);
+}
+
+export function validateGalleryForm(
+  values: GalleryFormState,
+  options: { privatePinRequired: boolean },
+) {
+  const privateAlbum = values.type === GalleryType.PRIVATE;
+  const photoPriceCents = parsePriceToCents(values.photoPrice);
+  const videoPriceCents = parsePriceToCents(values.videoPrice);
+  if (photoPriceCents === null || videoPriceCents === null) {
+    return { error: "Informe um preço válido para cada tipo de mídia." } as const;
+  }
+  const pin = privateAlbum ? values.pin.trim() : "";
+  if (privateAlbum && (options.privatePinRequired || pin) && !isValidGalleryPin(pin)) {
+    return { error: "Use um PIN de pelo menos 6 caracteres alfanuméricos, sem sequências ou repetições." } as const;
+  }
+  return { payload: {
+    title: values.title.trim(),
+    type: values.type,
+    includedPhotos: privateAlbum ? Number(values.includedPhotos) : 0,
+    includedVideos: privateAlbum ? Number(values.includedVideos) : 0,
+    discountMinQuantity: Number(values.discountMinQuantity),
+    discountPercent: Number(values.discountPercent),
+    photoPriceCents,
+    videoPriceCents,
+    pin: pin || undefined,
+  } } as const;
+}
+
+export const MAX_MEDIA_SELECTION = 500;
+
+export interface SelectableMediaLike {
+  photoId: string;
+  paid: boolean;
+  reserved: boolean;
+  includedInPackage: boolean;
+}
+
+/** Mídia pode ser marcada para remoção em lote respeitando travas e o teto de 500. */
+export function isMediaSelectable(
+  item: SelectableMediaLike,
+  selectedIds: readonly string[],
+): boolean {
+  if (item.paid || item.reserved || item.includedInPackage) return false;
+  if (
+    selectedIds.length >= MAX_MEDIA_SELECTION &&
+    !selectedIds.includes(item.photoId)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Marca todas as mídias elegíveis preservando a seleção atual e o teto de 500. */
+export function selectAllMedia(
+  items: readonly SelectableMediaLike[],
+  selectedIds: readonly string[],
+): string[] {
+  const next = new Set(selectedIds);
+  for (const item of items) {
+    if (next.size >= MAX_MEDIA_SELECTION) break;
+    if (item.paid || item.reserved || item.includedInPackage) continue;
+    next.add(item.photoId);
+  }
+  return [...next];
+}
+
+/** Rota pública usada pelo Preview: privado abre a galeria direta; público, a vitrine unificada. */
+export function clientPreviewHref(gallery: {
+  id: string;
+  type: GalleryType;
+}): string {
+  return gallery.type === GalleryType.PRIVATE
+    ? `/galeria/${encodeURIComponent(gallery.id)}`
+    : "/galeria";
+}

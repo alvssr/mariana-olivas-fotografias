@@ -22,17 +22,20 @@ import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Alert } from "../ui/alert";
 import { Badge, type BadgeTone } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import {
+  clientPreviewHref,
   emptyGalleryForm,
+  isMediaSelectable,
+  selectAllMedia,
   toggleQueueSelection,
   formatCentsForInput,
-  isValidGalleryPin,
   sanitizePinInput,
+  validateGalleryForm,
   type GalleryFormState,
 } from "./gallery-manager-helpers";
 
@@ -105,17 +108,6 @@ function formatPrice(cents: number): string {
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function parsePriceToCents(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return null;
-  const normalized = trimmed.includes(",")
-    ? trimmed.replace(/\./g, "").replace(",", ".")
-    : trimmed;
-  const value = Number(normalized);
-  if (!Number.isFinite(value) || value < 0) return null;
-  return Math.round(value * 100);
 }
 
 async function getMediaDimensions(
@@ -203,33 +195,6 @@ function makeQueueId(file: File, index: number): string {
   return `${Date.now()}-${index}-${file.name}`;
 }
 
-function validateGalleryForm(
-  values: GalleryFormState,
-  options: { privatePinRequired: boolean },
-) {
-  const privateAlbum = values.type === GalleryType.PRIVATE;
-  const photoPriceCents = parsePriceToCents(values.photoPrice);
-  const videoPriceCents = privateAlbum ? parsePriceToCents(values.videoPrice) : 0;
-  if (photoPriceCents === null || videoPriceCents === null) {
-    return { error: "Informe um preço válido para cada tipo de mídia." } as const;
-  }
-  const pin = privateAlbum ? values.pin.trim() : "";
-  if (privateAlbum && (options.privatePinRequired || pin) && !isValidGalleryPin(pin)) {
-    return { error: "Use um PIN de pelo menos 6 caracteres alfanuméricos, sem sequências ou repetições." } as const;
-  }
-  return { payload: {
-    title: values.title.trim(),
-    type: values.type,
-    includedPhotos: privateAlbum ? Number(values.includedPhotos) : 0,
-    includedVideos: privateAlbum ? Number(values.includedVideos) : 0,
-    discountMinQuantity: Number(values.discountMinQuantity),
-    discountPercent: Number(values.discountPercent),
-    photoPriceCents,
-    videoPriceCents,
-    pin: pin || undefined,
-  } } as const;
-}
-
 function GalleryFormFields({
   values,
   onChange,
@@ -302,13 +267,20 @@ function GalleryFormFields({
       ) : null}
 
       {values.type === GalleryType.PRIVATE && (
-        <>
-          <Input label="Vídeos inclusos no pacote" type="number" min={0} max={10000} required
-            value={values.includedVideos} onChange={(event) => onChange({ ...values, includedVideos: event.target.value })} />
-          <Input label="Valor do vídeo extra (R$)" inputMode="decimal" required
-            value={values.videoPrice} onChange={(event) => onChange({ ...values, videoPrice: event.target.value })} />
-        </>
+        <Input label="Vídeos inclusos no pacote" type="number" min={0} max={10000} required
+          value={values.includedVideos} onChange={(event) => onChange({ ...values, includedVideos: event.target.value })} />
       )}
+
+      <Input
+        label={values.type === GalleryType.PUBLIC_EVENT ? "Valor unitário do vídeo (R$)" : "Valor do vídeo extra (R$)"}
+        name="video-price"
+        inputMode="decimal"
+        className="tabular-nums"
+        hint={values.type === GalleryType.PUBLIC_EVENT ? "Álbum público não tem cota inclusa: o vídeo é vendido por este valor unitário." : undefined}
+        value={values.videoPrice}
+        onChange={(event) => onChange({ ...values, videoPrice: event.target.value })}
+        required
+      />
 
       <Input
         label={
@@ -379,7 +351,6 @@ export function GalleryManager() {
   const [mediaSelection, setMediaSelection] = useState<string[]>([]);
   const [media, setMedia] = useState<ListAdminGalleryMediaOutput | null>(null);
   const [revision, setRevision] = useState(0);
-  const [preview, setPreview] = useState(false);
   const busy = creating || uploading || updatingStatus;
   const previewUrlsRef = useRef<string[]>([]);
 
@@ -482,7 +453,7 @@ export function GalleryManager() {
   }, []);
 
   const selected = galleries.find((gallery) => gallery.id === selectedId) ?? null;
-  const activeId = editingId ?? (preview ? selectedId : null);
+  const activeId = editingId;
   const items = media && media.galleryId === activeId ? media.items : [];
 
   useEffect(() => {
@@ -511,7 +482,6 @@ export function GalleryManager() {
     setLocalSelection([]);
     setMediaSelection([]);
     setCover(null);
-    setPreview(false);
     setError(null);
     setNotice(null);
   }
@@ -568,7 +538,6 @@ export function GalleryManager() {
       setGalleries(current => editingId
         ? current.map(item => item.id === saved.id ? { ...item, ...saved } : item)
         : [{ ...saved, photoCount: 0, videoCount: 0 }, ...current]);
-      setPreview(false);
       setEditingId(saved.id);
       setSelectedId(saved.id);
       setForm(current => ({ ...current, pin: "" }));
@@ -1130,7 +1099,38 @@ export function GalleryManager() {
           </Card>
           {activeId && (
             <Card className="flex flex-col gap-gutter-md p-gutter-lg">
-              <h3 className="font-title text-title-md">{preview ? `Preview · ${selected?.title}` : "Mídias do álbum"}</h3>
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border pb-gutter-sm">
+                <h3 className="font-title text-title-md text-on-surface">Mídias do álbum</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || items.length === 0 || items.every(item => !isMediaSelectable(item, []))}
+                    onClick={() => setMediaSelection(current => selectAllMedia(items, current))}
+                  >
+                    Marcar todas
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || mediaSelection.length === 0}
+                    onClick={() => setMediaSelection([])}
+                  >
+                    Desmarcar todas
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || mediaSelection.length < 2}
+                    onClick={() => void deleteMedia()}
+                  >
+                    Remover selecionadas ({mediaSelection.length})
+                  </Button>
+                </div>
+              </div>
               {media?.galleryId !== activeId ? <p>Carregando mídias…</p> : items.length === 0 ? <p>Álbum sem mídias.</p> : (
                 <div className="grid grid-cols-2 gap-gutter-md sm:grid-cols-3">
                   {items.map(item => (
@@ -1143,31 +1143,21 @@ export function GalleryManager() {
                       ))}
                       <span className="break-words">{item.fileName}</span>
                       {item.isCover && <Badge tone="primary">Capa atual</Badge>}
-                      {!preview && (
-                        <>
-                          <label className="flex min-h-11 items-center gap-2">
-                            <input type="checkbox" checked={mediaSelection.includes(item.photoId)}
-                              disabled={busy || item.paid || item.reserved || item.includedInPackage || (mediaSelection.length >= 500 && !mediaSelection.includes(item.photoId))}
-                              onChange={event => setMediaSelection(toggleQueueSelection(mediaSelection, item.photoId, event.target.checked))} />
-                            Selecionar
-                          </label>
-                          {item.mediaType === "PHOTO" && (
-                            <label className="flex min-h-11 items-center gap-2">
-                              <input type="radio" name="album-cover" disabled={busy} checked={cover === item.photoId}
-                                onChange={() => setCover(item.photoId)} /> Usar como capa
-                            </label>
-                          )}
-                        </>
+                      <label className="flex min-h-11 items-center gap-2">
+                        <input type="checkbox" checked={mediaSelection.includes(item.photoId)}
+                          disabled={busy || !isMediaSelectable(item, mediaSelection)}
+                          onChange={event => setMediaSelection(toggleQueueSelection(mediaSelection, item.photoId, event.target.checked))} />
+                        Selecionar
+                      </label>
+                      {item.mediaType === "PHOTO" && (
+                        <label className="flex min-h-11 items-center gap-2">
+                          <input type="radio" name="album-cover" disabled={busy} checked={cover === item.photoId}
+                            onChange={() => setCover(item.photoId)} /> Usar como capa
+                        </label>
                       )}
                     </div>
                   ))}
                 </div>
-              )}
-              {preview ? (
-                <Button variant="secondary" onClick={() => setPreview(false)}>Fechar preview</Button>
-              ) : (
-                <Button variant="secondary" disabled={busy || mediaSelection.length < 2}
-                  onClick={() => void deleteMedia()}>Remover mídias selecionadas ({mediaSelection.length})</Button>
               )}
             </Card>
           )}
@@ -1207,9 +1197,14 @@ export function GalleryManager() {
                     : `${selected.includedPhotos} inclusa(s) · extra ${formatPrice(selected.photoPriceCents)}`}
                 </span>
                 {(selected.status === GalleryStatus.READY || selected.status === GalleryStatus.DELIVERED) && (
-                  <Button variant="secondary" disabled={busy} onClick={() => { setPreview(!preview); setRevision(value => value + 1); }}>
-                    {preview ? "Fechar preview" : "Preview"}
-                  </Button>
+                  <ButtonLink
+                    variant="secondary"
+                    href={clientPreviewHref(selected)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Preview
+                  </ButtonLink>
                 )}
                 {selected.status === GalleryStatus.DRAFT ||
                 selected.status === GalleryStatus.PROCESSING ? (

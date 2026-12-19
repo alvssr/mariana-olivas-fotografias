@@ -1,19 +1,39 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GalleryManager } from "@/presentation/components/admin/gallery-manager";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  setter.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const publicGallery = {
+  id: "album", title: "Festa", type: "PUBLIC_EVENT", status: "DRAFT", isPrivate: false,
+  includedPhotos: 0, includedVideos: 0, discountMinQuantity: 0, discountPercent: 0,
+  photoPriceCents: 3000, videoPriceCents: 0, coverPhotoId: null, photoCount: 0, videoCount: 0,
+};
+
+const publishedPrivateGallery = {
+  id: "album", title: "Casamento", type: "PRIVATE", status: "READY", isPrivate: true,
+  includedPhotos: 10, includedVideos: 1, discountMinQuantity: 0, discountPercent: 0,
+  photoPriceCents: 3000, videoPriceCents: 1000, coverPhotoId: null, photoCount: 3, videoCount: 0,
+};
+
+const mediaItems = [
+  { photoId: "m1", mediaType: "PHOTO", fileName: "a.jpg", width: 100, height: 100, previewUrl: null, isCover: false, paid: false, includedInPackage: false, reserved: false },
+  { photoId: "m2", mediaType: "PHOTO", fileName: "b.jpg", width: 100, height: 100, previewUrl: null, isCover: false, paid: false, includedInPackage: false, reserved: false },
+  { photoId: "m3", mediaType: "PHOTO", fileName: "c.jpg", width: 100, height: 100, previewUrl: null, isCover: true, paid: true, includedInPackage: false, reserved: false },
+];
+
 it("persiste a capa após criar o álbum, limpa a fila e mantém um único formulário", async () => {
-  const gallery = {
-    id: "album", title: "Festa", type: "PUBLIC_EVENT", status: "DRAFT", isPrivate: false,
-    includedPhotos: 0, includedVideos: 0, discountMinQuantity: 0, discountPercent: 0,
-    photoPriceCents: 3000, videoPriceCents: 0, coverPhotoId: null, photoCount: 0, videoCount: 0,
-  };
+  const gallery = publicGallery;
   const patch = vi.fn();
   const revoke = vi.fn();
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -63,4 +83,128 @@ it("persiste a capa após criar o álbum, limpa a fila e mantém um único formu
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
+});
+
+describe("valor do vídeo no álbum público", () => {
+  it("exibe o campo e envia videoPriceCents sem cota inclusa", async () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/galleries" && init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return Response.json({ ...publicGallery, id: "novo" });
+      }
+      if (url === "/api/admin/galleries") return Response.json({ items: [] });
+      if (url.endsWith("/media")) return Response.json({ galleryId: "novo", items: [] });
+      throw new Error("Requisição inesperada: " + url);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<GalleryManager />));
+      const select = container.querySelector("select")!;
+      await act(async () => {
+        select.value = "PUBLIC_EVENT";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const videoPrice = container.querySelector<HTMLInputElement>('input[name="video-price"]')!;
+      expect(videoPrice).not.toBeNull();
+      expect(videoPrice.closest("div")?.textContent).toContain("Valor unitário do vídeo");
+      const includedVideos = Array.from(container.querySelectorAll("label")).find(label => label.textContent?.includes("Vídeos inclusos"));
+      expect(includedVideos).toBeUndefined();
+      await act(async () => setInputValue(videoPrice, "12,50"));
+      await act(async () => {
+        container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(posted[0]).toMatchObject({
+        type: "PUBLIC_EVENT",
+        includedVideos: 0,
+        includedPhotos: 0,
+        videoPriceCents: 1250,
+      });
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("barra superior de mídias do álbum", () => {
+  async function mountPublishedGallery() {
+    const deleted: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/galleries") return Response.json({ items: [publishedPrivateGallery] });
+      if (url.endsWith("/media") && init?.method === "DELETE") {
+        deleted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return Response.json({ galleryId: "album", removedCount: 2 });
+      }
+      if (url.endsWith("/media")) return Response.json({ galleryId: "album", items: mediaItems });
+      throw new Error("Requisição inesperada: " + url);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<GalleryManager />));
+    const galleryButton = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Casamento"))!;
+    await act(async () => galleryButton.click());
+    const heading = Array.from(container.querySelectorAll("h3")).find(element => element.textContent === "Mídias do álbum")!;
+    const toolbar = heading.parentElement!;
+    const card = toolbar.parentElement!;
+    const button = (label: string) => Array.from(toolbar.querySelectorAll("button")).find(element => element.textContent === label);
+    const checkboxes = () => Array.from(card.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    return {
+      container,
+      deleted,
+      toolbar,
+      card,
+      button,
+      checkboxes,
+      async unmount() {
+        await act(async () => root.unmount());
+        vi.unstubAllGlobals();
+      },
+    };
+  }
+
+  it("concentra remover, marcar e desmarcar todas no topo da seção", async () => {
+    const view = await mountPublishedGallery();
+    try {
+      expect(view.button("Marcar todas")).toBeDefined();
+      expect(view.button("Desmarcar todas")).toBeDefined();
+      expect(view.button("Remover selecionadas (0)")).toBeDefined();
+      const removal = view.button("Remover selecionadas (0)")!;
+      const firstMediaCheckbox = view.checkboxes()[0]!;
+      expect(removal.compareDocumentPosition(firstMediaCheckbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      await act(async () => view.button("Marcar todas")!.click());
+      expect(view.checkboxes().map(box => box.checked)).toEqual([true, true, false]);
+      expect(view.checkboxes()[2]!.disabled).toBe(true);
+      expect(view.button("Remover selecionadas (2)")!.disabled).toBe(false);
+
+      await act(async () => view.button("Remover selecionadas (2)")!.click());
+      expect(view.deleted).toEqual([{ photoIds: ["m1", "m2"] }]);
+      expect(view.button("Remover selecionadas (0)")).toBeDefined();
+
+      await act(async () => view.button("Marcar todas")!.click());
+      expect(view.checkboxes()[0]!.checked).toBe(true);
+      await act(async () => view.button("Desmarcar todas")!.click());
+      expect(view.checkboxes().every(box => !box.checked)).toBe(true);
+      expect(view.button("Remover selecionadas (0)")!.disabled).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("abre o Preview em nova aba apontando para a visão do cliente", async () => {
+    const view = await mountPublishedGallery();
+    try {
+      const preview = Array.from(view.container.querySelectorAll("a")).find(anchor => anchor.textContent === "Preview")!;
+      expect(preview).toBeDefined();
+      expect(preview.getAttribute("href")).toBe("/galeria/album");
+      expect(preview.getAttribute("target")).toBe("_blank");
+      expect(preview.getAttribute("rel")).toBe("noopener noreferrer");
+    } finally {
+      await view.unmount();
+    }
+  });
 });
