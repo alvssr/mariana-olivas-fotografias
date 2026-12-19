@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -35,8 +35,12 @@ describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQ
     await client.query("BEGIN");
     await client.query(`CREATE SCHEMA ${namespace}`);
     await client.query(`SET LOCAL search_path TO ${namespace}`);
-    for (const migration of ["0000_init.sql", "0001_public_download_token.sql", "0002_gallery_original_access.sql", "0004_album_discount.sql"]) {
-      const sql = await readFile(new URL(`../../drizzle/${migration}`, import.meta.url), "utf8");
+    const directory = new URL("../../drizzle/", import.meta.url);
+    const migrations = (await readdir(directory)).filter((file) => file.endsWith(".sql")).sort();
+    for (const migration of migrations) {
+      // The legacy purchase test applies this data migration after seeding.
+      if (migration === "0003_public_photo_rights_by_order.sql") continue;
+      const sql = await readFile(new URL(migration, directory), "utf8");
       // Keep the test-owned transaction when a migration includes its own boundaries.
       await client.query(sql.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""));
     }

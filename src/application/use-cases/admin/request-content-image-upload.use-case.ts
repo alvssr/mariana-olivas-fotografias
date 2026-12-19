@@ -15,7 +15,7 @@ const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 function safeFileName(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? raw;
-  const cleaned = base.replace(/[^A-Za-z0-9._-]/g, "_");
+  const cleaned = base.replace(/[^A-Za-z0-9._-]/g, "_").replace(/\.{2,}/g, ".");
   if (cleaned.length === 0 || cleaned.startsWith(".")) {
     throw new InvalidUploadError("Nome de arquivo inválido.");
   }

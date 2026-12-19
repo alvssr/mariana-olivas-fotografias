@@ -25,7 +25,8 @@ export const STUDIO_IMAGE = {
  * não quebrar a vitrine (evita dependência de configuração de host).
  */
 export function shouldBypassImageOptimization(src: string): boolean {
-  if (src.startsWith("/api/media/")) return false;
+  // Editorial media redirects to a signed storage URL outside remotePatterns.
+  if (src.startsWith("/api/media/")) return true;
   try {
     const hostname = new URL(src).hostname;
     return (

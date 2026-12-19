@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { connection } from "next/server";
 import {
   adminSiteContent as getHandler,
@@ -10,5 +11,7 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  return updateHandler(request);
+  const response = await updateHandler(request);
+  if (response.ok) revalidatePath("/");
+  return response;
 }

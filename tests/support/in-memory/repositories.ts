@@ -5,7 +5,7 @@ import type { PortfolioCollection } from "@/domain/entities/portfolio-collection
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
-import type { SiteContent } from "@/domain/entities/site-content";
+import { SiteContent, type SiteContentDetailsUpdate } from "@/domain/entities/site-content";
 import type { Testimonial } from "@/domain/entities/testimonial";
 import type { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -323,7 +323,7 @@ export class InMemoryGalleryRepository
     }
 
     const ids = new Set(photos.map((photo) => photo.id));
-    if (gallery.type === GalleryType.PUBLIC_EVENT && this.listOrders().some((order) =>
+    if (this.listOrders().some((order) =>
       order.galleryId === galleryId && order.type === OrderType.ALBUM &&
       order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.REFUNDED &&
       order.photoIds.some((id) => ids.has(id)),
@@ -870,8 +870,11 @@ export class InMemorySiteContentRepository
     return this.item;
   }
 
-  async save(content: SiteContent): Promise<void> {
+  async updateDetails(changes: SiteContentDetailsUpdate, updatedAt: Date): Promise<SiteContent> {
+    const content = this.item ?? SiteContent.create();
+    content.updateDetails(changes, updatedAt);
     this.item = content;
+    return content;
   }
 
   seed(content: SiteContent): void {

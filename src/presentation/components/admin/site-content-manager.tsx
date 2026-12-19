@@ -8,7 +8,10 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
-import type { SiteContentOutput } from "@/application/dtos/site-content";
+import {
+  siteContentSchema,
+  type UpdateSiteContentInput,
+} from "@/application/dtos/site-content";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -85,7 +88,7 @@ export function SiteContentManager() {
         ),
       );
     }
-    return (await response.json()) as SiteContentOutput;
+    return siteContentSchema.parse(await response.json());
   }, [handleUnauthorized]);
 
   useEffect(() => {
@@ -119,10 +122,9 @@ export function SiteContentManager() {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
-  async function handleImageUpload(
+  function confirmImageUpload(
     event: ChangeEvent<HTMLInputElement>,
     scope: "hero" | "about",
-    field: UploadField,
   ) {
     const input = event.currentTarget;
     const files = Array.from(input.files ?? []);
@@ -136,11 +138,22 @@ export function SiteContentManager() {
     }
     const file = files.filter(isValidContentImageFile)[0];
     if (!file) return;
+    const section = scope === "hero" ? "Hero" : "Sobre";
+    confirmation.ask({
+      title: `Atualizar imagem do ${section}?`,
+      description: "A nova imagem será exibida na vitrine após o envio.",
+      action: () => uploadImage(scope, file),
+    });
+  }
+
+  async function uploadImage(scope: "hero" | "about", file: File) {
+    const field: UploadField = scope === "hero" ? "heroImageUrl" : "aboutImageUrl";
     setNotice(null);
     setUploadingField(field);
     try {
-      const urls = await uploadContentImages(scope, [file]);
-      if (urls[0]) updateField(field, urls[0]);
+      const [url] = await uploadContentImages(scope, [file]);
+      if (!url) throw new Error("O upload não retornou a URL da imagem.");
+      await performSave({ [field]: url }, field);
     } catch (cause) {
       if (cause instanceof ContentUploadError && cause.status === 401) {
         handleUnauthorized();
@@ -174,7 +187,10 @@ export function SiteContentManager() {
     });
   }
 
-  async function performSave(payload: Record<string, unknown>) {
+  async function performSave(
+    payload: UpdateSiteContentInput,
+    imageField?: UploadField,
+  ) {
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -197,9 +213,20 @@ export function SiteContentManager() {
         );
         return;
       }
-      const saved = (await response.json()) as SiteContentOutput;
-      setForm(siteContentFormFromContent(saved));
+      const saved = siteContentFormFromContent(
+        siteContentSchema.parse(await response.json()),
+      );
+      if (imageField) {
+        if (saved[imageField] !== payload[imageField]) {
+          setError("O servidor não confirmou a nova imagem da vitrine.");
+          return;
+        }
+        updateField(imageField, saved[imageField]);
+      } else {
+        setForm(saved);
+      }
       setNotice("Conteúdo da vitrine atualizado.");
+      router.refresh();
     } catch {
       setError("Falha de conexão ao salvar o conteúdo da vitrine.");
     } finally {
@@ -259,7 +286,7 @@ export function SiteContentManager() {
                       name="hero-image-upload"
                       accept="image/jpeg,image/png,image/webp"
                       onChange={(event) =>
-                        void handleImageUpload(event, "hero", "heroImageUrl")
+                        confirmImageUpload(event, "hero")
                       }
                       className="min-h-11 w-full cursor-pointer rounded-sm border border-border bg-surface px-3 py-2 font-sans text-body-sm text-on-surface-muted file:mr-3 file:rounded-sm file:border-0 file:bg-soft-highlight file:px-3 file:py-2 file:font-sans file:text-label-md file:text-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     />
@@ -382,7 +409,7 @@ export function SiteContentManager() {
                       name="about-image-upload"
                       accept="image/jpeg,image/png,image/webp"
                       onChange={(event) =>
-                        void handleImageUpload(event, "about", "aboutImageUrl")
+                        confirmImageUpload(event, "about")
                       }
                       className="min-h-11 w-full cursor-pointer rounded-sm border border-border bg-surface px-3 py-2 font-sans text-body-sm text-on-surface-muted file:mr-3 file:rounded-sm file:border-0 file:bg-soft-highlight file:px-3 file:py-2 file:font-sans file:text-label-md file:text-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     />
@@ -432,7 +459,7 @@ export function SiteContentManager() {
           </fieldset>
 
           <div className="flex justify-end">
-            <Button type="submit" size="lg" loading={saving}>
+            <Button type="submit" size="lg" loading={saving} disabled={busy}>
               Salvar conteúdo da vitrine
             </Button>
           </div>

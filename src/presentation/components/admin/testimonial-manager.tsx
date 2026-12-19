@@ -488,7 +488,12 @@ export function TestimonialManager() {
                         className="min-h-11"
                         disabled={busy}
                         onClick={() =>
-                          setForm({ ...form, imageUrl: "" })
+                          confirmation.ask({
+                            title: "Remover imagem do depoimento?",
+                            description: "A remoção será publicada ao salvar o depoimento.",
+                            tone: "danger",
+                            action: () => setForm((current) => ({ ...current, imageUrl: "" })),
+                          })
                         }
                       >
                         Remover imagem

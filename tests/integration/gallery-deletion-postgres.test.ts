@@ -5,6 +5,8 @@ import { SignJWT } from "jose";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DELETE as deleteGallery } from "@/app/api/admin/galleries/[id]/route";
+import { OrderItem } from "@/domain/entities/order-item";
+import { Money } from "@/domain/value-objects/money";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { getContainer } from "@/infrastructure/composition/container";
@@ -47,12 +49,12 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     }
   });
 
-  it("recusa acesso anônimo, respeita direitos de compra e limpa após commit", async () => {
+  it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("recusa acesso anônimo, respeita compras e limpa álbum %s após commit", async (type) => {
     const h = createHarness();
-    const purchased = aGallery({ id: "purchased", type: GalleryType.PUBLIC_EVENT });
-    const removable = aGallery({ id: "removable" });
+    const purchased = aGallery({ id: `purchased-${type}`, type });
+    const removable = aGallery({ id: `removable-${type}`, type });
     const photo = aPhoto({
-      id: "removable-photo",
+      id: `removable-photo-${type}`,
       galleryId: removable.id,
       originalKey: "galleries/removable/originals/photo.jpg",
       previewKey: "galleries/removable/previews/photo.jpg",
@@ -60,11 +62,15 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     await galleries.save(purchased);
     await galleries.save(removable);
     await galleries.savePhotos([
-      aPhoto({ id: "purchased-photo", galleryId: purchased.id }),
+      aPhoto({ id: `purchased-photo-${type}`, galleryId: purchased.id }),
       photo,
     ]);
     await new DrizzleOrderRepository(db).save(aPaidOrder({
-      type: OrderType.ALBUM, galleryId: purchased.id, photoIds: ["purchased-photo"],
+      id: `order-${type}`,
+      items: [OrderItem.create({
+        id: `item-${type}`, description: "Foto", unitPrice: Money.fromCents(2500), quantity: 1,
+      })],
+      type: OrderType.ALBUM, galleryId: purchased.id, photoIds: [`purchased-photo-${type}`],
     }));
     vi.mocked(getContainer).mockReturnValue({
       ...h, ...h.repositories, galleries, adminAuth: new JwtAdminAuthorization(secret),
@@ -84,7 +90,7 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
 
     expect((await deleteGallery(request(removable.id, false))).status).toBe(401);
     expect((await deleteGallery(request(purchased.id, true))).status).toBe(409);
-    expect(await galleries.findPhotoById("purchased-photo")).not.toBeNull();
+    expect(await galleries.findPhotoById(`purchased-photo-${type}`)).not.toBeNull();
     expect(h.storage.deleted).toEqual([]);
 
     vi.spyOn(h.storage, "deleteObject").mockImplementation(async (key) => {

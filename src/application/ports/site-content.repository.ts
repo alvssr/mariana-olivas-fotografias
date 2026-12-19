@@ -1,4 +1,4 @@
-import type { SiteContent } from "@/domain/entities/site-content";
+import type { SiteContent, SiteContentDetailsUpdate } from "@/domain/entities/site-content";
 
 /**
  * Conteúdo editorial único da vitrine (Hero + Sobre). Retorna `null`
@@ -6,5 +6,5 @@ import type { SiteContent } from "@/domain/entities/site-content";
  */
 export interface SiteContentRepository {
   get(): Promise<SiteContent | null>;
-  save(content: SiteContent): Promise<void>;
+  updateDetails(changes: SiteContentDetailsUpdate, updatedAt: Date): Promise<SiteContent>;
 }

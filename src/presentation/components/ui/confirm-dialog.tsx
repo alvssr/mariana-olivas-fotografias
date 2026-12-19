@@ -143,27 +143,36 @@ export interface ConfirmDialogController {
 export function useConfirmDialog(): ConfirmDialogController {
   const [request, setRequest] = useState<ConfirmationRequest | null>(null);
   const [loading, setLoading] = useState(false);
+  const pending = useRef<ConfirmationRequest | null>(null);
+  const running = useRef(false);
 
   const ask = useCallback((next: ConfirmationRequest) => {
+    if (pending.current || running.current) return;
+    pending.current = next;
     setRequest(next);
   }, []);
 
   const cancel = useCallback(() => {
-    if (loading) return;
+    if (running.current) return;
+    pending.current = null;
     setRequest(null);
-  }, [loading]);
+  }, []);
 
   const confirm = useCallback(() => {
-    if (!request || loading) return;
+    const next = pending.current;
+    if (!next || running.current) return;
+    running.current = true;
+    pending.current = null;
     setLoading(true);
     void Promise.resolve()
-      .then(() => request.action())
+      .then(next.action)
       .catch(() => undefined)
       .finally(() => {
+        running.current = false;
         setLoading(false);
         setRequest(null);
       });
-  }, [loading, request]);
+  }, []);
 
   return { request, loading, ask, cancel, confirm };
 }

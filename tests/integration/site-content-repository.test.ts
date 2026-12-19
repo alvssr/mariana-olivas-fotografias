@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/infrastructure/db/database";
 import { DrizzleSiteContentRepository } from "@/infrastructure/db/repositories";
 import * as schema from "@/infrastructure/db/schema";
-import { aSiteContent, FIXED_NOW } from "../support/in-memory";
+import { FIXED_NOW } from "../support/in-memory";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 
@@ -41,13 +41,10 @@ describe.runIf(Boolean(connectionString))(
       const repository = new DrizzleSiteContentRepository(db);
       expect(await repository.get()).toBeNull();
 
-      await repository.save(
-        aSiteContent({
-          heroTitle: "Título inicial",
-          aboutDescription: "Sobre inicial",
-          updatedAt: FIXED_NOW,
-        }),
-      );
+      await repository.updateDetails({
+        heroTitle: "Título inicial",
+        aboutDescription: "Sobre inicial",
+      }, FIXED_NOW);
       expect(await repository.get()).toMatchObject({
         id: "site",
         heroTitle: "Título inicial",
@@ -56,22 +53,19 @@ describe.runIf(Boolean(connectionString))(
       });
 
       const updatedAt = new Date(FIXED_NOW.getTime() + 60_000);
-      await repository.save(
-        aSiteContent({
-          heroTitle: "Título atualizado",
-          heroImageUrl: null,
-          aboutDescription: "Sobre atualizado",
-          updatedAt,
-        }),
-      );
-
-      expect(await repository.get()).toMatchObject({
+      const heroImageUrl = "/api/media/site/uploads/new-hero.jpg";
+      const aboutImageUrl = "/api/media/site/uploads/new-about.jpg";
+      const saved = await repository.updateDetails({ heroImageUrl, aboutImageUrl }, updatedAt);
+      const expected = {
         id: "site",
-        heroTitle: "Título atualizado",
-        heroImageUrl: null,
-        aboutDescription: "Sobre atualizado",
+        heroTitle: "Título inicial",
+        heroImageUrl,
+        aboutDescription: "Sobre inicial",
+        aboutImageUrl,
         updatedAt,
-      });
+      };
+      expect(saved).toMatchObject(expected);
+      expect(await repository.get()).toMatchObject(expected);
       const rows = await db.select().from(schema.siteContent);
       expect(rows).toHaveLength(1);
     });

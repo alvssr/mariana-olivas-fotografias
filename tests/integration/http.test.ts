@@ -662,8 +662,8 @@ it("protege DELETE de álbum sem autenticação e mantém banco e storage intact
   expect(h.storage.deleted).toEqual([]);
 });
 
-it("confirma a exclusão do álbum antes de remover originais e prévias", async () => {
-  const gallery = aGallery();
+it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("confirma a exclusão de álbum %s antes de remover originais e prévias", async (type) => {
+  const gallery = aGallery({ type });
   const photo = aPhoto();
   h.repositories.galleries.seedGallery(gallery);
   h.repositories.galleries.seedPhotos(photo);

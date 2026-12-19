@@ -924,9 +924,14 @@ export function PortfolioManager() {
                                   className="min-h-11"
                                   disabled={busy}
                                   onClick={() =>
-                                    setForm((current) =>
-                                      removeImageFromPortfolio(current, image),
-                                    )
+                                    confirmation.ask({
+                                      title: "Remover imagem do ensaio?",
+                                      description: "A remoção será publicada ao salvar o ensaio.",
+                                      tone: "danger",
+                                      action: () => setForm((current) =>
+                                        removeImageFromPortfolio(current, image),
+                                      ),
+                                    })
                                   }
                                 >
                                   Remover imagem
@@ -1067,9 +1072,14 @@ export function PortfolioManager() {
                             className="min-h-11"
                             disabled={busy}
                             onClick={() =>
-                              setCollectionForm({
-                                ...collectionForm,
-                                coverImageUrl: "",
+                              confirmation.ask({
+                                title: "Remover capa da coleção?",
+                                description: "A remoção será publicada ao salvar a coleção.",
+                                tone: "danger",
+                                action: () => setCollectionForm((current) => ({
+                                  ...current,
+                                  coverImageUrl: "",
+                                })),
                               })
                             }
                           >

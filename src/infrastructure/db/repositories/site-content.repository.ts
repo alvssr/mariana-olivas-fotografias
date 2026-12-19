@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { SiteContentRepository } from "@/application/ports/site-content.repository";
-import { SiteContent, SITE_CONTENT_ID } from "@/domain/entities/site-content";
+import { SiteContent, SITE_CONTENT_ID, type SiteContentDetailsUpdate } from "@/domain/entities/site-content";
 import type { Database } from "../database";
 import { siteContentFromRow, siteContentToRow } from "../mappers";
 import { siteContent } from "../schema";
@@ -17,26 +17,24 @@ export class DrizzleSiteContentRepository implements SiteContentRepository {
     return row ? siteContentFromRow(row) : null;
   }
 
-  async save(content: SiteContent): Promise<void> {
-    const row = siteContentToRow(content);
-    await this.db
+  async updateDetails(
+    changes: SiteContentDetailsUpdate,
+    updatedAt: Date,
+  ): Promise<SiteContent> {
+    const row = siteContentToRow(SiteContent.create({ ...changes, updatedAt }));
+    const changedFields = (Object.keys(changes) as (keyof SiteContentDetailsUpdate)[])
+      .filter((key) => changes[key] !== undefined);
+    const [saved] = await this.db
       .insert(siteContent)
       .values(row)
       .onConflictDoUpdate({
         target: siteContent.id,
         set: {
-          heroImageUrl: row.heroImageUrl,
-          heroImageAlt: row.heroImageAlt,
-          heroKicker: row.heroKicker,
-          heroTitle: row.heroTitle,
-          heroDescription: row.heroDescription,
-          heroPrimaryCtaLabel: row.heroPrimaryCtaLabel,
-          heroSecondaryCtaLabel: row.heroSecondaryCtaLabel,
-          aboutImageUrl: row.aboutImageUrl,
-          aboutImageAlt: row.aboutImageAlt,
-          aboutDescription: row.aboutDescription,
+          ...Object.fromEntries(changedFields.map((key) => [key, row[key]])),
           updatedAt: row.updatedAt,
         },
-      });
+      })
+      .returning();
+    return siteContentFromRow(saved!);
   }
 }

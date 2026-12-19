@@ -240,7 +240,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
   private deleteMedia(galleryId: string, photoIds?: readonly string[]): Promise<GalleryDeletionResult> {
     return this.db.transaction<GalleryDeletionResult>(async (tx) => {
       const [gallery] = await tx
-        .select({ title: galleries.title, type: galleries.type })
+        .select({ title: galleries.title })
         .from(galleries)
         .where(eq(galleries.id, galleryId))
         .for("update");
@@ -269,9 +269,9 @@ export class DrizzleGalleryRepository implements GalleryRepository {
         return { status: "conflict" };
       }
 
-      // Public purchases store rights on orders. Their shared gallery lock
-      // serializes the order insert with this transaction's exclusive lock.
-      if (gallery.type === GalleryType.PUBLIC_EVENT && photos.length > 0) {
+      // Purchase rights stored on orders survive changes to album metadata.
+      // The shared gallery lock on purchase serializes the order insert.
+      if (photos.length > 0) {
         const [order] = await tx.select({ id: orders.id }).from(orders).where(and(
           eq(orders.galleryId, galleryId),
           eq(orders.type, OrderType.ALBUM),

@@ -745,6 +745,9 @@ export function GalleryManager() {
       );
       const remaining = galleries.filter((item) => item.id !== target.id);
       setGalleries(remaining);
+      resetQueue();
+      setMediaPage(1);
+      setActiveTab("media");
       if (selectedId === target.id || editingId === target.id) {
         setSelectedId(remaining[0]?.id ?? null);
         setCover(remaining[0]?.coverPhotoId ?? null);
@@ -752,7 +755,6 @@ export function GalleryManager() {
       setEditingId(null);
       setMode("idle");
       setMedia(null);
-      setMediaSelection([]);
       setForm(emptyGalleryForm);
       setNotice(`Álbum "${target.title}" excluído.`);
     } catch (cause) {

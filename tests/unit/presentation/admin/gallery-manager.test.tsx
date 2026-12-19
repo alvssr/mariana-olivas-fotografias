@@ -275,16 +275,16 @@ describe("seleção manual de álbum e modo de edição", () => {
 });
 
 describe("exclusão segura de álbum", () => {
-  it("exige confirmação no modal antes de excluir e remove o card selecionado", async () => {
+  it.each([publishedPrivateGallery, publicGallery])("exige confirmação para excluir álbum $type e remove o card selecionado", async (album) => {
     const ensaio = { ...publishedPrivateGallery, id: "ensaio", title: "Ensaio" };
     const deletes: Array<{ url: string; method?: string }> = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/galleries") {
-        return Response.json({ items: [publishedPrivateGallery, ensaio] });
+        return Response.json({ items: [album, ensaio] });
       }
       if (url === "/api/admin/galleries/album" && init?.method === "DELETE") {
         deletes.push({ url, method: init.method });
-        return Response.json({ id: "album", title: "Casamento", removedPhotoCount: 0 });
+        return Response.json({ id: "album", title: album.title, removedPhotoCount: 0 });
       }
       if (url.endsWith("/media")) {
         const galleryId = url.includes("ensaio") ? "ensaio" : "album";
@@ -298,13 +298,13 @@ describe("exclusão segura de álbum", () => {
       await act(async () => findButton(view.container, "Excluir álbum")!.click());
       let dialog = view.container.querySelector('[role="dialog"]')!;
       expect(dialog.textContent).toContain("Tem certeza");
-      expect(dialog.textContent).toContain("Casamento");
+      expect(dialog.textContent).toContain(album.title);
       expect(deletes).toHaveLength(0);
 
       await act(async () => findButton(dialog, "Cancelar")!.click());
       expect(view.container.querySelector('[role="dialog"]')).toBeNull();
       expect(deletes).toHaveLength(0);
-      expect(view.container.textContent).toContain("Casamento");
+      expect(view.container.textContent).toContain(album.title);
 
       await act(async () => findButton(view.container, "Excluir álbum")!.click());
       dialog = view.container.querySelector('[role="dialog"]')!;
@@ -316,7 +316,7 @@ describe("exclusão segura de álbum", () => {
       expect(albumCards).toHaveLength(1);
       expect(albumCards[0]?.textContent).toContain("Ensaio");
       expect(view.container.querySelector("h3")?.textContent).toBe("Ensaio");
-      expect(view.container.textContent).toContain('Álbum "Casamento" excluído.');
+      expect(view.container.textContent).toContain(`Álbum "${album.title}" excluído.`);
     } finally {
       await view.unmount();
     }

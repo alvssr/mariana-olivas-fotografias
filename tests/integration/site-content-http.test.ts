@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
+import { createElement } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { revalidatePath } from "next/cache";
 import { beforeEach, expect, it, vi } from "vitest";
+import Home from "@/app/page";
 import { GET as publicSiteContent } from "@/app/api/site-content/route";
 import {
   GET as adminSiteContent,
@@ -20,6 +24,18 @@ vi.mock("@/infrastructure/composition/container", () => ({
 }));
 vi.mock("next/server", () => ({
   connection: vi.fn(async () => undefined),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/presentation/components/ui/header", () => ({ Header: () => null }));
+vi.mock("@/presentation/components/portfolio/portfolio-collections-showcase", () => ({
+  PortfolioCollectionsShowcase: () => null,
+}));
+vi.mock("@/presentation/components/portfolio/portfolio-preview", () => ({
+  PortfolioPreview: () => null,
+}));
+vi.mock("@/presentation/components/testimonials/testimonials-showcase", () => ({
+  TestimonialsShowcase: () => null,
 }));
 
 const secret = randomUUID();
@@ -154,6 +170,48 @@ it("protege leitura e escrita administrativas e persiste com PATCH", async () =>
     heroTitle: "Título público novo",
     aboutDescription: "Novo texto do Sobre.",
   });
+});
+
+it("devolve as fotos trocadas no PATCH e recarrega Admin, API pública e Home", async () => {
+  h.repositories.siteContent.seed(aSiteContent());
+  const headers = { authorization: `Bearer ${await adminToken()}` };
+  const request = (path: string) => new Request(`https://studio.test${path}`, { headers });
+  const initial = await (await adminSiteContent(request("/api/admin/site-content"))).json();
+  const heroImageUrl = "/api/media/site/uploads/new-hero.jpg";
+  const aboutImageUrl = "/api/media/site/uploads/new-about.jpg";
+
+  vi.mocked(revalidatePath).mockClear();
+  const hero = await updateSiteContent(patch({ heroImageUrl }, headers));
+  expect(hero.status).toBe(200);
+  expect(await hero.json()).toEqual({
+    ...initial,
+    hero: { ...initial.hero, imageUrl: heroImageUrl },
+  });
+  const about = await updateSiteContent(patch({ aboutImageUrl }, headers));
+  expect(about.status).toBe(200);
+  const expected = {
+    ...initial,
+    hero: { ...initial.hero, imageUrl: heroImageUrl },
+    about: { ...initial.about, imageUrl: aboutImageUrl },
+  };
+  expect(await about.json()).toEqual(expected);
+  expect(revalidatePath).toHaveBeenCalledTimes(2);
+  expect(revalidatePath).toHaveBeenCalledWith("/");
+
+  const adminReload = await adminSiteContent(request("/api/admin/site-content"));
+  const publicReload = await publicSiteContent(request("/api/site-content"));
+  for (const response of [adminReload, publicReload]) {
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual(expected);
+  }
+
+  const stream = await renderToReadableStream(createElement(Home));
+  await stream.allReady;
+  const html = await new Response(stream).text();
+  expect(html).toContain(`src="${heroImageUrl}"`);
+  expect(html).toContain(`src="${aboutImageUrl}"`);
+  expect(html).not.toContain(initial.hero.imageUrl);
+  expect(html).not.toContain(initial.about.imageUrl);
 });
 
 it("retorna 400 para payload vazio ou imagem inválida", async () => {
