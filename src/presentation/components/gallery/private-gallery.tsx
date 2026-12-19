@@ -76,6 +76,14 @@ function createKey(prefix: string): string {
   return `${prefix}-${random}`.slice(0, 200);
 }
 
+function isReleased(item: GalleryDetailsPhoto) {
+  return item.paid || item.includedInPackage;
+}
+
+function isSelectable(item: GalleryDetailsPhoto) {
+  return !isReleased(item) && !item.reserved;
+}
+
 function HeartIcon({ filled }: { filled: boolean }) {
   return (
     <svg
@@ -130,6 +138,8 @@ export function PrivateGallery({
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const selectionAnchor = useRef<string | null>(null);
+  const [batchDownloading, setBatchDownloading] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
 
@@ -201,23 +211,10 @@ export function PrivateGallery({
         setUnlockedPin(pinToUse);
         setPinError(null);
         setRateLimitSeconds(null);
-        if (options.keepSelection) {
-          setSelectedIds((current) => {
-            const valid = new Set<string>();
-            for (const item of data.items) {
-              if (!item.paid && !item.includedInPackage && !item.reserved && current.has(item.photoId)) valid.add(item.photoId);
-            }
-            return valid;
-          });
-        } else {
-          setSelectedIds(
-            new Set(
-              data.items
-                .filter((item) => item.selected && !item.paid && !item.includedInPackage && !item.reserved)
-                .map((item) => item.photoId),
-            ),
-          );
-        }
+        selectionAnchor.current = null;
+        setSelectedIds(current => new Set(data.items
+          .filter(item => isSelectable(item) && (options.keepSelection ? current.has(item.photoId) : item.selected))
+          .map(item => item.photoId)));
         if (!options.silent) setPhase("ready");
       } catch (error) {
         if (options.silent) return;
@@ -307,18 +304,33 @@ export function PrivateGallery({
     setRefreshing(false);
   }
 
-  function toggleSelection(photoId: string) {
-    const item = gallery?.items.find((photo) => photo.photoId === photoId);
-    if (!item || item.paid || item.includedInPackage || item.reserved) return;
+  function changeSelection(targets: GalleryDetailsPhoto[], select: boolean) {
     idempotencyKeyRef.current = null;
     setCheckoutResult(null);
     setCheckoutError(null);
-    setSelectedIds((current) => {
+    setSelectedIds(current => {
       const next = new Set(current);
-      if (next.has(photoId)) next.delete(photoId);
-      else next.add(photoId);
+      for (const item of targets.filter(isSelectable)) {
+        if (select) next.add(item.photoId);
+        else next.delete(item.photoId);
+      }
       return next;
     });
+  }
+
+  function toggleSelection(photoId: string, shift: boolean) {
+    const index = filteredItems.findIndex(item => item.photoId === photoId);
+    if (index < 0) return;
+    const anchor = shift ? filteredItems.findIndex(item => item.photoId === selectionAnchor.current) : -1;
+    const start = anchor < 0 ? index : anchor;
+    changeSelection(filteredItems.slice(Math.min(start, index), Math.max(start, index) + 1), !selectedIds.has(photoId));
+    selectionAnchor.current = photoId;
+  }
+
+  function changeFilter(mode: FilterMode) {
+    selectionAnchor.current = null;
+    setLightboxIndex(null);
+    setFilterMode(mode);
   }
 
   async function handleCheckout() {
@@ -327,7 +339,7 @@ export function PrivateGallery({
       setCheckoutError("Selecione ao menos uma foto para finalizar.");
       return;
     }
-    const paidCheckout = selectedIds.size > gallery.remainingIncludedPhotos;
+    const paidCheckout = extraCount > 0;
     if (paidCheckout && !quotePhoneSchema.safeParse(phone).success) {
       setCheckoutError("Informe um telefone válido com DDD.");
       return;
@@ -385,55 +397,67 @@ export function PrivateGallery({
     }
   }
 
-  async function handleDownload(photo: GalleryDetailsPhoto) {
-    if (!unlockedPin || (!photo.paid && !photo.includedInPackage)) return;
-    setDownloadingId(photo.photoId);
-    setDownloadError(null);
-    try {
-      const response = await fetch("/api/galleries/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          galleryId,
-          photoId: photo.photoId,
-          pin: unlockedPin,
-        }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setDownloadError(
-          toErrorMessage(
-            body,
-            "Download indisponível. Confirme se o pagamento foi aprovado.",
-          ),
-        );
-        return;
+  async function downloadMedia(photo: GalleryDetailsPhoto, batch: boolean) {
+    if (!unlockedPin || !isReleased(photo)) return;
+    const response = await fetch("/api/galleries/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ galleryId, photoId: photo.photoId, pin: unlockedPin }),
+    });
+    const body: unknown = await response.json();
+    if (!response.ok) throw new Error(toErrorMessage(body, "Download indisponível."));
+    const { url } = requestOriginalDownloadOutputSchema.parse(body);
+    const link = document.createElement("a");
+    if (batch) {
+      const file = await fetch(url, { cache: "no-store", credentials: "omit" });
+      if (!file.ok) throw new Error("Falha ao baixar o original.");
+      const objectUrl = URL.createObjectURL(await file.blob());
+      link.href = objectUrl;
+      link.download = photo.fileName;
+      try {
+        link.click();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       }
-      const parsed = requestOriginalDownloadOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        setDownloadError("Resposta inesperada ao gerar o link de download.");
-        return;
-      }
-      const link = document.createElement("a");
-      link.href = parsed.data.url;
+    } else {
+      link.href = url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.click();
-    } catch {
-      setDownloadError("Falha de conexão ao solicitar o download.");
+    }
+  }
+
+  async function handleDownload(photos: GalleryDetailsPhoto[], batch = false) {
+    setBatchDownloading(batch);
+    setDownloadError(null);
+    const failed: string[] = [];
+    try {
+      for (const photo of photos) {
+        setDownloadingId(photo.photoId);
+        try {
+          await downloadMedia(photo, batch);
+        } catch {
+          failed.push(photo.fileName);
+        }
+      }
+      if (failed.length) setDownloadError(`Falha no download: ${failed.join(", ")}. Tente novamente.`);
     } finally {
       setDownloadingId(null);
+      setBatchDownloading(false);
     }
   }
 
   const items = gallery?.items ?? [];
-  const lightboxPhoto =
-    lightboxIndex !== null ? (items[lightboxIndex] ?? null) : null;
+  const filteredItems = filterMode === "selected"
+    ? items.filter(item => selectedIds.has(item.photoId) || isReleased(item))
+    : items;
+  const lightboxPhoto = lightboxIndex === null ? null : filteredItems[lightboxIndex];
+  const visibleCount = filteredItems.length;
 
   function stepLightbox(delta: number) {
-    if (items.length === 0) return;
+    if (visibleCount === 0) return;
     setLightboxIndex((current) =>
-      current === null ? null : (current + delta + items.length) % items.length,
+      current === null ? null : (current + delta + visibleCount) % visibleCount,
     );
   }
 
@@ -445,18 +469,18 @@ export function PrivateGallery({
         setLightboxIndex((current) =>
           current === null
             ? null
-            : (current - 1 + items.length) % items.length,
+            : (current - 1 + visibleCount) % visibleCount,
         );
       }
       if (event.key === "ArrowRight") {
         setLightboxIndex((current) =>
-          current === null ? null : (current + 1) % items.length,
+          current === null ? null : (current + 1) % visibleCount,
         );
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxIndex, items.length]);
+  }, [lightboxIndex, visibleCount]);
 
   if (showAccessDialog) {
     return (
@@ -575,31 +599,23 @@ export function PrivateGallery({
   }
 
   const selectedCount = selectedIds.size;
+  const selectedVideos = items.filter(item => selectedIds.has(item.photoId) && item.mediaType === "VIDEO").length;
+  const selectedPhotos = selectedCount - selectedVideos;
   const includedPhotos = gallery.remainingIncludedPhotos;
-  const extraPhotos = Math.max(0, selectedCount - includedPhotos);
-  const extraAmountCents = extraPhotos * gallery.extraPhotoUnitPriceCents;
-  const progressPct =
-    includedPhotos > 0
-      ? Math.min(100, Math.round((selectedCount / includedPhotos) * 100))
-      : selectedCount > 0
-        ? 100
-        : 0;
-  const progressLabel =
-    includedPhotos > 0
-      ? selectedCount > includedPhotos
-        ? `${includedPhotos} inclusas + ${extraPhotos} extras`
-        : `${selectedCount} de ${includedPhotos} fotos inclusas`
-      : `${selectedCount} fotos selecionadas`;
-  const paidPhotos = items.filter((item) => item.paid || item.includedInPackage);
-  const filteredItems =
-    filterMode === "selected"
-      ? items.filter(
-          (item) => selectedIds.has(item.photoId) || item.paid || item.includedInPackage,
-        )
-      : items;
+  const includedVideos = gallery.remainingIncludedVideos;
+  const extraPhotos = Math.max(0, selectedPhotos - includedPhotos);
+  const extraVideos = Math.max(0, selectedVideos - includedVideos);
+  const extraCount = extraPhotos + extraVideos;
+  const extraAmountCents = extraPhotos * gallery.photoPriceCents + extraVideos * gallery.videoPriceCents;
+  const quota = includedPhotos + includedVideos;
+  const progressPct = quota ? Math.round((selectedCount - extraCount) / quota * 100) : 0;
+  const progressLabel = `Fotos: ${selectedPhotos} · Vídeos: ${selectedVideos}`;
+  const extrasLabel = extraCount ? `Extras: ${extraPhotos} foto(s) e ${extraVideos} vídeo(s)` : "Sem extras";
+  const releasedItems = items.filter(isReleased);
+  const selectableItems = filteredItems.filter(isSelectable);
 
   function openLightbox(photoId: string) {
-    const index = items.findIndex((item) => item.photoId === photoId);
+    const index = filteredItems.findIndex((item) => item.photoId === photoId);
     if (index >= 0) setLightboxIndex(index);
   }
 
@@ -637,14 +653,14 @@ export function PrivateGallery({
             <div
               className={cn(
                 "flex items-center gap-1.5 rounded-sm border px-3 py-2 font-label text-label-md tabular-nums",
-                extraPhotos > 0
+                extraCount > 0
                   ? "border-primary bg-soft-highlight text-on-soft-highlight"
                   : "border-border bg-surface-subtle text-on-surface-muted",
               )}
             >
-              {extraPhotos > 0
-                ? `+${extraPhotos} fotos extras = ${formatCurrency(extraAmountCents)}`
-                : "Sem fotos extras"}
+              {extraCount > 0
+                ? `${extrasLabel} = ${formatCurrency(extraAmountCents)}`
+                : "Sem extras"}
             </div>
 
             <Button
@@ -665,16 +681,14 @@ export function PrivateGallery({
               Curadoria da galeria
             </h1>
             <p className="mt-1 font-body text-body-md text-on-surface-muted">
-              Toque no coração para selecionar suas favoritas.{" "}
-              {gallery.extraPhotoUnitPriceCents > 0
-                ? `Cada foto adicional além das ${includedPhotos} inclusas custa ${formatCurrency(gallery.extraPhotoUnitPriceCents)}.`
-                : "Consulte o estúdio sobre fotos adicionais."}
+              Escolha suas mídias. Cota disponível: {includedPhotos} foto(s) e {includedVideos} vídeo(s).
+              {" "}Foto extra: {formatCurrency(gallery.photoPriceCents)}. Vídeo extra: {formatCurrency(gallery.videoPriceCents)}.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setFilterMode("all")}
+              onClick={() => changeFilter("all")}
               className={cn(
                 "min-h-[44px] rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200",
                 filterMode === "all"
@@ -686,7 +700,7 @@ export function PrivateGallery({
             </button>
             <button
               type="button"
-              onClick={() => setFilterMode("selected")}
+              onClick={() => changeFilter("selected")}
               className={cn(
                 "min-h-[44px] rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200",
                 filterMode === "selected"
@@ -694,20 +708,26 @@ export function PrivateGallery({
                   : "border-border bg-surface text-on-surface-muted hover:border-primary",
               )}
             >
-              Selecionadas ({selectedCount + paidPhotos.length})
+              Selecionadas ({selectedCount + releasedItems.length})
             </button>
           </div>
+        </div>
+
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <Button variant="secondary" disabled={!selectableItems.some(item => !selectedIds.has(item.photoId))}
+            onClick={() => { selectionAnchor.current = null; changeSelection(selectableItems, true); }}>Selecionar todas</Button>
+          <Button variant="secondary" disabled={!selectableItems.some(item => selectedIds.has(item.photoId))}
+            onClick={() => { selectionAnchor.current = null; changeSelection(selectableItems, false); }}>Desmarcar todas</Button>
+          <Button disabled={!releasedItems.length || downloadingId !== null} loading={batchDownloading}
+            onClick={() => void handleDownload(releasedItems, true)}>Download em lote ({releasedItems.length})</Button>
+          <span className="font-body text-body-sm text-on-surface-muted">Use Shift + clique para selecionar um intervalo.</span>
         </div>
 
         {checkoutResult ? (
           checkoutResult.requiresPayment ? (
             <Card className="mb-6 flex flex-col gap-3 border-primary/30 bg-soft-highlight p-5">
               <div className="flex flex-wrap items-center gap-3">
-                <Badge tone={paidPhotos.length > 0 ? "primary" : "muted"}>
-                  {paidPhotos.length > 0
-                    ? "Pagamento confirmado"
-                    : "Pagamento pendente"}
-                </Badge>
+                <Badge tone="muted">Pedido registrado</Badge>
                 <span className="font-body text-body-sm text-on-surface-muted">
                   Pedido {checkoutResult.orderId}
                 </span>
@@ -716,9 +736,7 @@ export function PrivateGallery({
                 </span>
               </div>
               <p className="font-body text-body-sm text-on-surface-muted">
-                {paidPhotos.length > 0
-                  ? "O download em alta resolução está liberado para as fotos confirmadas."
-                  : "O download em alta resolução será liberado somente após a confirmação do pagamento. Use o botão abaixo para atualizar o status."}
+                Atualize o status para consultar as mídias liberadas após o pagamento.
               </p>
               <div className="flex flex-wrap gap-3">
                 {checkoutResult.checkoutUrl ? (
@@ -744,7 +762,7 @@ export function PrivateGallery({
           ) : (
             <Alert tone="info" title="Seleção registrada" className="mb-6">
               <p>
-                Sua seleção de {checkoutResult.selectedPhotos} foto(s) está
+                Sua seleção de {checkoutResult.selectedPhotos + checkoutResult.selectedVideos} mídia(s) está
                 dentro do pacote contratado. Nenhuma cobrança adicional foi
                 gerada.
               </p>
@@ -769,7 +787,7 @@ export function PrivateGallery({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setFilterMode("all")}
+                onClick={() => changeFilter("all")}
               >
                 Ver todas as fotos
               </Button>
@@ -839,10 +857,8 @@ export function PrivateGallery({
                     {photo.paid || photo.includedInPackage ? (
                       <button
                         type="button"
-                        onClick={() => void handleDownload(photo)}
-                        disabled={
-                          downloadingId === photo.photoId
-                        }
+                        onClick={() => void handleDownload([photo])}
+                        disabled={downloadingId !== null}
                         className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-sm bg-primary px-2.5 py-1 font-label text-label-sm text-on-primary transition-colors duration-200 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {downloadingId === photo.photoId
@@ -852,7 +868,7 @@ export function PrivateGallery({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => toggleSelection(photo.photoId)}
+                        onClick={event => toggleSelection(photo.photoId, event.shiftKey)}
                         aria-pressed={selected}
                         disabled={photo.reserved}
                         className={cn(
@@ -904,14 +920,12 @@ export function PrivateGallery({
 
             <div className="flex flex-col gap-2 rounded-sm border border-border bg-soft-highlight p-4">
               <div className="flex items-center justify-between gap-3 font-body text-body-sm text-on-soft-highlight">
-                <span>{includedPhotos} fotos inclusas disponíveis</span>
+                <span>Cota disponível: {includedPhotos} foto(s) e {includedVideos} vídeo(s)</span>
                 <span className="font-label text-label-md">Incluso</span>
               </div>
               <div className="flex items-center justify-between gap-3 border-t border-border pt-2 font-title text-title-md text-on-soft-highlight">
                 <span>
-                  {extraPhotos > 0
-                    ? `+${extraPhotos} fotos extras`
-                    : "Sem fotos extras"}
+                  {extrasLabel}
                 </span>
                 <span className="tabular-nums">
                   {formatCurrency(extraAmountCents)}
@@ -919,11 +933,11 @@ export function PrivateGallery({
               </div>
               <div className="flex items-center justify-between gap-3 border-t border-border pt-2 font-body text-body-sm text-on-soft-highlight">
                 <span>Total selecionado</span>
-                <span className="tabular-nums">{selectedCount} foto(s)</span>
+                <span className="tabular-nums">{selectedCount} mídia(s)</span>
               </div>
             </div>
 
-            {extraPhotos > 0 ? (
+            {extraCount > 0 ? (
               <>
                 <fieldset className="flex flex-col gap-3">
                   <legend className="font-title text-title-md text-on-surface">
@@ -1000,12 +1014,12 @@ export function PrivateGallery({
             >
               {checkingOut
                 ? "Processando..."
-                : extraPhotos > 0
+                : extraCount > 0
                   ? `Pagar ${formatCurrency(extraAmountCents)} e liberar download`
                   : "Confirmar seleção"}
             </Button>
             <p className="font-body text-body-sm text-on-surface-muted">
-              {extraPhotos > 0
+              {extraCount > 0
                 ? "O download em alta resolução é liberado somente após a confirmação do pagamento."
                 : "Sua seleção está dentro do pacote contratado. Nenhuma cobrança adicional será gerada."}
             </p>
@@ -1028,7 +1042,7 @@ export function PrivateGallery({
               {!lightboxPhoto.paid && !lightboxPhoto.includedInPackage && !lightboxPhoto.reserved ? (
                 <button
                   type="button"
-                  onClick={() => toggleSelection(lightboxPhoto.photoId)}
+                  onClick={event => toggleSelection(lightboxPhoto.photoId, event.shiftKey)}
                   className={cn(
                     "inline-flex min-h-[44px] items-center gap-1.5 rounded-sm px-3 py-1.5 font-label text-label-md transition-colors duration-200",
                     selectedIds.has(lightboxPhoto.photoId)
