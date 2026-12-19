@@ -1,49 +1,41 @@
-import { isValidElement, type ReactElement } from "react";
+import { renderToReadableStream } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import PropostaIndexPage from "@/app/proposta/page";
 import LegacyPropostaPage from "@/app/proposta/[id]/page";
-import { ProposalLookup } from "@/presentation/components/proposals/proposal-lookup";
-import { ProposalView } from "@/presentation/components/proposals/proposal-view";
-import { ButtonLink } from "@/presentation/components/ui/button";
 
 const { redirectMock } = vi.hoisted(() => ({ redirectMock: vi.fn() }));
 
 vi.mock("next/navigation", () => ({ redirect: redirectMock }));
 
-function collectElements(node: unknown, elements: ReactElement[] = []): ReactElement[] {
-  if (!isValidElement(node)) return elements;
-  elements.push(node);
-  const children = (node.props as { children?: unknown }).children;
-  if (Array.isArray(children)) {
-    for (const child of children) collectElements(child, elements);
-  } else {
-    collectElements(children, elements);
-  }
-  return elements;
+vi.mock("@/presentation/components/ui/header", () => ({ Header: () => null }));
+vi.mock("@/presentation/components/ui/footer", () => ({ Footer: () => null }));
+vi.mock("@/presentation/components/proposals/proposal-lookup", () => ({
+  ProposalLookup: () => <form aria-label="Consultar proposta" />,
+}));
+vi.mock("@/presentation/components/proposals/proposal-view", () => ({
+  ProposalView: ({ proposalId }: { proposalId: string }) => <article data-proposal={proposalId} />,
+}));
+
+async function renderPage(codigo?: string) {
+  const stream = await renderToReadableStream(
+    <PropostaIndexPage searchParams={Promise.resolve({ codigo })} />,
+  );
+  await stream.allReady;
+  return new Response(stream).text();
 }
 
 describe("rota unificada /proposta", () => {
   it("apresenta consulta por código e solicitação de proposta", async () => {
-    const page = await PropostaIndexPage({ searchParams: Promise.resolve({}) });
-    const elements = collectElements(page);
-    const requestLink = elements.find((element) => element.type === ButtonLink);
-
-    expect(elements.some((element) => element.type === ProposalLookup)).toBe(true);
-    expect(requestLink?.props).toMatchObject({
-      href: "/orcamento",
-      children: "Solicitar proposta",
-    });
+    const html = await renderPage();
+    expect(html).toContain('aria-label="Consultar proposta"');
+    expect(html).toContain('href="/orcamento"');
+    expect(html).toContain("Solicitar proposta");
   });
 
   it("abre a proposta a partir do código fornecido na rota unificada", async () => {
-    const page = await PropostaIndexPage({
-      searchParams: Promise.resolve({ codigo: "proposal_abc-123" }),
-    });
-    const elements = collectElements(page);
-    const proposal = elements.find((element) => element.type === ProposalView);
-
-    expect(proposal?.props).toMatchObject({ proposalId: "proposal_abc-123" });
-    expect(elements.some((element) => element.type === ProposalLookup)).toBe(false);
+    const html = await renderPage("proposal_abc-123");
+    expect(html).toContain('data-proposal="proposal_abc-123"');
+    expect(html).not.toContain('aria-label="Consultar proposta"');
   });
 
   it("redireciona links legados para /proposta com o código", async () => {

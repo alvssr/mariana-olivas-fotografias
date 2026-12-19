@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ProposalLookup } from "@/presentation/components/proposals/proposal-lookup";
 import { ProposalView } from "@/presentation/components/proposals/proposal-view";
@@ -12,14 +13,37 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function PropostaIndexPage({
-  searchParams,
-}: {
+type ProposalPageProps = {
   searchParams: Promise<{ codigo?: string | string[] }>;
-}) {
+};
+
+async function ProposalContent({ searchParams }: ProposalPageProps) {
   const { codigo } = await searchParams;
   const proposalCode = Array.isArray(codigo) ? codigo[0] : codigo;
+  if (proposalCode) return <ProposalView proposalId={proposalCode} />;
 
+  return (
+    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+      <div className="lg:col-span-7">
+        <ProposalLookup />
+      </div>
+      <div className="flex flex-col items-start gap-3 lg:col-span-5">
+        <h2 className="font-headline text-headline-sm text-on-surface">
+          Solicitar proposta
+        </h2>
+        <p className="font-body text-body-md text-on-surface-muted">
+          Conte sobre seu ensaio ou evento para receber uma proposta
+          personalizada.
+        </p>
+        <ButtonLink href="/orcamento" className="self-start">
+          Solicitar proposta
+        </ButtonLink>
+      </div>
+    </div>
+  );
+}
+
+export default function PropostaIndexPage({ searchParams }: ProposalPageProps) {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Header />
@@ -41,27 +65,13 @@ export default async function PropostaIndexPage({
         </section>
 
         <section className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg">
-          {proposalCode ? (
-            <ProposalView proposalId={proposalCode} />
-          ) : (
-            <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-              <div className="lg:col-span-7">
-                <ProposalLookup />
-              </div>
-              <div className="flex flex-col items-start gap-3 lg:col-span-5">
-                <h2 className="font-headline text-headline-sm text-on-surface">
-                  Solicitar proposta
-                </h2>
-                <p className="font-body text-body-md text-on-surface-muted">
-                  Conte sobre seu ensaio ou evento para receber uma proposta
-                  personalizada.
-                </p>
-                <ButtonLink href="/orcamento" className="self-start">
-                  Solicitar proposta
-                </ButtonLink>
-              </div>
-            </div>
-          )}
+          <Suspense fallback={
+            <p role="status" className="font-body text-body-md text-on-surface-muted">
+              Carregando proposta…
+            </p>
+          }>
+            <ProposalContent searchParams={searchParams} />
+          </Suspense>
         </section>
       </main>
 
