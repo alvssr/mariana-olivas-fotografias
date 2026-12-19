@@ -17,7 +17,6 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import {
-  buildProposalMailtoUrl,
   buildProposalPayload,
   buildProposalPublicPath,
   buildProposalPublicUrl,
@@ -73,7 +72,10 @@ export interface ProposalPrepModalProps {
   quote: AdminQuoteRequest;
   proposal: AdminProposal | null;
   onClose: () => void;
+  /** Chamado após salvar/vincular um rascunho, sem mover o card no CRM. */
   onSaved: () => Promise<void> | void;
+  /** Chamado somente após a resposta de sucesso do envio real da proposta. */
+  onProposalSent?: () => Promise<void> | void;
 }
 
 interface PreparedResult {
@@ -90,6 +92,7 @@ export function ProposalPrepModal({
   proposal,
   onClose,
   onSaved,
+  onProposalSent,
 }: ProposalPrepModalProps) {
   const initialValues = useMemo(
     () => proposalPrepValuesFrom(quote, proposal),
@@ -215,60 +218,42 @@ export function ProposalPrepModal({
 
       let pin: string | null = null;
       let status: string =
-        action === "draft" ? currentStatus ?? ProposalStatus.DRAFT : ProposalStatus.SENT;
+        action === "draft"
+          ? currentStatus ?? ProposalStatus.DRAFT
+          : ProposalStatus.SENT;
+      let sentConfirmed = false;
 
-      if (proposalId) {
-        if (action === "send") {
-          const needsExplicitPin =
-            currentStatus === ProposalStatus.SENT ||
-            currentStatus === ProposalStatus.VIEWED;
-          const sendResponse = await fetch("/api/admin/proposals/send", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              proposalId,
-              issuePin: needsExplicitPin,
-            }),
-          });
-          if (!sendResponse.ok) {
-            setError(
-              await readError(sendResponse, "Não foi possível enviar a proposta."),
-            );
-            return;
-          }
-          const sent = sendProposalOutputSchema.parse(await sendResponse.json());
-          pin = sent.pin;
-          status = sent.status;
-          if (!pin) {
-            try {
-              pin = await issuePinForSaved(proposalId);
-            } catch (pinError) {
-              setError(
-                pinError instanceof Error
-                  ? pinError.message
-                  : "Não foi possível gerar o PIN da proposta.",
-              );
-            }
-          }
-        } else if (
-          currentStatus === null ||
-          currentStatus === ProposalStatus.DRAFT
-        ) {
+      if (proposalId && action === "send") {
+        const needsExplicitPin =
+          currentStatus === ProposalStatus.SENT ||
+          currentStatus === ProposalStatus.VIEWED;
+        const sendResponse = await fetch("/api/admin/proposals/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            proposalId,
+            issuePin: needsExplicitPin,
+          }),
+        });
+        if (!sendResponse.ok) {
+          setError(
+            await readError(sendResponse, "Não foi possível enviar a proposta."),
+          );
+          return;
+        }
+        const sent = sendProposalOutputSchema.parse(await sendResponse.json());
+        pin = sent.pin;
+        status = sent.status;
+        sentConfirmed = true;
+        if (!pin) {
           try {
-            const responsePin = await fetch("/api/admin/proposals/send", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ proposalId, issuePin: true }),
-            });
-            if (responsePin.ok) {
-              const issued = sendProposalOutputSchema.parse(
-                await responsePin.json(),
-              );
-              pin = issued.pin;
-              status = issued.status;
-            }
-          } catch {
-            pin = null;
+            pin = await issuePinForSaved(proposalId);
+          } catch (pinError) {
+            setError(
+              pinError instanceof Error
+                ? pinError.message
+                : "Não foi possível gerar o PIN da proposta.",
+            );
           }
         }
       }
@@ -285,7 +270,15 @@ export function ProposalPrepModal({
         path,
         link: origin ? buildProposalPublicUrl(publicCode, origin) : path,
       });
-      await onSaved();
+      if (sentConfirmed) {
+        if (onProposalSent) {
+          await onProposalSent();
+        } else {
+          await onSaved();
+        }
+      } else {
+        await onSaved();
+      }
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -342,16 +335,10 @@ export function ProposalPrepModal({
         pin: result.pin ?? "gere um novo PIN no painel",
       })
     : "";
-  const mailtoUrl = result
-    ? buildProposalMailtoUrl(
-        quote.email,
-        `Proposta comercial ${result.publicCode} — Mariana Olivas Fotografias`,
-        shareMessage,
-      )
-    : "";
   const whatsAppUrl = result
     ? buildProposalWhatsAppUrl(quote.phone, shareMessage)
     : "";
+  const isDraftResult = result?.status === ProposalStatus.DRAFT;
 
   const draftLabel = currentStatus && currentStatus !== ProposalStatus.DRAFT
     ? "Salvar alterações"
@@ -457,6 +444,10 @@ export function ProposalPrepModal({
                   >
                     Copiar PIN
                   </Button>
+                ) : isDraftResult ? (
+                  <p className="mt-2 font-body text-body-sm text-on-surface-muted">
+                    O PIN será emitido ao enviar a proposta.
+                  </p>
                 ) : (
                   <Button
                     type="button"
@@ -513,14 +504,6 @@ export function ProposalPrepModal({
               >
                 Copiar link / código / PIN
               </Button>
-              <ButtonLink
-                href={mailtoUrl}
-                size="sm"
-                variant="secondary"
-                className="min-h-11"
-              >
-                Enviar por E-mail
-              </ButtonLink>
               <ButtonLink
                 href={whatsAppUrl}
                 target="_blank"
@@ -892,7 +875,7 @@ export function ProposalPrepModal({
         description={
           confirmAction === "send"
             ? `A proposta de ${quote.clientName} no valor de ${formatCents(totals.totalCents)} será gerada/atualizada, enviada e o lead será movido para "Proposta Enviada".`
-            : `A proposta de ${quote.clientName} no valor de ${formatCents(totals.totalCents)} será salva com código público e PIN de acesso.`
+            : `A proposta de ${quote.clientName} no valor de ${formatCents(totals.totalCents)} será salva como rascunho/atualização e vinculada ao lead, sem mover o card no CRM.`
         }
         confirmLabel={confirmAction === "send" ? "Confirmar envio" : "Confirmar"}
         cancelLabel="Cancelar"

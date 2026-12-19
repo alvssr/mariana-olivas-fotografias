@@ -245,14 +245,6 @@ export function buildProposalWhatsAppUrl(phone: string, message: string): string
   return `https://wa.me/${withCountry}?text=${encodeURIComponent(message)}`;
 }
 
-export function buildProposalMailtoUrl(
-  email: string,
-  subject: string,
-  message: string,
-): string {
-  return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
-}
-
 export function cardProposalCtaLabel(hasProposal: boolean): string {
   return hasProposal ? "Editar / Enviar proposta" : "Preparar proposta";
 }

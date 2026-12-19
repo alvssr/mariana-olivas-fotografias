@@ -183,6 +183,47 @@ it("envia proposta criada pela API e habilita o aceite do cliente", async () => 
   expect((await sendProposal(post({ proposalId: id }, headers))).status).toBe(409);
 });
 
+it("bloqueia PATCH direto para Proposta Enviada sem envio real da proposta", async () => {
+  h.repositories.quoteRequests.seed(
+    aQuoteRequest({ status: QuoteRequestStatus.IN_REVIEW }),
+  );
+  const headers = await adminHeaders();
+  const moveToSent = () => quoteStatus(new Request(
+    "https://studio.test/api/admin/quotes/status",
+    {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        quoteRequestId: "quote-1",
+        status: QuoteRequestStatus.PROPOSAL_SENT,
+      }),
+    },
+  ));
+  expect((await moveToSent()).status).toBe(409);
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(
+    QuoteRequestStatus.IN_REVIEW,
+  );
+
+  const created = await createProposal(post({
+    quoteRequestId: "quote-1",
+    title: "Casamento",
+    totalCents: 500000,
+    depositCents: 150000,
+    expiresAt: "2030-06-01T12:00:00.000Z",
+  }, headers));
+  expect(created.status).toBe(201);
+  const proposal = await created.json();
+  expect((await moveToSent()).status).toBe(409);
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(
+    QuoteRequestStatus.IN_REVIEW,
+  );
+
+  expect((await sendProposal(post({ proposalId: proposal.id }, headers))).status).toBe(200);
+  expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(
+    QuoteRequestStatus.PROPOSAL_SENT,
+  );
+});
+
 it("aceita proposta, gera sinal e confirma uma única vez via Asaas", async () => {
   h.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
   h.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: h.now() }));

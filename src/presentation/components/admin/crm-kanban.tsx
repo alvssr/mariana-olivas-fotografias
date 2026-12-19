@@ -111,6 +111,7 @@ export function CrmKanban() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [proposalData, setProposalData] = useState<ListAdminProposalsOutput | null>(null);
   const [proposalModalQuote, setProposalModalQuote] = useState<AdminQuoteRequest | null>(null);
+  const [pendingMoveStatus, setPendingMoveStatus] = useState<QuoteRequestStatus | null>(null);
 
   const loadQuotes = useCallback((signal?: AbortSignal) => Promise.all([
     fetch("/api/admin/quotes", { cache: "no-store", signal }),
@@ -184,6 +185,41 @@ export function CrmKanban() {
       quote.status !== QuoteRequestStatus.LOST,
   ).length;
 
+  function openProposalModal(
+    quote: AdminQuoteRequest,
+    moveTarget: QuoteRequestStatus | null = null,
+  ) {
+    setPendingMoveStatus(moveTarget);
+    setProposalModalQuote(quote);
+  }
+
+  function closeProposalModal() {
+    // Fechar/cancelar o modal nunca deve alterar a coluna original do lead.
+    setProposalModalQuote(null);
+    setPendingMoveStatus(null);
+  }
+
+  async function handleProposalSaved() {
+    await loadQuotes();
+  }
+
+  async function handleProposalSent() {
+    const sentQuoteId = proposalModalQuote?.id;
+    const targetStatus = pendingMoveStatus ?? QuoteRequestStatus.PROPOSAL_SENT;
+    setPendingMoveStatus(null);
+    if (sentQuoteId) {
+      // Transição local somente depois da resposta de sucesso do envio real.
+      setQuotes((current) =>
+        current.map((quote) =>
+          quote.id === sentQuoteId
+            ? { ...quote, status: targetStatus }
+            : quote,
+        ),
+      );
+    }
+    await loadQuotes();
+  }
+
   async function moveQuote(quote: AdminQuoteRequest, status: QuoteRequestStatus) {
     const proposal = proposalsById.get(quote.linkedProposalId ?? "");
     if (
@@ -192,7 +228,7 @@ export function CrmKanban() {
         proposal ? proposal.status : null,
       )
     ) {
-      setProposalModalQuote(quote);
+      openProposalModal(quote, status);
       return;
     }
     const id = quote.id;
@@ -360,14 +396,14 @@ export function CrmKanban() {
                             ) {
                               return;
                             }
-                            setProposalModalQuote(quote);
+                            openProposalModal(quote);
                           }}
                           onKeyDown={(event) => {
                             if (!canPrepare) return;
                             if (event.target !== event.currentTarget) return;
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault();
-                              setProposalModalQuote(quote);
+                              openProposalModal(quote);
                             }
                           }}
                           className={cn(
@@ -448,7 +484,7 @@ export function CrmKanban() {
                               variant="secondary"
                               className="min-h-11 w-full"
                               disabled={busyId !== null && !busy}
-                              onClick={() => setProposalModalQuote(quote)}
+                              onClick={() => openProposalModal(quote)}
                             >
                               {cardProposalCtaLabel(Boolean(proposal))}
                             </Button>
@@ -495,10 +531,9 @@ export function CrmKanban() {
           key={proposalModalQuote.id}
           quote={proposalModalQuote}
           proposal={modalProposal}
-          onClose={() => setProposalModalQuote(null)}
-          onSaved={async () => {
-            await loadQuotes();
-          }}
+          onClose={closeProposalModal}
+          onSaved={handleProposalSaved}
+          onProposalSent={handleProposalSent}
         />
       ) : null}
     </div>

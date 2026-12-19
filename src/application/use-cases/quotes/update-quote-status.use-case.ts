@@ -4,6 +4,10 @@ import {
   type UpdateQuoteStatusOutput,
 } from "@/application/dtos/quotes";
 import { CheckoutPendingError, NotFoundError } from "@/application/errors/application-error";
+import type { Proposal } from "@/domain/entities/proposal";
+import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { ProposalStatus } from "@/domain/enums/proposal-status";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
@@ -24,15 +28,27 @@ export class UpdateQuoteStatusUseCase {
 
     const quote = await this.deps.unitOfWork.run(async (tx) => {
       let current = await tx.quoteRequests.findById(input.quoteRequestId);
+      let linkedProposal: Proposal | null = null;
       if (current?.linkedProposalId) {
         const proposalId = current.linkedProposalId;
-        await tx.proposals.findByIdForUpdate(proposalId);
+        linkedProposal = await tx.proposals.findByIdForUpdate(proposalId);
         if (await tx.idempotency.get(PROPOSAL_DEPOSIT_RESERVATION, proposalId)) {
           throw new CheckoutPendingError();
         }
         current = await tx.quoteRequests.findById(input.quoteRequestId);
       }
       if (!current) throw new NotFoundError("Solicitação de orçamento");
+      if (input.status === QuoteRequestStatus.PROPOSAL_SENT) {
+        if (
+          !linkedProposal ||
+          linkedProposal.status === ProposalStatus.DRAFT ||
+          linkedProposal.status === ProposalStatus.CANCELLED
+        ) {
+          throw new BusinessRuleError(
+            "Envie a proposta comercial antes de mover o card para Proposta Enviada.",
+          );
+        }
+      }
       current.updateStatus(input.status);
       await tx.quoteRequests.save(current);
       return current;

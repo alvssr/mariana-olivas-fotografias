@@ -3,9 +3,9 @@ import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import * as proposalPrep from "@/presentation/components/admin/proposal-prep";
 import {
   buildProposalItems,
-  buildProposalMailtoUrl,
   buildProposalPayload,
   buildProposalPublicPath,
   buildProposalPublicUrl,
@@ -266,7 +266,7 @@ describe("código público, PIN e links de envio", () => {
     expect(message).toContain("A2B3C4");
   });
 
-  it("gera links de WhatsApp e E-mail com mensagem codificada", () => {
+  it("gera link de WhatsApp com mensagem codificada e não expõe envio por e-mail", () => {
     const message = buildProposalShareMessage({
       clientName: "Ana Souza",
       publicCode: "PROP-ABC123",
@@ -282,18 +282,6 @@ describe("código público, PIN e links de envio", () => {
       ),
     ).toBe(true);
 
-    const mailto = buildProposalMailtoUrl(
-      "ana@example.com",
-      "Proposta comercial PROP-ABC123",
-      message,
-    );
-    expect(
-      mailto.startsWith(
-        "mailto:ana@example.com?subject=Proposta%20comercial%20PROP-ABC123&body=",
-      ),
-    ).toBe(true);
-    expect(
-      decodeURIComponent(mailto.split("&body=")[1]!),
-    ).toBe(message);
+    expect("buildProposalMailtoUrl" in proposalPrep).toBe(false);
   });
 });
