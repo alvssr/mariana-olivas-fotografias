@@ -203,6 +203,40 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     expect(harness.repositories.galleries.allPhotos().filter((photo) => photo.includedInPackage)).toHaveLength(2);
   });
 
+  it("ignora mídias adquiridas reenviadas e cobra apenas a mídia nova", async () => {
+    const { harness, useCase } = setup();
+    harness.repositories.galleries.seedPhotos(
+      aPhoto({ id: "inclusa-1", includedInPackage: true }),
+      aPhoto({ id: "inclusa-2", includedInPackage: true }),
+      aPhoto({ id: "paga", paid: true, orderId: "pedido-pago" }),
+    );
+
+    const output = await useCase.execute({
+      galleryId: "gallery-1",
+      photoIds: ["inclusa-1", "paga", "photo-1"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
+      idempotencyKey: "selection-acquired-0001",
+      paymentMethod: "PIX",
+    });
+
+    expect(output).toMatchObject({ selectedPhotos: 1, includedPhotos: 0, extraPhotos: 1, amountCents: 2500 });
+    expect(harness.repositories.orders.all()[0]!.photoIds).toEqual(["photo-1"]);
+  });
+
+  it("mantém o conflito para mídias reservadas em um pedido pendente", async () => {
+    const { harness, useCase } = setup();
+    harness.repositories.galleries.seedPhotos(aPhoto({ id: "pendente", orderId: "pedido-pendente" }));
+
+    await expect(useCase.execute({
+      galleryId: "gallery-1",
+      photoIds: ["pendente", "photo-1"],
+      idempotencyKey: "selection-pending-0001",
+      paymentMethod: "PIX",
+    })).rejects.toMatchObject({ code: "PHOTO_RESERVATION_CONFLICT" });
+    expect(harness.payments.charges).toHaveLength(0);
+  });
+
   it("não cobra quando seleção cabe no pacote", async () => {
     const { harness, useCase } = setup();
 

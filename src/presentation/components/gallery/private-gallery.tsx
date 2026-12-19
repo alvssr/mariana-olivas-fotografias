@@ -5,7 +5,7 @@ import { quotePhoneSchema } from "@/application/dtos/quotes";
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import {
   finalizeSelectionCheckoutOutputSchema,
@@ -83,8 +83,12 @@ function createKey(prefix: string): string {
   return `${prefix}-${random}`.slice(0, 200);
 }
 
+function isAcquired(item: GalleryDetailsPhoto) {
+  return item.includedInPackage || item.paid;
+}
+
 function isSelectable(item: GalleryDetailsPhoto) {
-  return !item.reserved;
+  return !item.reserved && !isAcquired(item);
 }
 
 const DOWNLOADED_STORAGE_PREFIX = "mo-gallery-downloaded:";
@@ -170,9 +174,6 @@ export function PrivateGallery({
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [confirmedIds, setConfirmedIds] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutResult, setCheckoutResult] =
@@ -180,7 +181,7 @@ export function PrivateGallery({
   const [refreshing, setRefreshing] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
   const selectionAnchor = useRef<string | null>(null);
   const [batchDownloading, setBatchDownloading] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -256,24 +257,13 @@ export function PrivateGallery({
         setRateLimitSeconds(null);
         selectionAnchor.current = null;
         if (!options.keepSelection) setPage(1);
-        const downloaded = readDownloadedMediaIds(data.galleryId);
-        setDownloadedIds(downloaded);
-        if (!options.keepSelection) setConfirmedIds(new Set());
-        // Estado inicial limpo: nada é pré-marcado por cota. Só permanecem
-        // marcadas as mídias já baixadas (persistidas) ou a seleção da sessão.
-        setSelectedIds(current => {
-          const next = new Set<string>();
-          for (const item of data.items) {
-            if (!isSelectable(item)) continue;
-            if (
-              downloaded.has(item.photoId) ||
-              (options.keepSelection && current.has(item.photoId))
-            ) {
-              next.add(item.photoId);
-            }
-          }
-          return next;
-        });
+        setDownloadedIds(readDownloadedMediaIds(data.galleryId));
+        setSelectedIds(current => new Set(
+          options.keepSelection
+            ? data.items.filter(item => isSelectable(item) && current.has(item.photoId))
+              .map(item => item.photoId)
+            : [],
+        ));
         if (!options.silent) setPhase("ready");
       } catch (error) {
         if (options.silent) return;
@@ -365,8 +355,11 @@ export function PrivateGallery({
 
   function changeSelection(targets: GalleryDetailsPhoto[], select: boolean) {
     idempotencyKeyRef.current = null;
-    setCheckoutResult(null);
+    setCheckoutResult(current => current?.requiresPayment ? current : null);
     setCheckoutError(null);
+    if (!select && filterMode === "selected" && targets.some(item => item.photoId === lightboxPhotoId)) {
+      setLightboxPhotoId(null);
+    }
     setSelectedIds(current => {
       const next = new Set(current);
       for (const item of targets.filter(isSelectable)) {
@@ -379,7 +372,7 @@ export function PrivateGallery({
 
   function toggleSelection(photoId: string, shift: boolean) {
     const target = filteredItems.find(item => item.photoId === photoId);
-    if (!target) return;
+    if (!target || !isSelectable(target)) return;
     const visibleIds = visibleItems.map(item => item.photoId);
     if (!shift || !visibleIds.includes(photoId)) {
       changeSelection([target], !selectedIds.has(photoId));
@@ -396,20 +389,20 @@ export function PrivateGallery({
 
   function changeFilter(mode: FilterMode) {
     selectionAnchor.current = null;
-    setLightboxIndex(null);
+    setLightboxPhotoId(null);
     setPage(1);
     setFilterMode(mode);
   }
 
   function changePage(next: number) {
     selectionAnchor.current = null;
-    setLightboxIndex(null);
+    setLightboxPhotoId(null);
     setPage(next);
   }
 
   function changePageSize(size: PageSize) {
     selectionAnchor.current = null;
-    setLightboxIndex(null);
+    setLightboxPhotoId(null);
     setPageSize(size);
     setPage(1);
   }
@@ -468,9 +461,6 @@ export function PrivateGallery({
       setCheckoutResult(parsed.data);
       idempotencyKeyRef.current = null;
       setCheckoutOpen(false);
-      // As mídias confirmadas nesta sessão ficam aptas a download; a
-      // persistência definitiva ocorre somente após o download real.
-      setConfirmedIds(current => new Set([...current, ...selectedIds]));
       await refreshStatus();
     } catch {
       setCheckoutError(
@@ -481,8 +471,8 @@ export function PrivateGallery({
     }
   }
 
-  async function downloadMedia(photo: GalleryDetailsPhoto, batch: boolean) {
-    if (!unlockedPin) return;
+  async function downloadMedia(photo: GalleryDetailsPhoto) {
+    if (!unlockedPin) throw new Error("Download indisponível.");
     const response = await fetch("/api/galleries/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -491,38 +481,25 @@ export function PrivateGallery({
     const body: unknown = await response.json();
     if (!response.ok) throw new Error(toErrorMessage(body, "Download indisponível."));
     const { url } = requestOriginalDownloadOutputSchema.parse(body);
+    const file = await fetch(url, { cache: "no-store", credentials: "omit" });
+    if (!file.ok) throw new Error("Falha ao baixar o original.");
+    const objectUrl = URL.createObjectURL(await file.blob());
     const link = document.createElement("a");
-    if (batch) {
-      const file = await fetch(url, { cache: "no-store", credentials: "omit" });
-      if (!file.ok) throw new Error("Falha ao baixar o original.");
-      const objectUrl = URL.createObjectURL(await file.blob());
-      link.href = objectUrl;
-      link.download = photo.fileName;
-      try {
-        link.click();
-      } finally {
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      }
-    } else {
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+    link.href = objectUrl;
+    link.download = photo.fileName;
+    try {
       link.click();
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     }
   }
 
-  /** Mantém marcada e habilitada apenas a mídia efetivamente baixada. */
   function markDownloaded(photoIds: string[]) {
     if (photoIds.length === 0) return;
     setDownloadedIds(current => {
       const next = new Set(current);
       for (const id of photoIds) next.add(id);
       persistDownloadedMediaIds(galleryId, next);
-      return next;
-    });
-    setSelectedIds(current => {
-      const next = new Set(current);
-      for (const id of photoIds) next.add(id);
       return next;
     });
   }
@@ -536,7 +513,7 @@ export function PrivateGallery({
       for (const photo of photos) {
         setDownloadingId(photo.photoId);
         try {
-          await downloadMedia(photo, batch);
+          await downloadMedia(photo);
           completed.push(photo.photoId);
         } catch {
           failed.push(photo.fileName);
@@ -556,36 +533,30 @@ export function PrivateGallery({
     : items;
   const paginatedItems = paginateItems(filteredItems, page, pageSize);
   const visibleItems = paginatedItems.items;
-  const lightboxPhoto = lightboxIndex === null ? null : filteredItems[lightboxIndex];
-  const visibleCount = filteredItems.length;
+  const lightboxPhoto = filteredItems.find(item => item.photoId === lightboxPhotoId);
 
   function stepLightbox(delta: number) {
-    if (visibleCount === 0) return;
-    setLightboxIndex((current) =>
-      current === null ? null : (current + delta + visibleCount) % visibleCount,
-    );
+    setLightboxPhotoId(current => {
+      const index = filteredItems.findIndex(item => item.photoId === current);
+      if (index < 0) return null;
+      const count = filteredItems.length;
+      return filteredItems[(index + delta + count) % count]!.photoId;
+    });
   }
 
+  const handleLightboxKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape") setLightboxPhotoId(null);
+    if (event.key === "ArrowLeft") stepLightbox(-1);
+    if (event.key === "ArrowRight") stepLightbox(1);
+  });
+
+  const lightboxOpen = Boolean(lightboxPhoto);
   useEffect(() => {
-    if (lightboxIndex === null) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setLightboxIndex(null);
-      if (event.key === "ArrowLeft") {
-        setLightboxIndex((current) =>
-          current === null
-            ? null
-            : (current - 1 + visibleCount) % visibleCount,
-        );
-      }
-      if (event.key === "ArrowRight") {
-        setLightboxIndex((current) =>
-          current === null ? null : (current + 1) % visibleCount,
-        );
-      }
-    }
+    if (!lightboxOpen) return;
+    const onKey = (event: KeyboardEvent) => handleLightboxKey(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxIndex, visibleCount]);
+  }, [lightboxOpen]);
 
   if (showAccessDialog) {
     return (
@@ -704,7 +675,7 @@ export function PrivateGallery({
   }
 
   const selectedCount = selectedIds.size;
-  const selectedVideos = items.filter(item => selectedIds.has(item.photoId) && item.mediaType === "VIDEO").length;
+  const selectedVideos = gallery.items.filter(item => selectedIds.has(item.photoId) && item.mediaType === "VIDEO").length;
   const selectedPhotos = selectedCount - selectedVideos;
   const includedPhotos = gallery.remainingIncludedPhotos;
   const includedVideos = gallery.remainingIncludedVideos;
@@ -718,18 +689,11 @@ export function PrivateGallery({
     : 0;
   const progressLabel = `Fotos: ${selectedPhotos} · Vídeos: ${selectedVideos}`;
   const extrasLabel = extraCount ? `Extras: ${extraPhotos} foto(s) e ${extraVideos} vídeo(s)` : "Sem extras";
-  // Download só é habilitado para mídias baixadas (persistidas) ou
-  // confirmadas nesta sessão; nunca por cota do servidor.
-  const downloadableIds = new Set([...downloadedIds, ...confirmedIds]);
-  const downloadableItems = items.filter(item =>
-    downloadableIds.has(item.photoId),
-  );
+  const downloadableItems = gallery.isPrivate && gallery.status === "DELIVERED"
+    ? gallery.items.filter(isAcquired)
+    : [];
+  const downloadableIds = new Set(downloadableItems.map(item => item.photoId));
   const selectableItems = filteredItems.filter(isSelectable);
-
-  function openLightbox(photoId: string) {
-    const index = filteredItems.findIndex((item) => item.photoId === photoId);
-    if (index >= 0) setLightboxIndex(index);
-  }
 
   return (
     <>
@@ -938,7 +902,7 @@ export function PrivateGallery({
                     {photo.previewUrl ? (
                       <button
                         type="button"
-                        onClick={() => openLightbox(photo.photoId)}
+                        onClick={() => setLightboxPhotoId(photo.photoId)}
                         aria-label={`Ampliar foto ${photo.fileName}`}
                         className="block size-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                       >
@@ -1002,7 +966,7 @@ export function PrivateGallery({
                         type="button"
                         onClick={event => toggleSelection(photo.photoId, event.shiftKey)}
                         aria-pressed={selected}
-                        disabled={photo.reserved}
+                        disabled={!isSelectable(photo)}
                         className={cn(
                           "inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200",
                           selected
@@ -1171,7 +1135,7 @@ export function PrivateGallery({
               {lightboxPhoto.fileName}
             </span>
             <div className="flex items-center gap-2">
-              {!lightboxPhoto.reserved && !downloadableIds.has(lightboxPhoto.photoId) ? (
+              {isSelectable(lightboxPhoto) ? (
                 <button
                   type="button"
                   onClick={event => toggleSelection(lightboxPhoto.photoId, event.shiftKey)}
@@ -1190,7 +1154,7 @@ export function PrivateGallery({
               ) : null}
               <button
                 type="button"
-                onClick={() => setLightboxIndex(null)}
+                onClick={() => setLightboxPhotoId(null)}
                 aria-label="Fechar visualização"
                 className="inline-flex size-11 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
               >

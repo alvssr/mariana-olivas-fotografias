@@ -36,10 +36,10 @@ async function loadSelection(tx: UnitOfWorkContext, galleryId: string, photoIds:
   }
   const media = await tx.galleries.findPhotosByGalleryId(gallery.id, photoIds);
   if (media.length !== photoIds.length) throw new BusinessRuleError("Uma ou mais mídias não pertencem à galeria informada.");
-  if (media.some((item) => item.paid || item.orderId)) throw new PhotoReservationConflictError();
+  const available = media.filter((item) => !item.paid && !item.includedInPackage);
+  if (available.some((item) => item.orderId)) throw new PhotoReservationConflictError();
   const remainingPhotos = Math.max(0, gallery.includedPhotos - await tx.galleries.countIncludedPhotos(gallery.id));
   const remainingVideos = Math.max(0, gallery.includedVideos - await tx.galleries.countIncludedVideos(gallery.id));
-  const available = media.filter((item) => !item.includedInPackage);
   const photos = available.filter((item) => item.mediaType === GalleryMediaType.PHOTO);
   const videos = available.filter((item) => item.mediaType === GalleryMediaType.VIDEO);
   const includedPhotoIds = photos.slice(0, remainingPhotos).map((item) => item.id);

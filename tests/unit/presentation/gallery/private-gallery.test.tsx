@@ -23,6 +23,7 @@ describe("seleção e download do álbum privado", () => {
   let items: ReturnType<typeof media>[];
   let requests: string[];
   let checkoutBodies: Array<Record<string, unknown>>;
+  let storageStatus: number;
 
   beforeEach(() => {
     window.localStorage.clear();
@@ -32,6 +33,7 @@ describe("seleção e download do álbum privado", () => {
     items = [media("foto-1"), media("video-1", "VIDEO"), media("foto-2"), media("video-2", "VIDEO")];
     requests = [];
     checkoutBodies = [];
+    storageStatus = 200;
     HTMLDialogElement.prototype.showModal = vi.fn();
     HTMLDialogElement.prototype.close = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
@@ -44,17 +46,47 @@ describe("seleção e download do álbum privado", () => {
       if (path.endsWith("/unlock")) return Response.json({ galleryId: "album", unlocked: true, remainingAttempts: 5 });
       if (path.includes("/details?")) return Response.json({
         galleryId: "album", title: "Evento", type: "PRIVATE", status: "DELIVERED", isPrivate: true,
-        includedPhotos: 1, remainingIncludedPhotos: 1, includedVideos: 1, remainingIncludedVideos: 1,
+        includedPhotos: 1, includedVideos: 1,
+        remainingIncludedPhotos: Number(!items.some(item => item.mediaType === "PHOTO" && item.includedInPackage)),
+        remainingIncludedVideos: Number(!items.some(item => item.mediaType === "VIDEO" && item.includedInPackage)),
         photoPriceCents: 500, videoPriceCents: 2500, extraPhotoUnitPriceCents: 500, items, nextCursor: null,
       });
       if (path.endsWith("/checkout")) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         checkoutBodies.push(body);
+        const selected = new Set(body.photoIds as string[]);
+        let remainingPhotos = Number(!items.some(item => item.mediaType === "PHOTO" && item.includedInPackage));
+        let remainingVideos = Number(!items.some(item => item.mediaType === "VIDEO" && item.includedInPackage));
+        let includedPhotos = 0;
+        let includedVideos = 0;
+        let extraPhotos = 0;
+        let extraVideos = 0;
+        items = items.map(item => {
+          if (!selected.has(item.photoId)) return item;
+          if (item.mediaType === "PHOTO") {
+            if (remainingPhotos-- > 0) {
+              includedPhotos++;
+              return { ...item, includedInPackage: true };
+            }
+            extraPhotos++;
+          } else {
+            if (remainingVideos-- > 0) {
+              includedVideos++;
+              return { ...item, includedInPackage: true };
+            }
+            extraVideos++;
+          }
+          return { ...item, reserved: true };
+        });
+        const requiresPayment = extraPhotos + extraVideos > 0;
         return Response.json({
-          galleryId: "album", selectedPhotos: items.length, includedPhotos: items.length,
-          extraPhotos: 0, selectedVideos: 0, includedVideos: 0, extraVideos: 0,
-          amountCents: 0, requiresPayment: false, orderId: null, transactionId: null,
-          externalId: null, duplicate: false,
+          galleryId: "album",
+          selectedPhotos: includedPhotos + extraPhotos, includedPhotos, extraPhotos,
+          selectedVideos: includedVideos + extraVideos, includedVideos, extraVideos,
+          amountCents: extraPhotos * 500 + extraVideos * 2500,
+          requiresPayment, orderId: requiresPayment ? "pedido" : null,
+          transactionId: requiresPayment ? "transacao" : null,
+          externalId: requiresPayment ? "cobranca" : null, duplicate: false,
         });
       }
       if (path.endsWith("/download")) {
@@ -63,7 +95,7 @@ describe("seleção e download do álbum privado", () => {
         requests.push(body.photoId);
         return Response.json({ url: "https://storage.example/original", expiresInSeconds: 120, expiresAt: "2027-01-01T00:00:00.000Z" });
       }
-      if (path === "https://storage.example/original") return new Response("original");
+      if (path === "https://storage.example/original") return new Response("original", { status: storageStatus });
       throw new Error(path);
     });
   });
@@ -116,17 +148,23 @@ describe("seleção e download do álbum privado", () => {
     });
   }
 
-  it("abre sem pré-seleção por cota e sem download em lote para itens não baixados", async () => {
+  it("libera só as mídias adquiridas no servidor, mesmo com histórico local", async () => {
     items = [
-      media("marcada-por-cota", "PHOTO", { selected: true, includedInPackage: true }),
+      media("inclusa", "PHOTO", { selected: true, includedInPackage: true }),
       media("paga", "VIDEO", { paid: true }),
+      media("pendente", "PHOTO", { reserved: true }),
       media("nova"),
     ];
+    window.localStorage.setItem(DOWNLOADED_KEY, JSON.stringify(["pendente", "nova"]));
     await open();
 
     expect(container.querySelectorAll('article button[aria-pressed="true"]')).toHaveLength(0);
-    expect(button("Download em lote (0)").disabled).toBe(true);
-    expect(Array.from(container.querySelectorAll("article button")).some(item => item.textContent === "Baixar")).toBe(false);
+    expect(button("Download em lote (2)").disabled).toBe(false);
+    expect(article("inclusa").textContent).toContain("Baixar");
+    expect(article("paga").textContent).toContain("Baixar");
+    expect(article("pendente").textContent).toContain("Baixada");
+    expect(article("pendente").textContent).not.toContain("Baixar");
+    expect(article("nova").textContent).not.toContain("Baixar");
   });
 
   it("permite selecionar além da cota, cobrando os acréscimos excedentes", async () => {
@@ -155,34 +193,66 @@ describe("seleção e download do álbum privado", () => {
       phone: expect.stringContaining("91234"),
     });
     expect(checkoutBodies[0]!.photoIds).toHaveLength(4);
-    expect(button("Download em lote (4)").disabled).toBe(false);
-  });
+    expect(button("Download em lote (2)").disabled).toBe(false);
+    expect(article("foto-1").textContent).toContain("Baixar");
+    expect(article("foto-2").textContent).not.toContain("Baixar");
+    expect(article("video-2").textContent).not.toContain("Baixar");
 
-  it("persiste marcadas e download habilitado apenas após baixar, mantendo o restante selecionável", async () => {
-    items = [
-      media("baixada", "PHOTO", { selected: true, includedInPackage: true }),
-      media("restante", "PHOTO", { selected: true, includedInPackage: true }),
-    ];
-    await open();
-    expect(container.querySelectorAll('article button[aria-pressed="true"]')).toHaveLength(0);
+    items = items.map(item => item.reserved ? { ...item, paid: true, reserved: false } : item);
+    items.push(media("foto-nova"));
+    await act(async () => button("Atualizar status").click());
+    expect(button("Download em lote (4)").disabled).toBe(false);
+    expect(article("foto-2").textContent).toContain("Baixar");
 
     await act(async () => button("Selecionar todas").click());
+    expect(button("Selecionadas (1)")).toBeTruthy();
     await act(async () => button("Finalizar seleção").click());
-    await fillPaymentFields();
     await act(async () => button("Pagar").click());
+    expect(checkoutBodies[1]?.photoIds).toEqual(["foto-nova"]);
+  });
 
-    const downloadButton = Array.from(article("baixada").querySelectorAll("button")).find(item => item.textContent === "Baixar")!;
-    await act(async () => downloadButton.click());
-    expect(requests).toEqual(["baixada"]);
-    expect(JSON.parse(window.localStorage.getItem(DOWNLOADED_KEY)!)).toEqual(["baixada"]);
+  it("só registra o download individual após a transferência do storage", async () => {
+    items = [media("original", "PHOTO", { includedInPackage: true }), media("nova")];
+    await open();
+
+    storageStatus = 503;
+    await act(async () => button("Baixar").click());
+    expect(container.textContent).toContain("Falha no download: original");
+    expect(window.localStorage.getItem(DOWNLOADED_KEY)).toBeNull();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+
+    storageStatus = 200;
+    await act(async () => button("Baixar").click());
+    expect(requests).toEqual(["original", "original"]);
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(window.localStorage.getItem(DOWNLOADED_KEY)!)).toEqual(["original"]);
 
     await reopen();
 
-    expect(button("Selecionadas (1)")).toBeTruthy();
+    expect(article("original").textContent).toContain("Baixada");
+    expect(button("Selecionadas (0)")).toBeTruthy();
     expect(button("Download em lote (1)").disabled).toBe(false);
-    expect(Array.from(article("baixada").querySelectorAll("button")).some(item => item.textContent === "Baixar")).toBe(true);
-    const untouched = article("restante").querySelector<HTMLButtonElement>("button[aria-pressed]")!;
-    expect(untouched.getAttribute("aria-pressed")).toBe("false");
+    expect(article("nova").querySelector("button[aria-pressed]")?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("fecha o lightbox quando a mídia aberta é desmarcada no filtro de selecionadas", async () => {
+    items = ["primeira", "segunda"].map(id => media(id, "PHOTO", {
+      previewUrl: `https://storage.example/${id}`,
+    }));
+    await open();
+    await act(async () => button("Selecionar todas").click());
+    await act(async () => button("Selecionadas (2)").click());
+    await act(async () => article("primeira").querySelector<HTMLButtonElement>('[aria-label="Ampliar foto primeira"]')!.click());
+    const lightbox = container.querySelector('[aria-label="Visualização ampliada da fotografia"]')!;
+    expect(lightbox.textContent).toContain("primeira");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" })));
+    expect(lightbox.textContent).toContain("segunda");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" })));
+    expect(lightbox.textContent).toContain("primeira");
+    const toggle = Array.from(lightbox.querySelectorAll("button")).find(item => item.textContent === "Selecionada")!;
+    await act(async () => toggle.click());
+    expect(container.querySelector('[aria-label="Visualização ampliada da fotografia"]')).toBeNull();
+    expect(article("segunda")).toBeTruthy();
   });
 
   it("pagina mídias em 10, 30 e 50 por página e reinicia na página 1 ao trocar o tamanho", async () => {
