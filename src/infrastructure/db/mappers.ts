@@ -2,6 +2,7 @@ import { Gallery } from "@/domain/entities/gallery";
 import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
+import { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal, ProposalItem } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
@@ -25,6 +26,7 @@ import type {
   GalleryRow,
   OrderItemRow,
   OrderRow,
+  PortfolioCollectionRow,
   PortfolioItemRow,
   ProposalRow,
   QuoteRequestRow,
@@ -350,12 +352,42 @@ export function webhookEventFromRow(row: WebhookEventRow): WebhookEvent {
   };
 }
 
+export function portfolioCollectionToRow(
+  collection: PortfolioCollection,
+): PortfolioCollectionRow {
+  return {
+    id: collection.id,
+    name: collection.name,
+    description: collection.description,
+    coverImageUrl: collection.coverImageUrl,
+    sortOrder: collection.sortOrder,
+    published: collection.published,
+    createdAt: collection.createdAt,
+  };
+}
+
+export function portfolioCollectionFromRow(
+  row: PortfolioCollectionRow,
+): PortfolioCollection {
+  return PortfolioCollection.create({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    coverImageUrl: row.coverImageUrl,
+    sortOrder: row.sortOrder,
+    published: row.published,
+    createdAt: row.createdAt,
+  });
+}
+
 export function portfolioItemToRow(item: PortfolioItem): PortfolioItemRow {
   return {
     id: item.id,
     title: item.title,
     category: item.category,
     imageUrl: item.imageUrl,
+    images: item.images,
+    collectionId: item.collectionId,
     description: item.description,
     featured: item.featured,
     published: item.published,
@@ -365,11 +397,17 @@ export function portfolioItemToRow(item: PortfolioItem): PortfolioItemRow {
 }
 
 export function portfolioItemFromRow(row: PortfolioItemRow): PortfolioItem {
+  const images =
+    Array.isArray(row.images) && row.images.length > 0
+      ? row.images.filter((image): image is string => typeof image === "string")
+      : [row.imageUrl];
   return PortfolioItem.create({
     id: row.id,
     title: row.title,
     category: row.category,
     imageUrl: row.imageUrl,
+    images: images.length > 0 ? images : [row.imageUrl],
+    collectionId: row.collectionId ?? null,
     description: row.description,
     featured: row.featured,
     published: row.published,
@@ -384,6 +422,7 @@ export function testimonialToRow(item: Testimonial): TestimonialRow {
     clientName: item.clientName,
     content: item.content,
     rating: item.rating,
+    imageUrl: item.imageUrl,
     featured: item.featured,
     published: item.published,
     sortOrder: item.sortOrder,
@@ -397,6 +436,7 @@ export function testimonialFromRow(row: TestimonialRow): Testimonial {
     clientName: row.clientName,
     content: row.content,
     rating: row.rating,
+    imageUrl: row.imageUrl ?? null,
     featured: row.featured,
     published: row.published,
     sortOrder: row.sortOrder,

@@ -29,6 +29,7 @@ export class UpdateTestimonialUseCase {
       clientName: input.clientName,
       content: input.content,
       rating: input.rating,
+      imageUrl: input.imageUrl,
       featured: input.featured,
       published: input.published,
       sortOrder: input.sortOrder,

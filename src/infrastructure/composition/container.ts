@@ -8,6 +8,7 @@ import type { LoggerPort } from "@/application/ports/logger.port";
 import type { OrderRepository } from "@/application/ports/order.repository";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { PaymentWebhookMapperPort } from "@/application/ports/payment-webhook-mapper.port";
+import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
 import type { PortfolioRepository } from "@/application/ports/portfolio.repository";
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
@@ -24,6 +25,7 @@ import * as schema from "@/infrastructure/db/schema";
 import {
   DrizzleGalleryRepository,
   DrizzleOrderRepository,
+  DrizzlePortfolioCollectionRepository,
   DrizzlePortfolioRepository,
   DrizzleProposalRepository,
   DrizzleQuoteRequestRepository,
@@ -52,6 +54,7 @@ export interface AppContainer {
   transactions: TransactionRepository;
   webhookEvents: WebhookEventRepository;
   portfolio: PortfolioRepository;
+  portfolioCollections: PortfolioCollectionRepository;
   testimonials: TestimonialRepository;
   unitOfWork: UnitOfWorkPort;
   payments: PaymentGatewayPort;
@@ -99,6 +102,7 @@ export function createContainer(env: Env): AppContainer {
     transactions: new DrizzleTransactionRepository(db),
     webhookEvents: new DrizzleWebhookEventRepository(db),
     portfolio: new DrizzlePortfolioRepository(db),
+    portfolioCollections: new DrizzlePortfolioCollectionRepository(db),
     testimonials: new DrizzleTestimonialRepository(db),
     unitOfWork: new DrizzleUnitOfWork(db),
     payments: new AsaasPaymentGateway(env),

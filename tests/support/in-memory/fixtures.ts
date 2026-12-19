@@ -2,6 +2,7 @@ import { Gallery } from "@/domain/entities/gallery";
 import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
+import { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
@@ -139,6 +140,19 @@ export function aPortfolioItem(
     title: "Ensaio editorial",
     category: "Editorial",
     imageUrl: "https://cdn.test/portfolio.jpg",
+    published: true,
+    createdAt: FIXED_NOW,
+    ...overrides,
+  });
+}
+
+export function aPortfolioCollection(
+  overrides: Partial<Parameters<typeof PortfolioCollection.create>[0]> = {},
+): PortfolioCollection {
+  return PortfolioCollection.create({
+    id: "collection-1",
+    name: "Casamentos",
+    description: "Cerimônias íntimas e elopements",
     published: true,
     createdAt: FIXED_NOW,
     ...overrides,

@@ -12,6 +12,7 @@ export interface TestimonialProps {
   clientName: string;
   content: string;
   rating?: number | null;
+  imageUrl?: string | null;
   featured?: boolean;
   published?: boolean;
   sortOrder?: number;
@@ -22,9 +23,16 @@ export interface TestimonialDetailsUpdate {
   clientName?: string;
   content?: string;
   rating?: number | null;
+  imageUrl?: string | null;
   featured?: boolean;
   published?: boolean;
   sortOrder?: number;
+}
+
+function normalizeOptionalImage(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 function validateRating(value: number | null | undefined): number | null {
@@ -44,6 +52,7 @@ export class Testimonial {
   private clientNameValue: string;
   private contentValue: string;
   private ratingValue: number | null;
+  private imageUrlValue: string | null;
   private featuredValue: boolean;
   private publishedValue: boolean;
   private sortOrderValue: number;
@@ -57,6 +66,7 @@ export class Testimonial {
     );
     this.contentValue = this.validateContent(props.content);
     this.ratingValue = validateRating(props.rating);
+    this.imageUrlValue = normalizeOptionalImage(props.imageUrl);
     this.featuredValue = props.featured ?? false;
     this.publishedValue = props.published ?? false;
     this.sortOrderValue = requireIntegerAtLeast(
@@ -100,6 +110,10 @@ export class Testimonial {
     return this.ratingValue;
   }
 
+  get imageUrl(): string | null {
+    return this.imageUrlValue;
+  }
+
   get featured(): boolean {
     return this.featuredValue;
   }
@@ -128,6 +142,9 @@ export class Testimonial {
     }
     if (changes.rating !== undefined) {
       this.ratingValue = validateRating(changes.rating);
+    }
+    if (changes.imageUrl !== undefined) {
+      this.imageUrlValue = normalizeOptionalImage(changes.imageUrl);
     }
     if (changes.featured !== undefined) {
       this.featuredValue = changes.featured;

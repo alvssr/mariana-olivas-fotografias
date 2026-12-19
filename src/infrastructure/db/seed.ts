@@ -26,9 +26,10 @@ async function seed() {
         const paid = index === 0;
         const photoId = `${id}-photo`;
         const orderId = `${id}-order`;
+        const imageUrl = `https://example.com/portfolio/${id}.jpg`;
         await tx.insert(portfolioItems).values({
           id, category, title: `Ensaio de ${category}`, published: true, createdAt,
-          imageUrl: `https://example.com/portfolio/${id}.jpg`,
+          imageUrl, images: [imageUrl],
         }).onConflictDoNothing();
         await tx.insert(orders).values({
           id: orderId, type: "PACKAGE", status: paid ? "PAID" : "AWAITING_PAYMENT",

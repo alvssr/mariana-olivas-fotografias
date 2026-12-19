@@ -1,6 +1,7 @@
 import type { Gallery } from "@/domain/entities/gallery";
 import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import type { Order } from "@/domain/entities/order";
+import type { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
@@ -23,6 +24,7 @@ import type {
   OrderListFilter,
   OrderRepository,
 } from "@/application/ports/order.repository";
+import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
 import type {
   PortfolioListOptions,
   PortfolioPage,
@@ -653,23 +655,44 @@ export class InMemoryPortfolioRepository implements PortfolioRepository {
   }
 
   async listPublished(options: PortfolioListOptions): Promise<PortfolioPage> {
-    const filtered = [...this.items.values()].filter(
-      (item) =>
-        item.published &&
-        (!options.category || item.category === options.category),
-    );
+    const sorted = [...this.items.values()]
+      .filter(
+        (item) =>
+          item.published &&
+          (!options.category || item.category === options.category) &&
+          (!options.collectionId || item.collectionId === options.collectionId),
+      )
+      .sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.id.localeCompare(b.id),
+      );
     const start = options.cursor
       ? Math.max(
           0,
-          filtered.findIndex((item) => item.id === options.cursor) + 1,
+          sorted.findIndex((item) => item.id === options.cursor) + 1,
         )
       : 0;
-    const items = filtered.slice(start, start + options.limit);
-    const hasMore = start + options.limit < filtered.length;
+    const items = sorted.slice(start, start + options.limit);
+    const hasMore = start + options.limit < sorted.length;
     return {
       items,
       nextCursor: hasMore ? items[items.length - 1]!.id : null,
     };
+  }
+
+  async countPublishedByCollection(collectionId: string): Promise<number> {
+    return [...this.items.values()].filter(
+      (item) => item.published && item.collectionId === collectionId,
+    ).length;
+  }
+
+  async detachCollection(collectionId: string): Promise<void> {
+    for (const item of this.items.values()) {
+      if (item.collectionId === collectionId) {
+        item.updateDetails({ collectionId: null });
+      }
+    }
   }
 
   async save(item: PortfolioItem): Promise<void> {
@@ -695,6 +718,51 @@ export class InMemoryPortfolioRepository implements PortfolioRepository {
   }
 }
 
+export class InMemoryPortfolioCollectionRepository
+  implements PortfolioCollectionRepository, Snapshotable
+{
+  private items = new Map<string, PortfolioCollection>();
+
+  async findById(id: string): Promise<PortfolioCollection | null> {
+    return this.items.get(id) ?? null;
+  }
+
+  async listAll(): Promise<PortfolioCollection[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  async listPublished(): Promise<PortfolioCollection[]> {
+    return (await this.listAll()).filter((collection) => collection.published);
+  }
+
+  async save(collection: PortfolioCollection): Promise<void> {
+    this.items.set(collection.id, collection);
+  }
+
+  async delete(id: string): Promise<void> {
+    this.items.delete(id);
+  }
+
+  seed(...collections: PortfolioCollection[]): void {
+    for (const collection of collections) {
+      this.items.set(collection.id, collection);
+    }
+  }
+
+  snapshot(): Map<string, unknown> {
+    return new Map(this.items);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.items = new Map(state as Map<string, PortfolioCollection>);
+  }
+}
+
 export class InMemoryTestimonialRepository implements TestimonialRepository {
   private items = new Map<string, Testimonial>();
 
@@ -709,6 +777,10 @@ export class InMemoryTestimonialRepository implements TestimonialRepository {
         b.createdAt.getTime() - a.createdAt.getTime() ||
         a.id.localeCompare(b.id),
     );
+  }
+
+  async listPublished(): Promise<Testimonial[]> {
+    return (await this.listAll()).filter((item) => item.published);
   }
 
   async save(item: Testimonial): Promise<void> {
@@ -746,6 +818,7 @@ export interface InMemoryRepositories {
   transactions: InMemoryTransactionRepository;
   webhookEvents: InMemoryWebhookEventRepository;
   portfolio: InMemoryPortfolioRepository;
+  portfolioCollections: InMemoryPortfolioCollectionRepository;
   testimonials: InMemoryTestimonialRepository;
   idempotency: InMemoryIdempotencyStore;
 }
@@ -760,6 +833,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     transactions: new InMemoryTransactionRepository(() => orders.all()),
     webhookEvents: new InMemoryWebhookEventRepository(),
     portfolio: new InMemoryPortfolioRepository(),
+    portfolioCollections: new InMemoryPortfolioCollectionRepository(),
     testimonials: new InMemoryTestimonialRepository(),
     idempotency: new InMemoryIdempotencyStore(),
   };

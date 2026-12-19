@@ -1,0 +1,2 @@
+export const MAX_CONTENT_IMAGE_BYTES = 50 * 1024 * 1024;
+export const MAX_CONTENT_IMAGES_PER_UPLOAD = 20;

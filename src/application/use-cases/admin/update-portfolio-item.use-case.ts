@@ -3,13 +3,15 @@ import {
   type AdminPortfolioItem,
 } from "@/application/dtos/content";
 import { NotFoundError } from "@/application/errors/application-error";
-import type { PortfolioRepository } from "@/application/ports/portfolio.repository";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
+import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
+import type { PortfolioRepository } from "@/application/ports/portfolio.repository";
 import { toAdminPortfolioItem } from "./content-mappers";
 
 export interface UpdatePortfolioItemDeps {
   portfolio: PortfolioRepository;
+  portfolioCollections?: PortfolioCollectionRepository;
   logger: LoggerPort;
 }
 
@@ -22,11 +24,21 @@ export class UpdatePortfolioItemUseCase {
     if (!item) {
       throw new NotFoundError("Item do portfólio");
     }
+    if (input.collectionId && this.deps.portfolioCollections) {
+      const collection = await this.deps.portfolioCollections.findById(
+        input.collectionId,
+      );
+      if (!collection) {
+        throw new NotFoundError("Coleção");
+      }
+    }
 
     item.updateDetails({
       title: input.title,
       category: input.category,
       imageUrl: input.imageUrl,
+      images: input.images,
+      collectionId: input.collectionId,
       description: input.description,
       featured: input.featured,
       published: input.published,

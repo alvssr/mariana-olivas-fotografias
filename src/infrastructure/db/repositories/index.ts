@@ -1,4 +1,5 @@
 export {
+  DrizzlePortfolioCollectionRepository,
   DrizzlePortfolioRepository,
   DrizzleProposalRepository,
   DrizzleQuoteRequestRepository,

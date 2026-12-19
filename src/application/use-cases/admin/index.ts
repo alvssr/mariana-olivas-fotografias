@@ -59,6 +59,26 @@ export {
   type DeletePortfolioItemDeps,
 } from "./delete-portfolio-item.use-case";
 export {
+  ListAdminPortfolioCollectionsUseCase,
+  type ListAdminPortfolioCollectionsDeps,
+} from "./list-admin-portfolio-collections.use-case";
+export {
+  CreatePortfolioCollectionUseCase,
+  type CreatePortfolioCollectionDeps,
+} from "./create-portfolio-collection.use-case";
+export {
+  UpdatePortfolioCollectionUseCase,
+  type UpdatePortfolioCollectionDeps,
+} from "./update-portfolio-collection.use-case";
+export {
+  DeletePortfolioCollectionUseCase,
+  type DeletePortfolioCollectionDeps,
+} from "./delete-portfolio-collection.use-case";
+export {
+  RequestContentImageUploadUseCase,
+  type RequestContentImageUploadDeps,
+} from "./request-content-image-upload.use-case";
+export {
   ListAdminTestimonialsUseCase,
   type ListAdminTestimonialsDeps,
 } from "./list-admin-testimonials.use-case";

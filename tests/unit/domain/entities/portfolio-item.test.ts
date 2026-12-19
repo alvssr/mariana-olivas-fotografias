@@ -102,4 +102,75 @@ describe("PortfolioItem", () => {
     expect(() => item.updateDetails({ imageUrl: "" })).toThrow(ValidationError);
     expect(() => item.updateDetails({ sortOrder: -2 })).toThrow(ValidationError);
   });
+
+  it("cria ensaio com múltiplas imagens ordenadas e valida a capa", () => {
+    const item = PortfolioItem.create({
+      ...base,
+      images: [
+        "https://cdn.example.com/a.jpg",
+        "https://cdn.example.com/b.jpg",
+        "https://cdn.example.com/a.jpg",
+      ],
+      imageUrl: "https://cdn.example.com/b.jpg",
+      collectionId: "  collection-1  ",
+    });
+    expect(item.images).toEqual([
+      "https://cdn.example.com/a.jpg",
+      "https://cdn.example.com/b.jpg",
+    ]);
+    expect(item.imageUrl).toBe("https://cdn.example.com/b.jpg");
+    expect(item.collectionId).toBe("collection-1");
+
+    expect(() =>
+      PortfolioItem.create({
+        ...base,
+        images: ["https://cdn.example.com/a.jpg"],
+        imageUrl: "https://cdn.example.com/fora.jpg",
+      }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      PortfolioItem.create({ ...base, images: [] }),
+    ).not.toThrow();
+  });
+
+  it("reordena, remove imagens e escolhe nova capa ao editar", () => {
+    const item = PortfolioItem.create({
+      ...base,
+      imageUrl: "https://cdn.example.com/a.jpg",
+      images: [
+        "https://cdn.example.com/a.jpg",
+        "https://cdn.example.com/b.jpg",
+        "https://cdn.example.com/c.jpg",
+      ],
+    });
+    item.updateDetails({
+      images: [
+        "https://cdn.example.com/c.jpg",
+        "https://cdn.example.com/a.jpg",
+        "https://cdn.example.com/b.jpg",
+      ],
+      imageUrl: "https://cdn.example.com/c.jpg",
+    });
+    expect(item.images).toEqual([
+      "https://cdn.example.com/c.jpg",
+      "https://cdn.example.com/a.jpg",
+      "https://cdn.example.com/b.jpg",
+    ]);
+    expect(item.imageUrl).toBe("https://cdn.example.com/c.jpg");
+
+    item.updateDetails({
+      images: ["https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpg"],
+    });
+    expect(item.imageUrl).toBe("https://cdn.example.com/a.jpg");
+
+    expect(() =>
+      item.updateDetails({
+        images: ["https://cdn.example.com/a.jpg"],
+        imageUrl: "https://cdn.example.com/inexistente.jpg",
+      }),
+    ).toThrow(ValidationError);
+
+    item.updateDetails({ collectionId: null });
+    expect(item.collectionId).toBeNull();
+  });
 });

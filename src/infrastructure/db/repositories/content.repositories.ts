@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
+import type { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
@@ -9,6 +10,7 @@ import type {
   PortfolioPage,
   PortfolioRepository,
 } from "@/application/ports/portfolio.repository";
+import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
 import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
@@ -16,6 +18,8 @@ import type { ProposalRepository } from "@/application/ports/proposal.repository
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
 import type { Database } from "../database";
 import {
+  portfolioCollectionFromRow,
+  portfolioCollectionToRow,
   portfolioItemFromRow,
   portfolioItemToRow,
   proposalFromRow,
@@ -26,6 +30,7 @@ import {
   testimonialToRow,
 } from "../mappers";
 import {
+  portfolioCollections,
   portfolioItems,
   proposals,
   quoteRequests,
@@ -190,6 +195,9 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
     if (options.category) {
       conditions.push(eq(portfolioItems.category, options.category));
     }
+    if (options.collectionId) {
+      conditions.push(eq(portfolioItems.collectionId, options.collectionId));
+    }
     if (options.cursor) {
       const [cursor] = await this.db
         .select({ id: portfolioItems.id, createdAt: sql<string>`${portfolioItems.createdAt}::text` })
@@ -235,6 +243,26 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
     return rows.map(portfolioItemFromRow);
   }
 
+  async countPublishedByCollection(collectionId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(portfolioItems)
+      .where(
+        and(
+          eq(portfolioItems.published, true),
+          eq(portfolioItems.collectionId, collectionId),
+        ),
+      );
+    return row?.total ?? 0;
+  }
+
+  async detachCollection(collectionId: string): Promise<void> {
+    await this.db
+      .update(portfolioItems)
+      .set({ collectionId: null })
+      .where(eq(portfolioItems.collectionId, collectionId));
+  }
+
   async save(item: PortfolioItem): Promise<void> {
     const row = portfolioItemToRow(item);
     await this.db
@@ -246,6 +274,8 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
           title: row.title,
           category: row.category,
           imageUrl: row.imageUrl,
+          images: row.images,
+          collectionId: row.collectionId,
           description: row.description,
           featured: row.featured,
           published: row.published,
@@ -257,6 +287,70 @@ export class DrizzlePortfolioRepository implements PortfolioRepository {
 
   async delete(id: string): Promise<void> {
     await this.db.delete(portfolioItems).where(eq(portfolioItems.id, id));
+  }
+}
+
+export class DrizzlePortfolioCollectionRepository
+  implements PortfolioCollectionRepository
+{
+  constructor(private readonly db: Database) {}
+
+  async findById(id: string): Promise<PortfolioCollection | null> {
+    const [row] = await this.db
+      .select()
+      .from(portfolioCollections)
+      .where(eq(portfolioCollections.id, id))
+      .limit(1);
+    return row ? portfolioCollectionFromRow(row) : null;
+  }
+
+  async listAll(): Promise<PortfolioCollection[]> {
+    const rows = await this.db
+      .select()
+      .from(portfolioCollections)
+      .orderBy(
+        asc(portfolioCollections.sortOrder),
+        desc(portfolioCollections.createdAt),
+        asc(portfolioCollections.id),
+      );
+    return rows.map(portfolioCollectionFromRow);
+  }
+
+  async listPublished(): Promise<PortfolioCollection[]> {
+    const rows = await this.db
+      .select()
+      .from(portfolioCollections)
+      .where(eq(portfolioCollections.published, true))
+      .orderBy(
+        asc(portfolioCollections.sortOrder),
+        desc(portfolioCollections.createdAt),
+        asc(portfolioCollections.id),
+      );
+    return rows.map(portfolioCollectionFromRow);
+  }
+
+  async save(collection: PortfolioCollection): Promise<void> {
+    const row = portfolioCollectionToRow(collection);
+    await this.db
+      .insert(portfolioCollections)
+      .values(row)
+      .onConflictDoUpdate({
+        target: portfolioCollections.id,
+        set: {
+          name: row.name,
+          description: row.description,
+          coverImageUrl: row.coverImageUrl,
+          sortOrder: row.sortOrder,
+          published: row.published,
+          createdAt: row.createdAt,
+        },
+      });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db
+      .delete(portfolioCollections)
+      .where(eq(portfolioCollections.id, id));
   }
 }
 
@@ -284,6 +378,19 @@ export class DrizzleTestimonialRepository implements TestimonialRepository {
     return rows.map(testimonialFromRow);
   }
 
+  async listPublished(): Promise<Testimonial[]> {
+    const rows = await this.db
+      .select()
+      .from(testimonials)
+      .where(eq(testimonials.published, true))
+      .orderBy(
+        asc(testimonials.sortOrder),
+        desc(testimonials.createdAt),
+        asc(testimonials.id),
+      );
+    return rows.map(testimonialFromRow);
+  }
+
   async save(item: Testimonial): Promise<void> {
     const row = testimonialToRow(item);
     await this.db
@@ -295,6 +402,7 @@ export class DrizzleTestimonialRepository implements TestimonialRepository {
           clientName: row.clientName,
           content: row.content,
           rating: row.rating,
+          imageUrl: row.imageUrl,
           featured: row.featured,
           published: row.published,
           sortOrder: row.sortOrder,

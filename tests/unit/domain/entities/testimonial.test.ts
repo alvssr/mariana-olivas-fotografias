@@ -97,4 +97,18 @@ describe("Testimonial", () => {
     date.setFullYear(1999);
     expect(testimonial.createdAt.getUTCFullYear()).toBe(2026);
   });
+
+  it("guarda, normaliza e limpa a imagem de referência", () => {
+    const testimonial = Testimonial.create({
+      ...base,
+      imageUrl: "  /api/media/testimonials/uploads/ref.jpg  ",
+    });
+    expect(testimonial.imageUrl).toBe("/api/media/testimonials/uploads/ref.jpg");
+
+    testimonial.updateDetails({ imageUrl: "https://cdn.test/ref.jpg" });
+    expect(testimonial.imageUrl).toBe("https://cdn.test/ref.jpg");
+
+    testimonial.updateDetails({ imageUrl: "   " });
+    expect(testimonial.imageUrl).toBeNull();
+  });
 });

@@ -245,6 +245,28 @@ export const idempotencyRecords = pgTable(
   (table) => [primaryKey({ columns: [table.scope, table.key] })],
 );
 
+export const portfolioCollections = pgTable(
+  "portfolio_collections",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    coverImageUrl: text("cover_image_url"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    published: boolean("published").notNull().default(false),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
+    index("portfolio_collections_published_idx").on(
+      table.published,
+      table.sortOrder,
+    ),
+  ],
+);
+
 export const portfolioItems = pgTable(
   "portfolio_items",
   {
@@ -252,6 +274,10 @@ export const portfolioItems = pgTable(
     title: text("title").notNull(),
     category: text("category").notNull(),
     imageUrl: text("image_url").notNull(),
+    images: jsonb("images").$type<string[]>().notNull().default([]),
+    collectionId: text("collection_id").references(() => portfolioCollections.id, {
+      onDelete: "set null",
+    }),
     description: text("description").notNull().default(""),
     featured: boolean("featured").notNull().default(false),
     published: boolean("published").notNull().default(false),
@@ -263,6 +289,7 @@ export const portfolioItems = pgTable(
   },
   (table) => [
     index("portfolio_category_idx").on(table.category),
+    index("portfolio_collection_idx").on(table.collectionId),
     index("portfolio_published_idx").on(table.published, table.createdAt),
   ],
 );
@@ -274,6 +301,7 @@ export const testimonials = pgTable(
     clientName: text("client_name").notNull(),
     content: text("content").notNull(),
     rating: integer("rating"),
+    imageUrl: text("image_url"),
     featured: boolean("featured").notNull().default(false),
     published: boolean("published").notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -295,5 +323,6 @@ export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type WebhookEventRow = typeof webhookEvents.$inferSelect;
+export type PortfolioCollectionRow = typeof portfolioCollections.$inferSelect;
 export type PortfolioItemRow = typeof portfolioItems.$inferSelect;
 export type TestimonialRow = typeof testimonials.$inferSelect;

@@ -1,14 +1,13 @@
 import Image from "next/image";
-import Link from "next/link";
 import {
   HERO_IMAGE,
-  HOME_CATEGORIES,
   PROCESS_STEPS,
   STUDIO_IMAGE,
   STUDIO_STATS,
-  TESTIMONIAL_IMAGE,
 } from "@/presentation/components/home/home-content";
+import { PortfolioCollectionsShowcase } from "@/presentation/components/portfolio/portfolio-collections-showcase";
 import { PortfolioPreview } from "@/presentation/components/portfolio/portfolio-preview";
+import { TestimonialsShowcase } from "@/presentation/components/testimonials/testimonials-showcase";
 import { ButtonLink } from "@/presentation/components/ui/button";
 import { cn } from "@/presentation/components/ui/cn";
 import { Footer } from "@/presentation/components/ui/footer";
@@ -64,60 +63,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg">
-          <div className="mb-8 flex flex-col justify-between gap-4 border-b border-border pb-6 md:flex-row md:items-end">
-            <div className="flex flex-col gap-1">
-              <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
-                Coleções de portfólio
-              </h2>
-              <p className="font-body text-body-md text-on-surface-muted">
-                Selecione uma categoria para percorrer ensaios completos e
-                detalhes de cada narrativa.
-              </p>
-            </div>
-            <ButtonLink
-              href="/portfolio"
-              variant="ghost"
-              size="sm"
-              className="self-start md:self-auto"
-            >
-              Ver todas as galerias
-            </ButtonLink>
-          </div>
-
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
-            {HOME_CATEGORIES.map((category) => (
-              <Link
-                key={category.name}
-                href={`/portfolio?categoria=${encodeURIComponent(category.filter)}`}
-                className="group flex h-full flex-col overflow-hidden rounded-sm border border-border bg-surface transition-colors duration-200 hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <div className="relative aspect-[4/3] overflow-hidden border-b border-border bg-surface-subtle">
-                  <Image
-                    src={category.image}
-                    alt={category.alt}
-                    fill
-                    sizes="(min-width: 1024px) 25vw, (min-width: 768px) 50vw, 100vw"
-                    className="object-cover transition-transform duration-300 ease-image-reveal group-hover:scale-[1.02]"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col justify-between gap-3 p-6">
-                  <div>
-                    <h3 className="font-headline text-headline-sm text-on-surface transition-colors duration-200 group-hover:text-primary">
-                      {category.name}
-                    </h3>
-                    <p className="mt-1 font-body text-body-sm text-on-surface-muted">
-                      {category.description}
-                    </p>
-                  </div>
-                  <span className="border-t border-border pt-3 font-label text-label-md text-primary">
-                    {category.count}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
+        <PortfolioCollectionsShowcase />
 
         <PortfolioPreview />
 
@@ -175,51 +121,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section
-          id="depoimentos"
-          className="border-b border-border bg-surface py-section-sm lg:py-section-lg"
-        >
-          <div className="mx-auto max-w-[1320px] px-5 md:px-8 lg:px-12">
-            <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-              <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-sm border border-border bg-surface-subtle lg:col-span-4 lg:mx-0">
-                <Image
-                  src={TESTIMONIAL_IMAGE.src}
-                  alt={TESTIMONIAL_IMAGE.alt}
-                  fill
-                  sizes="(min-width: 1024px) 33vw, 100vw"
-                  className="object-cover"
-                />
-              </div>
-              <div className="flex flex-col gap-5 lg:col-span-8">
-                <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
-                  Relato de clientes
-                </p>
-                <blockquote className="text-balance font-display text-display-md-mobile text-on-surface md:text-display-md">
-                  “A Mariana nos deixou completamente à vontade desde o primeiro
-                  café. Quando abrimos a galeria, revivemos cada abraço e cada
-                  silêncio do nosso casamento exatamente como sentimos.”
-                </blockquote>
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
-                  <div>
-                    <p className="font-title text-title-md text-on-surface">
-                      Camila Ferreira &amp; Henrique Duarte
-                    </p>
-                    <p className="font-body text-body-sm text-on-surface-muted">
-                      Casamento intimista em Campos do Jordão · Outubro de 2026
-                    </p>
-                  </div>
-                  <ButtonLink
-                    href="/proposta"
-                    variant="ghost"
-                    size="sm"
-                  >
-                    Ver exemplo de proposta exclusiva
-                  </ButtonLink>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+        <TestimonialsShowcase />
 
         <section
           id="como-funciona"

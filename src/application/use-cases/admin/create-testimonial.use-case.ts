@@ -26,6 +26,7 @@ export class CreateTestimonialUseCase {
       clientName: input.clientName,
       content: input.content,
       rating: input.rating,
+      imageUrl: input.imageUrl ?? null,
       featured: input.featured,
       published: input.published,
       sortOrder: input.sortOrder,
