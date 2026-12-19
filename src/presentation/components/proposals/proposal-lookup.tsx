@@ -15,43 +15,42 @@ export function ProposalLookup() {
     event.preventDefault();
     const normalized = code.trim();
     if (!normalized) {
-      setError("Informe o código ou o link recebido.");
+      setError("Informe o código alfanumérico recebido do estúdio.");
       return;
     }
-    const segment = normalized.split("/").filter(Boolean).pop() ?? "";
-    if (!segment) {
-      setError("Código da proposta inválido.");
+    if (!/^[a-z0-9_-]{1,128}$/i.test(normalized)) {
+      setError("Código inválido. Use letras, números, hífen ou sublinhado.");
       return;
     }
     setError(null);
-    router.push(`/proposta/${encodeURIComponent(segment)}`);
+    router.push(`/proposta?codigo=${encodeURIComponent(normalized)}`);
   }
 
   return (
     <Card className="flex flex-col gap-4 p-6 md:p-8">
       <div className="flex flex-col gap-1">
         <h2 className="font-headline text-headline-sm text-on-surface">
-          Abrir proposta comercial
+          Acompanhar proposta existente
         </h2>
         <p className="font-body text-body-sm text-on-surface-muted">
-          Cole o link exclusivo ou o código recebido do estúdio.
+          Digite o código alfanumérico da proposta recebido do estúdio.
         </p>
       </div>
       <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
         <Input
-          label="Link ou código da proposta"
+          label="Código da proposta"
           name="proposalCode"
           value={code}
           onChange={(event) => {
             setCode(event.target.value);
             setError(null);
           }}
-          placeholder="proposal-xxxxxxxx ou https://.../proposta/proposal-xxxxxxxx"
+          placeholder="proposal_123abc"
           error={error ?? undefined}
           autoComplete="off"
         />
         <Button type="submit" className="self-start">
-          Acessar proposta
+          Acompanhar proposta
         </Button>
       </form>
     </Card>

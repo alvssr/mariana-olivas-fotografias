@@ -1,3 +1,5 @@
+import { quotePhoneSchema } from "./quotes";
+import { Phone } from "@/domain/value-objects/phone";
 import { z } from "zod";
 import {
   cursorSchema,
@@ -7,16 +9,21 @@ import {
   optionalIdSchema,
 } from "./common";
 import { paymentMethodSchema } from "./proposals";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 
 export const galleryPinSchema = z
   .string()
-  .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.");
+  .regex(/^(?:[0-9]{4,5}|[a-zA-Z0-9]{6,})$/, "Informe o PIN enviado pelo estúdio.");
 
 export const unlockGalleryInputSchema = z.object({
   galleryId: idSchema,
   pin: galleryPinSchema,
   clientKey: z.string().trim().min(1).max(200),
 });
+
+export const unlockGalleryByEventInputSchema = unlockGalleryInputSchema
+  .omit({ galleryId: true, clientKey: true })
+  .extend({ eventName: idSchema });
 
 export type UnlockGalleryInput = z.infer<typeof unlockGalleryInputSchema>;
 
@@ -41,6 +48,7 @@ export type GetGalleryDetailsInput = z.infer<
 
 export const galleryDetailsPhotoSchema = z.object({
   photoId: z.string(),
+  mediaType: z.enum(GalleryMediaType).default(GalleryMediaType.PHOTO),
   fileName: z.string(),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
@@ -63,6 +71,10 @@ export const getGalleryDetailsOutputSchema = z.object({
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
   remainingIncludedPhotos: z.number().int().nonnegative(),
+  includedVideos: z.number().int().nonnegative().default(0),
+  remainingIncludedVideos: z.number().int().nonnegative().default(0),
+  photoPriceCents: z.number().int().nonnegative().default(0),
+  videoPriceCents: z.number().int().nonnegative().default(0),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   items: z.array(galleryDetailsPhotoSchema),
   nextCursor: z.string().nullable(),
@@ -84,6 +96,8 @@ export const finalizeSelectionCheckoutInputSchema = z.object({
     ),
   idempotencyKey: idempotencyKeySchema,
   paymentMethod: paymentMethodSchema,
+  phone: quotePhoneSchema.transform((value) => Phone.create(value).value).optional(),
+  cpfCnpj: z.string().regex(/^(?:\d{11}|\d{14})$/).optional(),
   clientEmail: z.email().optional(),
 });
 
@@ -96,6 +110,9 @@ export const finalizeSelectionCheckoutOutputSchema = z.object({
   selectedPhotos: z.number().int(),
   includedPhotos: z.number().int(),
   extraPhotos: z.number().int(),
+  selectedVideos: z.number().int().default(0),
+  includedVideos: z.number().int().default(0),
+  extraVideos: z.number().int().default(0),
   amountCents: z.number().int(),
   requiresPayment: z.boolean(),
   orderId: z.string().nullable(),

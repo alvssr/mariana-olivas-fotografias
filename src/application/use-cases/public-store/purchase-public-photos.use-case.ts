@@ -2,6 +2,7 @@ import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
@@ -38,7 +39,7 @@ export class PurchasePublicPhotosUseCase {
 
     const clientEmail = input.clientEmail ? Email.create(input.clientEmail) : undefined;
     const loadActiveGallery = async (tx: UnitOfWorkContext) => {
-      const gallery = await tx.galleries.findById(input.galleryId);
+      const gallery = await tx.galleries.findById(input.galleryId, "for-purchase");
       if (!gallery) throw new NotFoundError("Galeria");
       gallery.assertNotExpired(now);
       return gallery;
@@ -48,7 +49,9 @@ export class PurchasePublicPhotosUseCase {
       scope: SCOPE,
       key: input.idempotencyKey,
       exclusiveResource: input.downloadToken,
-      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, input.downloadToken],
+      phone: input.phone,
+      cpfCnpj: input.cpfCnpj,
+      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, input.downloadToken, ...(input.phone || input.cpfCnpj ? [input.phone, input.cpfCnpj] : [])],
       parseOutput: (value) => purchasePublicPhotosOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       beforeRetry: async (tx) => { await loadActiveGallery(tx); },
@@ -62,7 +65,7 @@ export class PurchasePublicPhotosUseCase {
             "O álbum estará disponível para compra quando for liberado para entrega.",
           );
         }
-        if (!gallery.extraPhotoUnitPrice.isPositive()) {
+        if (!gallery.saleUnitPrice.isPositive()) {
           throw new BusinessRuleError(
             "Preço unitário da foto não configurado para a galeria.",
           );
@@ -72,13 +75,20 @@ export class PurchasePublicPhotosUseCase {
           gallery.id,
           input.photoIds,
         );
-        if (photos.length !== input.photoIds.length) {
+        if (
+          photos.length !== input.photoIds.length ||
+          photos.some((photo) => photo.mediaType !== GalleryMediaType.PHOTO)
+        ) {
           throw new BusinessRuleError(
             "Uma ou mais fotos não pertencem à galeria informada.",
           );
         }
 
-        const amount = gallery.extraPhotoUnitPrice.multiply(photos.length);
+        const unitPrice = gallery.publicPhotoUnitPrice(photos.length);
+        const amount = unitPrice.multiply(photos.length);
+        if (!input.phone || !input.cpfCnpj) {
+          throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
+        }
         const orderId = idFactory("order");
         const order = Order.create({
           id: orderId,
@@ -89,7 +99,7 @@ export class PurchasePublicPhotosUseCase {
             OrderItem.create({
               id: idFactory("item"),
               description: `Fotos do álbum — ${gallery.title}`,
-              unitPrice: gallery.extraPhotoUnitPrice,
+              unitPrice,
               quantity: photos.length,
             }),
           ],

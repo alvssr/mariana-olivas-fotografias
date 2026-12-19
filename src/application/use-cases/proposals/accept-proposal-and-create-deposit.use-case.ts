@@ -1,8 +1,10 @@
+import type { QuoteRequest } from "@/domain/entities/quote-request";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { OrderType } from "@/domain/enums/order-type";
-import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { BusinessRuleError, InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
 import {
   acceptProposalInputSchema,
@@ -17,9 +19,17 @@ import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
 import { runCheckout } from "../billing/run-checkout";
 
+import { authorizeProposalClient, PROPOSAL_DEPOSIT_RESERVATION, type ProposalAccessDeps } from "./proposal-access";
+
 const SCOPE = "proposal-deposit";
 
-export interface AcceptProposalDeps {
+function markLeadWon(quote: QuoteRequest): void {
+  if (quote.status === QuoteRequestStatus.NEW) quote.updateStatus(QuoteRequestStatus.IN_REVIEW);
+  if (quote.status === QuoteRequestStatus.IN_REVIEW) quote.updateStatus(QuoteRequestStatus.PROPOSAL_SENT);
+  quote.updateStatus(QuoteRequestStatus.WON);
+}
+
+export interface AcceptProposalDeps extends ProposalAccessDeps {
   unitOfWork: UnitOfWorkPort;
   payments: PaymentGatewayPort;
   logger: LoggerPort;
@@ -30,7 +40,7 @@ export interface AcceptProposalDeps {
 export class AcceptProposalAndCreateDepositUseCase {
   constructor(private readonly deps: AcceptProposalDeps) {}
 
-  async execute(rawInput: unknown): Promise<AcceptProposalOutput> {
+  async execute(rawInput: unknown, pin?: string): Promise<AcceptProposalOutput> {
     const input = acceptProposalInputSchema.parse(rawInput);
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
@@ -40,15 +50,18 @@ export class AcceptProposalAndCreateDepositUseCase {
       ...this.deps,
       scope: SCOPE,
       key: input.idempotencyKey,
-      request: [input.proposalId, input.paymentMethod, customerEmail?.value],
+      paymentMethod: input.paymentMethod,
+      request: [input.proposalId, customerEmail?.value],
       exclusiveResource: input.proposalId,
       parseOutput: (value) => acceptProposalOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
+      beforeRetry: async (tx) => {
+        await authorizeProposalClient(await tx.proposals.findById(input.proposalId), pin, this.deps);
+      },
       prepare: async (tx) => {
-        const proposal = await tx.proposals.findById(input.proposalId);
-        if (!proposal) {
-          throw new NotFoundError("Proposta");
-        }
+        const proposal = await authorizeProposalClient(
+          await tx.proposals.findByIdForUpdate(input.proposalId), pin, this.deps,
+        );
         if (!proposal.depositAmount.isPositive()) {
           throw new BusinessRuleError(
             "Proposta sem sinal não gera cobrança de depósito.",
@@ -84,11 +97,32 @@ export class AcceptProposalAndCreateDepositUseCase {
           },
         };
       },
-      beforeFinish: async (tx, order) => {
-        const proposal = await tx.proposals.findById(input.proposalId);
+      afterReservation: async (tx) => {
+        const proposal = await tx.proposals.findByIdForUpdate(input.proposalId);
         if (!proposal) throw new NotFoundError("Proposta");
+        proposal.assertCanAccept(now);
+        const quote = await tx.quoteRequests.findById(proposal.quoteRequestId);
+        if (!quote) throw new NotFoundError("Solicitação de orçamento");
+        if (quote.status === QuoteRequestStatus.LOST) {
+          throw new InvalidStateTransitionError("QuoteRequest", quote.status, QuoteRequestStatus.WON);
+        }
+        await tx.idempotency.set(PROPOSAL_DEPOSIT_RESERVATION, proposal.id, true);
+      },
+      afterChargeRejected: async (tx) => {
+        await tx.idempotency.remove(PROPOSAL_DEPOSIT_RESERVATION, input.proposalId);
+      },
+      beforeFinish: async (tx, order) => {
+        const proposal = await tx.proposals.findByIdForUpdate(input.proposalId);
+        if (!proposal) throw new NotFoundError("Proposta");
+        const quote = await tx.quoteRequests.findById(proposal.quoteRequestId);
+        if (!quote) throw new NotFoundError("Solicitação de orçamento");
         proposal.accept(order.createdAt);
+        if (quote.status !== QuoteRequestStatus.WON) {
+          markLeadWon(quote);
+          await tx.quoteRequests.save(quote);
+        }
         await tx.proposals.save(proposal);
+        await tx.idempotency.remove(PROPOSAL_DEPOSIT_RESERVATION, proposal.id);
       },
       replayLegacy: async (tx, value) => {
         const output = acceptProposalOutputSchema.parse(value);

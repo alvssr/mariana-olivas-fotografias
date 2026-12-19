@@ -5,6 +5,7 @@ import {
 } from "@/application/dtos/admin";
 import { InvalidUploadError, NotFoundError } from "@/application/errors/application-error";
 import { MAX_PHOTOS_PER_UPLOAD_BATCH } from "@/application/shared/photo-upload-limits";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
@@ -47,7 +48,7 @@ export class ProcessPhotoDerivativesUseCase {
     const updated = [];
 
     for (const photo of photos) {
-      if (photo.previewKey) {
+      if (photo.mediaType === GalleryMediaType.VIDEO || photo.previewKey) {
         skipped += 1;
         continue;
       }

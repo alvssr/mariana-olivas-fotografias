@@ -2,9 +2,12 @@ import { Gallery } from "@/domain/entities/gallery";
 import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
+import { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
+import { SiteContent } from "@/domain/entities/site-content";
+import { Testimonial } from "@/domain/entities/testimonial";
 import { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
@@ -32,6 +35,8 @@ export function aQuoteRequest(
   });
 }
 
+export const PROPOSAL_PIN = "A2B3C4";
+
 export function aProposal(
   overrides: Partial<Parameters<typeof Proposal.create>[0]> = {},
 ): Proposal {
@@ -39,6 +44,7 @@ export function aProposal(
     id: "proposal-1",
     quoteRequestId: "quote-1",
     title: "Proposta Casamento",
+    pinHash: `argon2id$${PROPOSAL_PIN}`,
     total: Money.fromCents(500000),
     depositAmount: Money.fromCents(150000),
     expiresAt: new Date("2026-06-01T12:00:00.000Z"),
@@ -140,6 +146,52 @@ export function aPortfolioItem(
     imageUrl: "https://cdn.test/portfolio.jpg",
     published: true,
     createdAt: FIXED_NOW,
+    ...overrides,
+  });
+}
+
+export function aPortfolioCollection(
+  overrides: Partial<Parameters<typeof PortfolioCollection.create>[0]> = {},
+): PortfolioCollection {
+  return PortfolioCollection.create({
+    id: "collection-1",
+    name: "Casamentos",
+    description: "Cerimônias íntimas e elopements",
+    published: true,
+    createdAt: FIXED_NOW,
+    ...overrides,
+  });
+}
+
+export function aTestimonial(
+  overrides: Partial<Parameters<typeof Testimonial.create>[0]> = {},
+): Testimonial {
+  return Testimonial.create({
+    id: "testimonial-1",
+    clientName: "Camila Ferreira",
+    content: "A Mariana nos deixou completamente à vontade durante o ensaio.",
+    rating: 5,
+    published: true,
+    createdAt: FIXED_NOW,
+    ...overrides,
+  });
+}
+
+export function aSiteContent(
+  overrides: Partial<Parameters<typeof SiteContent.create>[0]> = {},
+): SiteContent {
+  return SiteContent.create({
+    heroImageUrl: "/api/media/site/uploads/hero.jpg",
+    heroImageAlt: "Casal sob luz dourada",
+    heroKicker: "São Paulo · Brasil",
+    heroTitle: "Título editorial do Hero",
+    heroDescription: "Descrição curta do Hero.",
+    heroPrimaryCtaLabel: "Solicitar orçamento",
+    heroSecondaryCtaLabel: "Explorar portfólio",
+    aboutImageUrl: "/api/media/site/uploads/sobre.jpg",
+    aboutImageAlt: "Retrato no estúdio",
+    aboutDescription: "Primeiro parágrafo do Sobre.\n\nSegundo parágrafo.",
+    updatedAt: FIXED_NOW,
     ...overrides,
   });
 }

@@ -6,7 +6,11 @@ import {
   ValidationError,
 } from "../errors/domain-error";
 import { Money } from "../value-objects/money";
-import { requireNonEmptyString, requireValidDate } from "./validation";
+import {
+  requireIntegerAtLeast,
+  requireNonEmptyString,
+  requireValidDate,
+} from "./validation";
 
 export interface GalleryProps {
   id: string;
@@ -15,7 +19,14 @@ export interface GalleryProps {
   status?: GalleryStatus;
   pinHash?: string;
   includedPhotos?: number;
+  includedVideos?: number;
+  discountMinQuantity?: number;
+  discountPercent?: number;
+  photoPrice?: Money;
+  videoPrice?: Money;
+  /** Compatibilidade com reconstituição e callers antigos. */
   extraPhotoUnitPrice?: Money;
+  coverPhotoId?: string | null;
   createdAt?: Date;
   deliveredAt?: Date;
   expiresAt?: Date;
@@ -35,13 +46,33 @@ const GALLERY_TRANSITIONS: Record<GalleryStatus, readonly GalleryStatus[]> = {
   [GalleryStatus.EXPIRED]: [],
 };
 
+export interface GalleryDetailsUpdate {
+  title?: string;
+  type?: GalleryType;
+  pinHash?: string | null;
+  includedPhotos?: number;
+  includedVideos?: number;
+  discountMinQuantity?: number;
+  discountPercent?: number;
+  photoPrice?: Money;
+  videoPrice?: Money;
+  /** Compatibilidade com reconstituição e callers antigos. */
+  extraPhotoUnitPrice?: Money;
+  coverPhotoId?: string | null;
+}
+
 export class Gallery {
   private readonly idValue: string;
-  private readonly typeValue: GalleryType;
-  private readonly titleValue: string;
-  private readonly pinHashValue: string | null;
-  private readonly includedPhotosValue: number;
-  private readonly extraPhotoUnitPriceValue: Money;
+  private typeValue: GalleryType;
+  private titleValue: string;
+  private pinHashValue: string | null;
+  private includedPhotosValue: number;
+  private includedVideosValue: number;
+  private discountMinQuantityValue: number;
+  private discountPercentValue: number;
+  private photoPriceValue: Money;
+  private videoPriceValue: Money;
+  private coverPhotoIdValue: string | null;
   private readonly createdAtValue: Date;
   private readonly expiresAtValue: Date | null;
   private deliveredAtValue: Date | null;
@@ -49,6 +80,7 @@ export class Gallery {
 
   private constructor(props: GalleryProps) {
     const includedPhotos = props.includedPhotos ?? 0;
+    const includedVideos = props.includedVideos ?? 0;
     this.idValue = requireNonEmptyString(props.id, "ID da galeria");
     this.typeValue = props.type;
     this.titleValue = requireNonEmptyString(props.title, "Título da galeria");
@@ -58,8 +90,19 @@ export class Gallery {
       : null;
     this.includedPhotosValue =
       this.typeValue === GalleryType.PUBLIC_EVENT ? 0 : includedPhotos;
-    this.extraPhotoUnitPriceValue =
-      props.extraPhotoUnitPrice ?? Money.zero();
+    this.includedVideosValue =
+      this.typeValue === GalleryType.PUBLIC_EVENT ? 0 : includedVideos;
+    this.discountMinQuantityValue = requireIntegerAtLeast(
+      props.discountMinQuantity ?? 0,
+      0,
+      "Quantidade mínima para desconto",
+    );
+    this.discountPercentValue = validateDiscount(props.discountPercent ?? 0);
+    this.photoPriceValue = props.photoPrice ?? props.extraPhotoUnitPrice ?? Money.zero();
+    this.videoPriceValue = props.videoPrice ?? Money.zero();
+    this.coverPhotoIdValue = props.coverPhotoId
+      ? requireNonEmptyString(props.coverPhotoId, "ID da foto de capa")
+      : null;
     this.createdAtValue = requireValidDate(
       props.createdAt ?? new Date(),
       "Data de criação",
@@ -74,8 +117,14 @@ export class Gallery {
     if (!Number.isInteger(includedPhotos) || includedPhotos < 0) {
       throw new ValidationError("Fotos inclusas deve ser inteiro >= 0.");
     }
-    if (this.extraPhotoUnitPriceValue.isNegative()) {
-      throw new ValidationError("Preço da foto extra não pode ser negativo.");
+    if (!Number.isInteger(includedVideos) || includedVideos < 0) {
+      throw new ValidationError("Vídeos inclusos deve ser inteiro >= 0.");
+    }
+    if (this.photoPriceValue.isNegative()) {
+      throw new ValidationError("Preço da foto não pode ser negativo.");
+    }
+    if (this.videoPriceValue.isNegative()) {
+      throw new ValidationError("Preço do vídeo não pode ser negativo.");
     }
     if (this.typeValue === GalleryType.PRIVATE && this.pinHashValue === null) {
       throw new ValidationError("Galeria privada exige PIN cadastrado.");
@@ -84,6 +133,67 @@ export class Gallery {
 
   static create(props: GalleryProps): Gallery {
     return new Gallery(props);
+  }
+
+  /** Edita metadados e configurações preservando status e histórico. */
+  updateDetails(changes: GalleryDetailsUpdate): void {
+    const nextTitle = requireNonEmptyString(
+      changes.title ?? this.titleValue,
+      "Título da galeria",
+    );
+    const nextType = changes.type ?? this.typeValue;
+    const nextPhotoPrice = changes.photoPrice ?? changes.extraPhotoUnitPrice ?? this.photoPriceValue;
+    const nextVideoPrice = changes.videoPrice ?? this.videoPriceValue;
+    if (nextPhotoPrice.isNegative()) {
+      throw new ValidationError("Preço da foto não pode ser negativo.");
+    }
+    if (nextVideoPrice.isNegative()) {
+      throw new ValidationError("Preço do vídeo não pode ser negativo.");
+    }
+    const nextIncludedPhotos =
+      nextType === GalleryType.PUBLIC_EVENT
+        ? 0
+        : requireIntegerAtLeast(
+            changes.includedPhotos ?? this.includedPhotosValue,
+            0,
+            "Fotos inclusas",
+          );
+    const nextIncludedVideos =
+      nextType === GalleryType.PUBLIC_EVENT
+        ? 0
+        : requireIntegerAtLeast(
+            changes.includedVideos ?? this.includedVideosValue,
+            0,
+            "Vídeos inclusos",
+          );
+    const nextDiscountMinQuantity = requireIntegerAtLeast(
+      changes.discountMinQuantity ?? this.discountMinQuantityValue,
+      0,
+      "Quantidade mínima para desconto",
+    );
+    const nextCoverPhotoId = changes.coverPhotoId === undefined
+      ? this.coverPhotoIdValue
+      : changes.coverPhotoId
+        ? requireNonEmptyString(changes.coverPhotoId, "ID da foto de capa")
+        : null;
+    let nextPinHash =
+      changes.pinHash !== undefined ? changes.pinHash : this.pinHashValue;
+    if (nextType === GalleryType.PUBLIC_EVENT) {
+      nextPinHash = null;
+    } else if (!nextPinHash) {
+      throw new ValidationError("Galeria privada exige PIN cadastrado.");
+    }
+
+    this.discountPercentValue = validateDiscount(changes.discountPercent ?? this.discountPercentValue);
+    this.titleValue = nextTitle;
+    this.typeValue = nextType;
+    this.includedPhotosValue = nextIncludedPhotos;
+    this.includedVideosValue = nextIncludedVideos;
+    this.discountMinQuantityValue = nextDiscountMinQuantity;
+    this.photoPriceValue = nextPhotoPrice;
+    this.videoPriceValue = nextVideoPrice;
+    this.coverPhotoIdValue = nextCoverPhotoId;
+    this.pinHashValue = nextPinHash;
   }
 
   get id(): string {
@@ -110,8 +220,52 @@ export class Gallery {
     return this.includedPhotosValue;
   }
 
+  get includedVideos(): number {
+    return this.includedVideosValue;
+  }
+
+  get discountMinQuantity(): number {
+    return this.discountMinQuantityValue;
+  }
+
+  get discountPercent(): number {
+    return this.discountPercentValue;
+  }
+
+  get photoPrice(): Money {
+    return this.photoPriceValue;
+  }
+
+  get videoPrice(): Money {
+    return this.videoPriceValue;
+  }
+
+  get coverPhotoId(): string | null {
+    return this.coverPhotoIdValue;
+  }
+
+  /** Alias legada para callers que ainda exibem preço de foto extra. */
+  get saleUnitPrice(): Money {
+    return this.photoPriceValue;
+  }
+
   get extraPhotoUnitPrice(): Money {
-    return this.extraPhotoUnitPriceValue;
+    return this.photoPriceValue;
+  }
+
+  publicPhotoUnitPrice(quantity: number): Money {
+    const count = requireIntegerAtLeast(quantity, 0, "Quantidade de fotos");
+    if (
+      this.typeValue !== GalleryType.PUBLIC_EVENT ||
+      this.discountPercentValue === 0 ||
+      this.discountMinQuantityValue === 0 ||
+      count < this.discountMinQuantityValue
+    ) {
+      return this.photoPriceValue;
+    }
+    const cents = this.photoPriceValue.toCents();
+    const discounted = Math.round(cents * (100 - this.discountPercentValue) / 100);
+    return Money.fromCents(cents === 0 ? 0 : Math.max(1, discounted));
   }
 
 
@@ -181,4 +335,11 @@ export class Gallery {
     this.assertTransition(GalleryStatus.EXPIRED);
     this.statusValue = GalleryStatus.EXPIRED;
   }
+}
+
+function validateDiscount(value: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > 99) {
+    throw new ValidationError("Desconto deve estar entre 0 e 99%.");
+  }
+  return value;
 }

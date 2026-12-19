@@ -41,7 +41,7 @@ export class HandlePaymentWebhookUseCase {
       const existing = await tx.webhookEvents.findByGatewayEventId(
         input.gatewayEventId,
       );
-      if (existing) {
+      if (existing?.processedAt) {
         const previous = await tx.transactions.findByExternalId(
           input.gatewayPaymentId,
         );
@@ -119,11 +119,11 @@ export class HandlePaymentWebhookUseCase {
       await tx.transactions.save(transaction);
       await tx.orders.save(order);
       await tx.webhookEvents.save({
-        id: idFactory("webhook"),
+        id: existing?.id ?? idFactory("webhook"),
         gatewayEventId: input.gatewayEventId,
         provider: "asaas",
         eventType: input.eventType,
-        receivedAt: now,
+        receivedAt: existing?.receivedAt ?? now,
         processedAt: now,
       });
 

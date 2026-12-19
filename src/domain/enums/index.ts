@@ -1,4 +1,5 @@
 export { GalleryStatus } from "./gallery-status";
+export { GalleryMediaType } from "./gallery-media-type";
 export { GalleryType } from "./gallery-type";
 export { OrderStatus } from "./order-status";
 export { OrderType } from "./order-type";

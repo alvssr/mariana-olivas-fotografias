@@ -17,7 +17,7 @@ async function seed() {
     await drizzle(pool).transaction(async (tx) => {
       await tx.insert(galleries).values({
         id: galleryId, title: "Ensaio de família", type: "PRIVATE", status: "DELIVERED",
-        pinHash, includedPhotos: 2, extraPhotoUnitPriceCents: 2500,
+        pinHash, includedPhotos: 2, photoPriceCents: 2500,
         createdAt, deliveredAt: createdAt,
       }).onConflictDoNothing();
 
@@ -26,9 +26,10 @@ async function seed() {
         const paid = index === 0;
         const photoId = `${id}-photo`;
         const orderId = `${id}-order`;
+        const imageUrl = `https://example.com/portfolio/${id}.jpg`;
         await tx.insert(portfolioItems).values({
           id, category, title: `Ensaio de ${category}`, published: true, createdAt,
-          imageUrl: `https://example.com/portfolio/${id}.jpg`,
+          imageUrl, images: [imageUrl],
         }).onConflictDoNothing();
         await tx.insert(orders).values({
           id: orderId, type: "PACKAGE", status: paid ? "PAID" : "AWAITING_PAYMENT",
@@ -54,7 +55,7 @@ async function seed() {
       for (const gallery of publicGalleries) {
         await tx.insert(galleries).values({
           id: gallery.id, title: gallery.title, type: "PUBLIC_EVENT", status: "READY",
-          includedPhotos: 0, extraPhotoUnitPriceCents: 4500, createdAt,
+          includedPhotos: 0, photoPriceCents: 4500, createdAt,
         }).onConflictDoNothing();
         for (const index of [0, 1, 2]) {
           const id = `${gallery.id}-photo-${index + 1}`;

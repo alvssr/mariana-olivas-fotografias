@@ -1,5 +1,7 @@
 "use client";
 
+import { PhoneInput } from "../ui/phone-input";
+
 import { useState, type FormEvent } from "react";
 import {
   createQuoteRequestInputSchema,
@@ -271,6 +273,16 @@ export function QuoteForm() {
     }
 
     return nextErrors;
+  }
+
+  function validateContactOnBlur(field: "email" | "phone") {
+    const value = values[field].trim();
+    if (!value) return;
+    const message = firstIssueMessage(
+      createQuoteRequestInputSchema.shape[field].safeParse(value),
+    );
+    if (!message) return;
+    setErrors((current) => ({ ...current, [field]: message }));
   }
 
   function goNext() {
@@ -671,25 +683,23 @@ export function QuoteForm() {
                 onChange={(event) =>
                   updateValue("email", event.target.value, "email")
                 }
+                onBlur={() => validateContactOnBlur("email")}
                 autoComplete="email"
                 placeholder="voce@email.com"
                 error={errors.email}
                 required
+                maxLength={254}
               />
-              <Input
+              <PhoneInput
                 label="Telefone / WhatsApp"
                 name="phone"
-                type="tel"
                 value={values.phone}
-                onChange={(event) =>
-                  updateValue("phone", event.target.value, "phone")
-                }
-                autoComplete="tel"
+                onValueChange={(value) => updateValue("phone", value, "phone")}
+                onBlur={() => validateContactOnBlur("phone")}
                 placeholder="(11) 91234-5678"
                 hint="Com DDD."
                 error={errors.phone}
                 required
-                maxLength={20}
               />
             </div>
 

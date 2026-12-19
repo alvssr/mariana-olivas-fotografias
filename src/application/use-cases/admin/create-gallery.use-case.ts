@@ -33,6 +33,11 @@ export class CreateGalleryUseCase {
       input.type === GalleryType.PUBLIC_EVENT
         ? 0
         : (input.includedPhotos ?? 0);
+    const includedVideos =
+      input.type === GalleryType.PUBLIC_EVENT
+        ? 0
+        : (input.includedVideos ?? 0);
+    const photoPriceCents = input.photoPriceCents ?? input.extraPhotoUnitPriceCents ?? 0;
 
     const gallery = Gallery.create({
       id: idFactory("gallery"),
@@ -40,7 +45,11 @@ export class CreateGalleryUseCase {
       title: input.title,
       pinHash,
       includedPhotos,
-      extraPhotoUnitPrice: Money.fromCents(input.extraPhotoUnitPriceCents),
+      includedVideos,
+      discountMinQuantity: input.discountMinQuantity ?? 0,
+      discountPercent: input.discountPercent,
+      photoPrice: Money.fromCents(photoPriceCents),
+      videoPrice: Money.fromCents(input.videoPriceCents ?? 0),
     });
 
     await this.deps.galleries.save(gallery);
@@ -60,7 +69,13 @@ export class CreateGalleryUseCase {
       status: gallery.status,
       isPrivate: gallery.isPrivate,
       includedPhotos: gallery.includedPhotos,
-      extraPhotoUnitPriceCents: gallery.extraPhotoUnitPrice.toCents(),
+      includedVideos: gallery.includedVideos,
+      discountMinQuantity: gallery.discountMinQuantity,
+      discountPercent: gallery.discountPercent,
+      photoPriceCents: gallery.photoPrice.toCents(),
+      videoPriceCents: gallery.videoPrice.toCents(),
+      coverPhotoId: gallery.coverPhotoId,
+      extraPhotoUnitPriceCents: gallery.photoPrice.toCents(),
       createdAt: gallery.createdAt.toISOString(),
     });
   }

@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { MAX_PHOTOS_PER_UPLOAD_BATCH, MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { dateInputSchema, idSchema } from "./common";
+import { GalleryPin } from "@/domain/value-objects/gallery-pin";
+
+const newPinSchema = z.string().refine(GalleryPin.isValid, "Use 6 ou mais caracteres alfanuméricos, evitando repetições e sequências.");
 import { quoteRequestStatusSchema } from "./quotes";
 
 export const financialDashboardInputSchema = z
@@ -11,6 +17,9 @@ export const financialDashboardInputSchema = z
     from: dateInputSchema.optional(),
     to: dateInputSchema.optional(),
     format: z.enum(["json", "csv"]).default("json"),
+    status: z.enum(TransactionStatus).optional(),
+    method: z.enum(PaymentMethod).optional(),
+    origin: z.enum(OrderType).optional(),
   })
   .refine(
     (value) =>
@@ -29,6 +38,27 @@ export const revenueByOriginSchema = z.object({
 });
 
 export type RevenueByOrigin = z.infer<typeof revenueByOriginSchema>;
+
+export const monthlyNetRevenueSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  netCents: z.number().int(),
+  netFormatted: z.string(),
+});
+
+export type MonthlyNetRevenue = z.infer<typeof monthlyNetRevenueSchema>;
+
+export const statementEntrySchema = z.object({
+  id: z.string(),
+  orderId: z.string(),
+  createdAt: z.iso.datetime(),
+  origin: z.enum(OrderType).nullable(),
+  method: z.enum(PaymentMethod),
+  status: z.enum(TransactionStatus),
+  amountCents: z.number().int(),
+  amountFormatted: z.string(),
+});
+
+export type StatementEntry = z.infer<typeof statementEntrySchema>;
 
 export const financialDashboardSchema = z.object({
   period: z.object({
@@ -49,6 +79,10 @@ export const financialDashboardSchema = z.object({
   averageTicketFormatted: z.string(),
   paidOrders: z.number().int().nonnegative(),
   revenueByOrigin: z.array(revenueByOriginSchema),
+  monthlyNetRevenue: z.array(monthlyNetRevenueSchema),
+  statementLimit: z.number().int().positive(),
+  statementTruncated: z.boolean(),
+  statement: z.array(statementEntrySchema),
 });
 
 export type FinancialDashboard = z.infer<typeof financialDashboardSchema>;
@@ -59,6 +93,9 @@ export const financialDashboardOutputSchema = z.discriminatedUnion("format", [
     format: z.literal("csv"),
     filename: z.string(),
     csv: z.string(),
+    truncated: z.boolean(),
+    limitReached: z.boolean(),
+    limit: z.number().int().positive(),
   }),
 ]);
 
@@ -73,6 +110,7 @@ export const requestPhotoUploadBatchInputSchema = z.object({
       z.object({
         fileName: z.string().trim().min(1).max(255),
         contentType: z.string().trim().min(1).max(100),
+        mediaType: z.enum(GalleryMediaType).optional(),
         sizeBytes: z.number().int().positive().max(MAX_PHOTO_UPLOAD_BYTES),
         width: z.number().int().positive().max(100000),
         height: z.number().int().positive().max(100000),
@@ -88,6 +126,7 @@ export type RequestPhotoUploadBatchInput = z.infer<
 
 export const photoUploadTicketSchema = z.object({
   photoId: z.string(),
+  mediaType: z.enum(GalleryMediaType),
   fileName: z.string(),
   key: z.string(),
   uploadUrl: z.url(),
@@ -151,7 +190,7 @@ export type AnonymizeCustomerDataOutput = z.infer<
 export const adminQuoteRequestSchema = z.object({
   id: z.string(),
   clientName: z.string(),
-  email: z.email(),
+  email: z.string(),
   phone: z.string(),
   eventType: z.string(),
   eventDate: z.iso.datetime(),
@@ -177,28 +216,29 @@ export const createGalleryInputSchema = z
     title: z.string().trim().min(2, "Título muito curto.").max(120),
     type: z.enum(GalleryType),
     includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
-    extraPhotoUnitPriceCents: z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(100_000_000),
-    pin: z
-      .string()
-      .trim()
-      .regex(/^\d{4,6}$/, "PIN deve conter de 4 a 6 dígitos.")
-      .optional(),
+    includedVideos: z.coerce.number().int().min(0).max(10000).optional(),
+    discountMinQuantity: z.number().int().min(0).max(10000).optional(),
+    discountPercent: z.number().int().min(0).max(99).optional(),
+    photoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    videoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    /** Alias recebido por clientes antigos do painel. */
+    extraPhotoUnitPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    pin: newPinSchema.optional(),
   })
   .refine(
     (value) => value.type !== GalleryType.PRIVATE || Boolean(value.pin),
-    { message: "Galeria privada exige PIN de 4 a 6 dígitos.", path: ["pin"] },
+    { message: "Galeria privada exige PIN de pelo menos 6 caracteres alfanuméricos.", path: ["pin"] },
   )
   .refine(
-    (value) =>
-      value.type !== GalleryType.PRIVATE || value.includedPhotos !== undefined,
+    (value) => value.type !== GalleryType.PRIVATE || value.includedPhotos !== undefined,
     {
       message: "Galeria privada exige fotos inclusas no pacote.",
       path: ["includedPhotos"],
     },
+  )
+  .refine(
+    (value) => value.photoPriceCents !== undefined || value.extraPhotoUnitPriceCents !== undefined,
+    { message: "Informe o preço da foto.", path: ["photoPriceCents"] },
   );
 
 export type CreateGalleryInput = z.infer<typeof createGalleryInputSchema>;
@@ -210,11 +250,56 @@ export const createGalleryOutputSchema = z.object({
   status: z.enum(GalleryStatus),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  includedVideos: z.number().int().nonnegative().default(0),
+  discountMinQuantity: z.number().int().nonnegative().default(0),
+  discountPercent: z.number().int().default(0),
+  photoPriceCents: z.number().int().nonnegative().default(0),
+  videoPriceCents: z.number().int().nonnegative().default(0),
+  coverPhotoId: z.string().nullable().default(null),
+  /** Alias legada para o preço por foto. */
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
 });
 
 export type CreateGalleryOutput = z.infer<typeof createGalleryOutputSchema>;
+
+export const updateGalleryInputSchema = z
+  .object({
+    galleryId: idSchema,
+    title: z.string().trim().min(2, "Título muito curto.").max(120).optional(),
+    type: z.enum(GalleryType).optional(),
+    includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    includedVideos: z.coerce.number().int().min(0).max(10000).optional(),
+    discountMinQuantity: z.number().int().min(0).max(10000).optional(),
+    discountPercent: z.number().int().min(0).max(99).optional(),
+    photoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    videoPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    /** Alias recebido por clientes antigos do painel. */
+    extraPhotoUnitPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    coverPhotoId: idSchema.nullable().optional(),
+    pin: z.preprocess((value) => value === "" ? undefined : value, newPinSchema.optional()),
+  })
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.type !== undefined ||
+      value.includedPhotos !== undefined ||
+      value.includedVideos !== undefined ||
+      value.discountMinQuantity !== undefined ||
+      value.photoPriceCents !== undefined ||
+      value.videoPriceCents !== undefined ||
+      value.coverPhotoId !== undefined ||
+      value.extraPhotoUnitPriceCents !== undefined ||
+      value.discountPercent !== undefined ||
+      value.pin !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateGalleryInput = z.infer<typeof updateGalleryInputSchema>;
+
+export const updateGalleryOutputSchema = createGalleryOutputSchema;
+
+export type UpdateGalleryOutput = z.infer<typeof updateGalleryOutputSchema>;
 
 export const adminGallerySummarySchema = z.object({
   id: z.string(),
@@ -223,8 +308,15 @@ export const adminGallerySummarySchema = z.object({
   status: z.enum(GalleryStatus),
   isPrivate: z.boolean(),
   includedPhotos: z.number().int().nonnegative(),
+  includedVideos: z.number().int().nonnegative().default(0),
+  discountMinQuantity: z.number().int().nonnegative().default(0),
+  discountPercent: z.number().int().default(0),
+  photoPriceCents: z.number().int().nonnegative().default(0),
+  videoPriceCents: z.number().int().nonnegative().default(0),
+  coverPhotoId: z.string().nullable().default(null),
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   photoCount: z.number().int().nonnegative(),
+  videoCount: z.number().int().nonnegative().default(0),
   createdAt: z.iso.datetime(),
 });
 
@@ -237,6 +329,57 @@ export const listAdminGalleriesOutputSchema = z.object({
 export type ListAdminGalleriesOutput = z.infer<
   typeof listAdminGalleriesOutputSchema
 >;
+
+export const listAdminGalleryMediaInputSchema = z.object({ galleryId: idSchema });
+
+export const adminGalleryMediaItemSchema = z.object({
+  photoId: idSchema,
+  mediaType: z.enum(GalleryMediaType),
+  fileName: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  previewUrl: z.url().nullable(),
+  isCover: z.boolean(),
+  paid: z.boolean(),
+  includedInPackage: z.boolean(),
+  reserved: z.boolean(),
+});
+
+export const listAdminGalleryMediaOutputSchema = z.object({
+  galleryId: idSchema,
+  items: z.array(adminGalleryMediaItemSchema),
+});
+
+export type ListAdminGalleryMediaOutput = z.infer<
+  typeof listAdminGalleryMediaOutputSchema
+>;
+
+export const deleteGalleryMediaInputSchema = z.object({
+  galleryId: idSchema,
+  photoIds: z.array(idSchema).min(2).max(500).refine(
+    (ids) => new Set(ids).size === ids.length,
+    "Não envie mídias duplicadas.",
+  ),
+});
+
+export const deleteGalleryMediaOutputSchema = z.object({
+  galleryId: idSchema,
+  removedCount: z.number().int().nonnegative(),
+});
+
+export type DeleteGalleryMediaInput = z.infer<typeof deleteGalleryMediaInputSchema>;
+export type DeleteGalleryMediaOutput = z.infer<typeof deleteGalleryMediaOutputSchema>;
+
+export const deleteGalleryInputSchema = z.object({ galleryId: idSchema });
+
+export const deleteGalleryOutputSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  removedPhotoCount: z.number().int().nonnegative(),
+});
+
+export type DeleteGalleryInput = z.infer<typeof deleteGalleryInputSchema>;
+export type DeleteGalleryOutput = z.infer<typeof deleteGalleryOutputSchema>;
 
 export const updateGalleryStatusInputSchema = z.object({
   galleryId: idSchema,

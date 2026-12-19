@@ -4,7 +4,7 @@ import type { Env } from "@/infrastructure/config/env";
 import { AsaasPaymentGateway } from "@/infrastructure/payments/asaas-payment-gateway";
 
 const gateway = new AsaasPaymentGateway({
-  ASAAS_BASE_URL: "https://asaas.test/v3",
+  ASAAS_BASE_URL: "https://api-sandbox.asaas.com/v3",
   ASAAS_API_KEY: "test-api-key",
 } as Env);
 const charge = {
@@ -27,7 +27,8 @@ describe("gateway Asaas em retentativas", () => {
     expect(await gateway.createCharge(charge)).toMatchObject({ externalId: "pay-1" });
     const [, request] = fetch.mock.calls[1]!;
     expect(request.signal).toBeInstanceOf(AbortSignal);
-    expect(request.headers["Idempotency-Key"]).toBe(charge.orderId);
+    expect(request.headers["Idempotency-Key"]).toMatch(/^pay_[a-f0-9]{32}$/);
+    expect(request.headers["Idempotency-Key"].length).toBeLessThanOrEqual(48);
     expect(JSON.parse(request.body)).toMatchObject({ externalReference: charge.orderId, value: 50 });
   });
 
@@ -72,19 +73,66 @@ describe("contratos e falhas do gateway Asaas", () => {
       .mockResolvedValueOnce(Response.json({ id: "customer-1" }))
       .mockResolvedValueOnce(Response.json({ id: "pay-1", status: "CONFIRMED" }));
     vi.stubGlobal("fetch", fetch);
-    const input = { ...charge, customerEmail: "buyer+studio@example.test", idempotencyKey: "operation-1" };
+    const input = { ...charge, cpfCnpj: "000.000.000-00", phone: "+55 (11) 98765-4321", customerEmail: "buyer+studio@example.test", idempotencyKey: "operation-1" };
 
     await expect(gateway.createCharge(input)).resolves.toMatchObject({ externalId: "pay-1", status: "PAID" });
     expect(fetch).toHaveBeenNthCalledWith(1,
-      "https://asaas.test/v3/customers?email=buyer%2Bstudio%40example.test",
+      "https://api-sandbox.asaas.com/v3/customers?cpfCnpj=00000000000",
       expect.objectContaining({ method: "GET" }));
-    expect(fetch).toHaveBeenNthCalledWith(2, "https://asaas.test/v3/customers", expect.objectContaining({
-      method: "POST", headers: expect.objectContaining({ "Idempotency-Key": "operation-1:customer" }),
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://api-sandbox.asaas.com/v3/customers", expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({
+        "Idempotency-Key": expect.stringMatching(/^cust_[a-f0-9]{32}$/),
+        "User-Agent": "MarianaOlivasFotografias/1.0",
+      }),
     }));
-    expect(fetch).toHaveBeenNthCalledWith(3, "https://asaas.test/v3/payments", expect.objectContaining({
-      method: "POST", headers: expect.objectContaining({ "Idempotency-Key": "operation-1" }),
+    expect(fetch).toHaveBeenNthCalledWith(3, "https://api-sandbox.asaas.com/v3/payments", expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({
+        "Idempotency-Key": expect.stringMatching(/^pay_[a-f0-9]{32}$/),
+        "User-Agent": "MarianaOlivasFotografias/1.0",
+      }),
     }));
+    expect(fetch.mock.calls[1]![1].headers["Idempotency-Key"].length).toBeLessThanOrEqual(48);
+    expect(fetch.mock.calls[2]![1].headers["Idempotency-Key"].length).toBeLessThanOrEqual(48);
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toMatchObject({
+      cpfCnpj: "00000000000", mobilePhone: "11987654321",
+    });
     expect(JSON.parse(fetch.mock.calls[2]![1].body)).toMatchObject({ customer: "customer-1" });
+  });
+
+  it("usa uma chave determinística diferente ao alternar Pix e cartão no mesmo pedido", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
+      .mockResolvedValueOnce(Response.json({ id: "pix-1" }))
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
+      .mockResolvedValueOnce(Response.json({ id: "pix-1" }))
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
+      .mockResolvedValueOnce(Response.json({ id: "card-1" }));
+    vi.stubGlobal("fetch", fetch);
+
+    await gateway.createCharge({ ...charge, idempotencyKey: "checkout-attempt-1" });
+    await gateway.createCharge({ ...charge, idempotencyKey: "checkout-attempt-1" });
+    await gateway.createCharge({
+      ...charge,
+      method: PaymentMethod.CREDIT_CARD,
+      idempotencyKey: "checkout-attempt-1",
+    });
+
+    const pixRequest = fetch.mock.calls[1]![1];
+    const repeatedPixRequest = fetch.mock.calls[3]![1];
+    const cardRequest = fetch.mock.calls[5]![1];
+    const pixKey = pixRequest.headers["Idempotency-Key"];
+    const repeatedPixKey = repeatedPixRequest.headers["Idempotency-Key"];
+    const cardKey = cardRequest.headers["Idempotency-Key"];
+    expect(pixKey).toMatch(/^pay_[a-f0-9]{32}$/);
+    expect(cardKey).toMatch(/^pay_[a-f0-9]{32}$/);
+    expect(repeatedPixKey).toBe(pixKey);
+    expect(pixKey).not.toBe(cardKey);
+    expect(pixKey.length).toBeLessThanOrEqual(48);
+    expect(cardKey.length).toBeLessThanOrEqual(48);
+    expect(JSON.parse(pixRequest.body)).toMatchObject({ billingType: "PIX", value: 50 });
+    expect(JSON.parse(cardRequest.body)).toMatchObject({ billingType: "CREDIT_CARD", value: 50 });
   });
 
   it("retorna null ao consultar uma página vazia sem próximas cobranças", async () => {
@@ -92,7 +140,7 @@ describe("contratos e falhas do gateway Asaas", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(gateway.findCharge(charge)).resolves.toBeNull();
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      "https://asaas.test/v3/payments?externalReference=order-1&limit=2",
+      "https://api-sandbox.asaas.com/v3/payments?externalReference=order-1&limit=2",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -155,7 +203,7 @@ describe("contratos e falhas do gateway Asaas", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(gateway.createCharge(charge)).rejects.toBe(failure);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(fetch).toHaveBeenNthCalledWith(2, "https://asaas.test/v3/payments", expect.objectContaining({ method: "POST" }));
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://api-sandbox.asaas.com/v3/payments", expect.objectContaining({ method: "POST" }));
   });
 
   it("interrompe o fluxo se o cadastro retornar sem um identificador de cliente válido", async () => {

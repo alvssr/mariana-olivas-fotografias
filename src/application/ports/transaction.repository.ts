@@ -1,8 +1,35 @@
 import type { Transaction } from "@/domain/entities/transaction";
+import type { OrderType } from "@/domain/enums/order-type";
+import type { PaymentMethod } from "@/domain/enums/payment-method";
+import type { TransactionStatus } from "@/domain/enums/transaction-status";
 
 export interface TransactionListFilter {
   from?: Date;
   to?: Date;
+}
+
+export interface MonthlyPeriod {
+  from: Date;
+  /** Limite superior exclusivo (`<`): início do período seguinte. */
+  to: Date;
+}
+
+export interface TransactionStatementFilter extends TransactionListFilter {
+  status?: TransactionStatus;
+  method?: PaymentMethod;
+  origin?: OrderType;
+  limit?: number;
+  offset?: number;
+}
+
+export interface StatementRow {
+  transaction: Transaction;
+  origin: OrderType | null;
+}
+
+export interface MonthlyRefundTotals {
+  month: string;
+  cents: number;
 }
 
 export interface TransactionRepository {
@@ -10,6 +37,10 @@ export interface TransactionRepository {
   findByExternalId(externalId: string): Promise<Transaction | null>;
   findByOrderId(orderId: string): Promise<Transaction[]>;
   list(filter?: TransactionListFilter): Promise<Transaction[]>;
+  listStatement(filter?: TransactionStatementFilter): Promise<StatementRow[]>;
   sumRefundedCents(filter?: TransactionListFilter): Promise<number>;
+  summarizeMonthlyRefundedCents(
+    filter: MonthlyPeriod,
+  ): Promise<MonthlyRefundTotals[]>;
   save(transaction: Transaction): Promise<void>;
 }

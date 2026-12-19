@@ -2,10 +2,9 @@ import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { OrderType } from "@/domain/enums/order-type";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
-import { PricingCalculator } from "@/domain/services/pricing-calculator";
 import { Email } from "@/domain/value-objects/email";
-import { Money } from "@/domain/value-objects/money";
 import {
   finalizeSelectionCheckoutInputSchema,
   finalizeSelectionCheckoutOutputSchema,
@@ -29,18 +28,36 @@ async function loadActiveGallery(tx: UnitOfWorkContext, galleryId: string, now: 
 }
 
 async function loadSelection(tx: UnitOfWorkContext, galleryId: string, photoIds: readonly string[], now: Date) {
-  // Serialize quota allocation for all keys of this gallery.
+  // Serialize quota allocation for every media ID in the private gallery.
   if (!await tx.idempotency.tryLock("gallery-package-quota", galleryId)) throw new PhotoReservationConflictError();
   const gallery = await loadActiveGallery(tx, galleryId, now);
   if (!gallery.isPrivate || gallery.status !== GalleryStatus.DELIVERED) {
     throw new BusinessRuleError("Somente galerias privadas entregues permitem finalizar a seleção.");
   }
-  const photos = await tx.galleries.findPhotosByGalleryId(gallery.id, photoIds);
-  if (photos.length !== photoIds.length) throw new BusinessRuleError("Uma ou mais fotos não pertencem à galeria informada.");
-  if (photos.some((photo) => photo.paid || photo.orderId)) throw new PhotoReservationConflictError();
-  const remaining = Math.max(0, gallery.includedPhotos - await tx.galleries.countIncludedPhotos(gallery.id));
-  const available = photos.filter((photo) => !photo.includedInPackage);
-  return { gallery, remaining, available };
+  const media = await tx.galleries.findPhotosByGalleryId(gallery.id, photoIds);
+  if (media.length !== photoIds.length) throw new BusinessRuleError("Uma ou mais mídias não pertencem à galeria informada.");
+  const available = media.filter((item) => !item.paid && !item.includedInPackage);
+  if (available.some((item) => item.orderId)) throw new PhotoReservationConflictError();
+  const remainingPhotos = Math.max(0, gallery.includedPhotos - await tx.galleries.countIncludedPhotos(gallery.id));
+  const remainingVideos = Math.max(0, gallery.includedVideos - await tx.galleries.countIncludedVideos(gallery.id));
+  const photos = available.filter((item) => item.mediaType === GalleryMediaType.PHOTO);
+  const videos = available.filter((item) => item.mediaType === GalleryMediaType.VIDEO);
+  const includedPhotoIds = photos.slice(0, remainingPhotos).map((item) => item.id);
+  const includedVideoIds = videos.slice(0, remainingVideos).map((item) => item.id);
+  const includedIds = new Set([...includedPhotoIds, ...includedVideoIds]);
+  return {
+    gallery,
+    remainingPhotos,
+    remainingVideos,
+    available,
+    photos,
+    videos,
+    includedPhotoIds,
+    includedVideoIds,
+    extraPhotoIds: photos.slice(remainingPhotos).map((item) => item.id),
+    extraVideoIds: videos.slice(remainingVideos).map((item) => item.id),
+    includedIds,
+  };
 }
 
 export interface FinalizeSelectionCheckoutDeps {
@@ -64,37 +81,47 @@ export class FinalizeSelectionCheckoutUseCase {
       ...this.deps,
       scope: SCOPE,
       key: input.idempotencyKey,
-      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value],
+      phone: input.phone,
+      cpfCnpj: input.cpfCnpj,
+      request: [input.galleryId, [...input.photoIds].sort(), input.paymentMethod, clientEmail?.value, ...(input.phone || input.cpfCnpj ? [input.phone, input.cpfCnpj] : [])],
       parseOutput: (value) => finalizeSelectionCheckoutOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       beforeRetry: async (tx) => { await loadActiveGallery(tx, input.galleryId, now); },
       prepare: async (tx) => {
-        const { gallery, remaining, available } = await loadSelection(tx, input.galleryId, input.photoIds, now);
-        const includedIds = available.slice(0, remaining).map((photo) => photo.id);
-        const extraIds = available.slice(remaining).map((photo) => photo.id);
+        const selection = await loadSelection(tx, input.galleryId, input.photoIds, now);
+        const {
+          gallery,
+          photos,
+          videos,
+          includedPhotoIds,
+          includedVideoIds,
+          extraPhotoIds,
+          extraVideoIds,
+        } = selection;
+        const extraPhotos = extraPhotoIds.length;
+        const extraVideos = extraVideoIds.length;
+        const includedIds = [...includedPhotoIds, ...includedVideoIds];
+        const extraIds = [...extraPhotoIds, ...extraVideoIds];
 
-        const breakdown = PricingCalculator.calculate({
-          packagePrice: Money.zero(),
-          includedPhotos: input.photoIds.length - extraIds.length,
-          selectedPhotos: input.photoIds.length,
-          extraPhotoUnitPrice: gallery.extraPhotoUnitPrice,
-        });
-
-        if (breakdown.extraPhotos > 0 && !gallery.extraPhotoUnitPrice.isPositive()) {
-          throw new BusinessRuleError(
-            "Preço da foto extra não configurado para a galeria.",
-          );
+        if (extraPhotos > 0 && !gallery.photoPrice.isPositive()) {
+          throw new BusinessRuleError("Preço da foto extra não configurado para a galeria.");
+        }
+        if (extraVideos > 0 && !gallery.videoPrice.isPositive()) {
+          throw new BusinessRuleError("Preço do vídeo extra não configurado para a galeria.");
         }
 
         if (!await tx.galleries.grantIncludedPhotos(gallery.id, includedIds)) {
           throw new PhotoReservationConflictError();
         }
-        if (breakdown.extraPhotos === 0) {
+        if (extraIds.length === 0) {
           const free = finalizeSelectionCheckoutOutputSchema.parse({
             galleryId: gallery.id,
-            selectedPhotos: breakdown.selectedPhotos,
-            includedPhotos: breakdown.includedPhotos,
+            selectedPhotos: photos.length,
+            includedPhotos: photos.length,
             extraPhotos: 0,
+            selectedVideos: videos.length,
+            includedVideos: videos.length,
+            extraVideos: 0,
             amountCents: 0,
             requiresPayment: false,
             orderId: null,
@@ -105,33 +132,51 @@ export class FinalizeSelectionCheckoutUseCase {
           return { output: free };
         }
 
+        if (!input.phone || !input.cpfCnpj) {
+          throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
+        }
+        const amount = gallery.photoPrice.multiply(extraPhotos)
+          .add(gallery.videoPrice.multiply(extraVideos));
+        const items = [];
+        if (extraPhotos > 0) {
+          items.push(OrderItem.create({
+            id: idFactory("item"),
+            description: `Fotos extras — ${gallery.title}`,
+            unitPrice: gallery.photoPrice,
+            quantity: extraPhotos,
+          }));
+        }
+        if (extraVideos > 0) {
+          items.push(OrderItem.create({
+            id: idFactory("item"),
+            description: `Vídeos extras — ${gallery.title}`,
+            unitPrice: gallery.videoPrice,
+            quantity: extraVideos,
+          }));
+        }
         const orderId = idFactory("order");
         const order = Order.create({
           id: orderId,
           type: OrderType.EXTRA_PHOTOS,
           galleryId: gallery.id,
           photoIds: extraIds,
-          items: [
-            OrderItem.create({
-              id: idFactory("item"),
-              description: `Fotos extras — ${gallery.title}`,
-              unitPrice: gallery.extraPhotoUnitPrice,
-              quantity: breakdown.extraPhotos,
-            }),
-          ],
+          items,
           clientEmail,
           createdAt: now,
         });
         order.requestPayment(input.paymentMethod);
         return {
           order,
-          description: `Fotos extras da galeria ${gallery.id}`,
+          description: `Mídias extras da galeria ${gallery.id}`,
           details: {
             galleryId: gallery.id,
-            selectedPhotos: breakdown.selectedPhotos,
-            includedPhotos: breakdown.includedPhotos,
-            extraPhotos: breakdown.extraPhotos,
-            amountCents: breakdown.extraPhotosTotal.toCents(),
+            selectedPhotos: photos.length,
+            includedPhotos: photos.length - extraPhotos,
+            extraPhotos,
+            selectedVideos: videos.length,
+            includedVideos: videos.length - extraVideos,
+            extraVideos,
+            amountCents: amount.toCents(),
             requiresPayment: true,
             orderId,
           },
@@ -146,8 +191,8 @@ export class FinalizeSelectionCheckoutUseCase {
       beforeFinish: (tx, order) => tx.galleries.markPhotosSelected(input.galleryId, order.photoIds),
       beforeReplay: async (tx, output) => {
         if (output.requiresPayment) return;
-        const { gallery, remaining, available } = await loadSelection(tx, input.galleryId, input.photoIds, now);
-        if (available.length > remaining ||
+        const { gallery, includedIds, available } = await loadSelection(tx, input.galleryId, input.photoIds, now);
+        if (available.length !== includedIds.size ||
           !await tx.galleries.grantIncludedPhotos(gallery.id, available.map((photo) => photo.id))) {
           throw new PhotoReservationConflictError();
         }

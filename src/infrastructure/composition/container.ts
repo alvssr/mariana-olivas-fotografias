@@ -1,6 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import Redis from "ioredis";
 import { Pool } from "pg";
+import type { AvailabilitySource } from "@/application/use-cases/availability/list-monthly-availability.use-case";
+import { DrizzleAvailabilityRepository } from "@/infrastructure/db/repositories/availability.repository";
 import type { AdminAuthorizationPort } from "@/application/ports/admin-authorization.port";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
@@ -8,11 +10,14 @@ import type { LoggerPort } from "@/application/ports/logger.port";
 import type { OrderRepository } from "@/application/ports/order.repository";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { PaymentWebhookMapperPort } from "@/application/ports/payment-webhook-mapper.port";
+import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
 import type { PortfolioRepository } from "@/application/ports/portfolio.repository";
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
+import type { SiteContentRepository } from "@/application/ports/site-content.repository";
 import type { StoragePort } from "@/application/ports/storage.port";
+import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type { TransactionRepository } from "@/application/ports/transaction.repository";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { WatermarkPort } from "@/application/ports/watermark.port";
@@ -23,12 +28,15 @@ import * as schema from "@/infrastructure/db/schema";
 import {
   DrizzleGalleryRepository,
   DrizzleOrderRepository,
+  DrizzlePortfolioCollectionRepository,
   DrizzlePortfolioRepository,
   DrizzleProposalRepository,
   DrizzleQuoteRequestRepository,
+  DrizzleTestimonialRepository,
   DrizzleTransactionRepository,
   DrizzleUnitOfWork,
   DrizzleWebhookEventRepository,
+  DrizzleSiteContentRepository,
 } from "@/infrastructure/db/repositories";
 import { AsaasPaymentGateway } from "@/infrastructure/payments/asaas-payment-gateway";
 import {
@@ -44,12 +52,16 @@ import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark"
 
 export interface AppContainer {
   quoteRequests: QuoteRequestRepository;
+  availability: AvailabilitySource;
   proposals: ProposalRepository;
   galleries: GalleryRepository;
   orders: OrderRepository;
   transactions: TransactionRepository;
   webhookEvents: WebhookEventRepository;
   portfolio: PortfolioRepository;
+  portfolioCollections: PortfolioCollectionRepository;
+  testimonials: TestimonialRepository;
+  siteContent: SiteContentRepository;
   unitOfWork: UnitOfWorkPort;
   payments: PaymentGatewayPort;
   storage: StoragePort;
@@ -78,30 +90,43 @@ export function createContainer(env: Env): AppContainer {
     logger.error("postgres.pool.error", { errorName: error.name });
   });
   const db = drizzle(pool, { schema });
-  const redis = new Redis(env.REDIS_URL, {
-    lazyConnect: true,
-    maxRetriesPerRequest: 2,
-    enableOfflineQueue: true,
-  });
-  redis.on("error", (error: Error) => {
-    logger.error("redis.connection.error", { errorName: error.name });
-  });
+  let rateLimiter: RedisRateLimiter | undefined;
   const storage = new R2StorageAdapter(env);
 
   return {
-    quoteRequests: new DrizzleQuoteRequestRepository(db),
+    quoteRequests: new DrizzleQuoteRequestRepository(db, logger),
+    availability: new DrizzleAvailabilityRepository(db),
     proposals: new DrizzleProposalRepository(db),
     galleries: new DrizzleGalleryRepository(db),
     orders: new DrizzleOrderRepository(db),
     transactions: new DrizzleTransactionRepository(db),
     webhookEvents: new DrizzleWebhookEventRepository(db),
     portfolio: new DrizzlePortfolioRepository(db),
+    portfolioCollections: new DrizzlePortfolioCollectionRepository(db),
+    testimonials: new DrizzleTestimonialRepository(db),
+    siteContent: new DrizzleSiteContentRepository(db),
     unitOfWork: new DrizzleUnitOfWork(db),
     payments: new AsaasPaymentGateway(env),
     storage,
     watermark: new SharpWatermarkAdapter(storage.s3, storage.bucketName),
     hasher: new ScryptHasher(),
-    rateLimiter: new RedisRateLimiter(redis),
+    get rateLimiter() {
+      if (!rateLimiter) {
+        if (!env.REDIS_URL) {
+          throw new Error("REDIS_URL é obrigatória para operações com limite de tentativas.");
+        }
+        const redis = new Redis(env.REDIS_URL, {
+          lazyConnect: true,
+          maxRetriesPerRequest: 2,
+          enableOfflineQueue: true,
+        });
+        redis.on("error", (error: Error) => {
+          logger.error("redis.connection.error", { errorName: error.name });
+        });
+        rateLimiter = new RedisRateLimiter(redis);
+      }
+      return rateLimiter;
+    },
     logger,
     webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
     webhookMapper: new AsaasWebhookPayloadMapper(),

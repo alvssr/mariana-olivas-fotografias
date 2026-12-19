@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Money } from "@/domain/value-objects/money";
 import { Gallery } from "@/domain/entities/gallery";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
@@ -19,6 +20,23 @@ const privateBase = {
 };
 
 describe("Gallery", () => {
+  it("edita desconto após publicação preservando preço de tabela, cota e PIN", () => {
+    const gallery = Gallery.create({ ...privateBase, status: GalleryStatus.READY, extraPhotoUnitPrice: Money.fromCents(999) });
+    gallery.updateDetails({ discountMinQuantity: 2, discountPercent: 15 });
+    expect(gallery.publicPhotoUnitPrice(2).toCents()).toBe(999);
+    expect(gallery.extraPhotoUnitPrice.toCents()).toBe(999);
+    expect(gallery.includedPhotos).toBe(20);
+    expect(gallery.pinHash).toBe(privateBase.pinHash);
+    expect(gallery.status).toBe(GalleryStatus.READY);
+  });
+
+  it("aplica o desconto do álbum público a partir da quantidade configurada", () => {
+    const gallery = Gallery.create({ ...privateBase, type: GalleryType.PUBLIC_EVENT, photoPrice: Money.fromCents(999) });
+    gallery.updateDetails({ discountMinQuantity: 2, discountPercent: 15 });
+    expect(gallery.publicPhotoUnitPrice(1).toCents()).toBe(999);
+    expect(gallery.publicPhotoUnitPrice(2).toCents()).toBe(849);
+  });
+
   it("exige PIN para galeria privada", () => {
     const gallery = Gallery.create(privateBase);
     expect(gallery.isPrivate).toBe(true);

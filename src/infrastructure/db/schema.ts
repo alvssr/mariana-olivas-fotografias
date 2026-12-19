@@ -1,3 +1,4 @@
+import type { SiteImageFraming } from "@/domain/entities/site-content";
 import {
   bigint,
   boolean,
@@ -57,6 +58,30 @@ export const proposals = pgTable(
       mode: "date",
     }).notNull(),
     status: text("status").notNull(),
+    publicCode: text("public_code").notNull(),
+    pinHash: text("pin_hash"),
+    items: jsonb("items").notNull().default([]),
+    discountCents: bigint("discount_cents", { mode: "number" })
+      .notNull()
+      .default(0),
+    paymentTerms: text("payment_terms").notNull().default(""),
+    deadlineDays: integer("deadline_days").notNull().default(0),
+    serviceType: text("service_type").notNull().default(""),
+    durationMinutes: integer("duration_minutes").notNull().default(0),
+    includedPhotos: integer("included_photos").notNull().default(0),
+    extraPhotoPriceCents: bigint("extra_photo_price_cents", { mode: "number" })
+      .notNull()
+      .default(0),
+    travelFeeCents: bigint("travel_fee_cents", { mode: "number" })
+      .notNull()
+      .default(0),
+    scopeNotes: text("scope_notes").notNull().default(""),
+    paymentCondition: text("payment_condition").notNull().default(""),
+    counterProposalMessage: text("counter_proposal_message"),
+    counterProposedAt: timestamp("counter_proposed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date",
@@ -67,6 +92,7 @@ export const proposals = pgTable(
   },
   (table) => [
     index("proposals_quote_request_idx").on(table.quoteRequestId),
+    uniqueIndex("proposals_public_code_idx").on(table.publicCode),
   ],
 );
 
@@ -77,11 +103,16 @@ export const galleries = pgTable("galleries", {
   status: text("status").notNull(),
   pinHash: text("pin_hash"),
   includedPhotos: integer("included_photos").notNull().default(0),
-  extraPhotoUnitPriceCents: bigint("extra_photo_unit_price_cents", {
-    mode: "number",
-  })
+  includedVideos: integer("included_videos").notNull().default(0),
+  discountMinQuantity: integer("discount_min_quantity").notNull().default(0),
+  discountPercent: integer("discount_percent").notNull().default(0),
+  photoPriceCents: bigint("photo_price_cents", { mode: "number" })
     .notNull()
     .default(0),
+  videoPriceCents: bigint("video_price_cents", { mode: "number" })
+    .notNull()
+    .default(0),
+  coverPhotoId: text("cover_photo_id"),
   createdAt: timestamp("created_at", {
     withTimezone: true,
     mode: "date",
@@ -101,6 +132,7 @@ export const galleryPhotos = pgTable(
       .notNull()
       .references(() => galleries.id, { onDelete: "cascade" }),
     fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull().default("PHOTO"),
     originalKey: text("original_key").notNull(),
     previewKey: text("preview_key"),
     width: integer("width").notNull(),
@@ -119,6 +151,15 @@ export const galleryPhotos = pgTable(
       table.id,
     ),
   ],
+);
+
+export const galleryMediaCleanup = pgTable(
+  "gallery_media_cleanup",
+  {
+    galleryId: text("gallery_id").notNull(),
+    objectKey: text("object_key").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.galleryId, table.objectKey] })],
 );
 
 export const orders = pgTable(
@@ -226,15 +267,14 @@ export const idempotencyRecords = pgTable(
   (table) => [primaryKey({ columns: [table.scope, table.key] })],
 );
 
-export const portfolioItems = pgTable(
-  "portfolio_items",
+export const portfolioCollections = pgTable(
+  "portfolio_collections",
   {
     id: text("id").primaryKey(),
-    title: text("title").notNull(),
-    category: text("category").notNull(),
-    imageUrl: text("image_url").notNull(),
+    name: text("name").notNull(),
     description: text("description").notNull().default(""),
-    featured: boolean("featured").notNull().default(false),
+    coverImageUrl: text("cover_image_url"),
+    sortOrder: integer("sort_order").notNull().default(0),
     published: boolean("published").notNull().default(false),
     createdAt: timestamp("created_at", {
       withTimezone: true,
@@ -242,10 +282,86 @@ export const portfolioItems = pgTable(
     }).notNull(),
   },
   (table) => [
+    index("portfolio_collections_published_idx").on(
+      table.published,
+      table.sortOrder,
+    ),
+  ],
+);
+
+export const portfolioItems = pgTable(
+  "portfolio_items",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    category: text("category").notNull(),
+    imageUrl: text("image_url").notNull(),
+    images: jsonb("images").$type<string[]>().notNull().default([]),
+    collectionId: text("collection_id").references(() => portfolioCollections.id, {
+      onDelete: "set null",
+    }),
+    description: text("description").notNull().default(""),
+    featured: boolean("featured").notNull().default(false),
+    published: boolean("published").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
     index("portfolio_category_idx").on(table.category),
+    index("portfolio_collection_idx").on(table.collectionId),
     index("portfolio_published_idx").on(table.published, table.createdAt),
   ],
 );
+
+export const testimonials = pgTable(
+  "testimonials",
+  {
+    id: text("id").primaryKey(),
+    clientName: text("client_name").notNull(),
+    content: text("content").notNull(),
+    rating: integer("rating"),
+    imageUrl: text("image_url"),
+    featured: boolean("featured").notNull().default(false),
+    published: boolean("published").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
+    index("testimonials_published_idx").on(table.published, table.sortOrder),
+  ],
+);
+
+export const siteContent = pgTable("site_content", {
+  id: text("id").primaryKey(),
+  heroImageUrl: text("hero_image_url"),
+  heroImageFraming: jsonb("hero_image_framing").$type<SiteImageFraming>(),
+  heroImageAlt: text("hero_image_alt").notNull().default(""),
+  heroKicker: text("hero_kicker").notNull().default(""),
+  heroTitle: text("hero_title").notNull().default(""),
+  heroDescription: text("hero_description").notNull().default(""),
+  heroPrimaryCtaLabel: text("hero_primary_cta_label").notNull().default(""),
+  heroSecondaryCtaLabel: text("hero_secondary_cta_label")
+    .notNull()
+    .default(""),
+  aboutImageUrl: text("about_image_url"),
+  aboutImageAlt: text("about_image_alt").notNull().default(""),
+  aboutImageFraming: jsonb("about_image_framing").$type<SiteImageFraming>(),
+  aboutDescription: text("about_description").notNull().default(""),
+  studioName: text("studio_name").notNull().default(""),
+  studioLocation: text("studio_location").notNull().default(""),
+  studioEmail: text("studio_email").notNull().default(""),
+  instagramHandle: text("instagram_handle").notNull().default(""),
+  updatedAt: timestamp("updated_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
+});
 
 export type QuoteRequestRow = typeof quoteRequests.$inferSelect;
 export type ProposalRow = typeof proposals.$inferSelect;
@@ -255,4 +371,7 @@ export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type WebhookEventRow = typeof webhookEvents.$inferSelect;
+export type PortfolioCollectionRow = typeof portfolioCollections.$inferSelect;
 export type PortfolioItemRow = typeof portfolioItems.$inferSelect;
+export type TestimonialRow = typeof testimonials.$inferSelect;
+export type SiteContentRow = typeof siteContent.$inferSelect;

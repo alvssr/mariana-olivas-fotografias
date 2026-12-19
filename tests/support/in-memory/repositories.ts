@@ -1,26 +1,32 @@
 import type { Gallery } from "@/domain/entities/gallery";
 import { GalleryPhoto } from "@/domain/entities/gallery-photo";
 import type { Order } from "@/domain/entities/order";
+import type { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
+import { SiteContent, type SiteContentDetailsUpdate } from "@/domain/entities/site-content";
+import type { Testimonial } from "@/domain/entities/testimonial";
 import type { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderStatus } from "@/domain/enums/order-status";
-import type { OrderType } from "@/domain/enums/order-type";
+import { OrderType } from "@/domain/enums/order-type";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Email } from "@/domain/value-objects/email";
 import type {
+  GalleryDeletionResult,
   GalleryRepository,
   PhotoCursorPage,
   PhotoCursorPageOptions,
 } from "@/application/ports/gallery.repository";
 import type {
+  MonthlyRevenueTotals,
   OrderDashboardTotals,
   OrderListFilter,
   OrderRepository,
 } from "@/application/ports/order.repository";
+import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
 import type {
   PortfolioListOptions,
   PortfolioPage,
@@ -28,9 +34,14 @@ import type {
 } from "@/application/ports/portfolio.repository";
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
+import type { SiteContentRepository } from "@/application/ports/site-content.repository";
+import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type {
+  MonthlyRefundTotals,
+  StatementRow,
   TransactionListFilter,
   TransactionRepository,
+  TransactionStatementFilter,
 } from "@/application/ports/transaction.repository";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type {
@@ -51,6 +62,18 @@ function inRange(date: Date, filter?: { from?: Date; to?: Date }): boolean {
   return true;
 }
 
+function inExclusiveRange(
+  date: Date,
+  range: { from: Date; to: Date },
+): boolean {
+  const time = date.getTime();
+  return time >= range.from.getTime() && time < range.to.getTime();
+}
+
+function utcMonthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 export class InMemoryQuoteRequestRepository
   implements QuoteRequestRepository, Snapshotable
 {
@@ -61,7 +84,7 @@ export class InMemoryQuoteRequestRepository
   }
 
   async findByEmail(email: string): Promise<QuoteRequest[]> {
-    const target = Email.create(email).value;
+    const target = Email.reconstitute(email).value;
     return [...this.items.values()].filter(
       (quote) => quote.email.value === target,
     );
@@ -111,6 +134,23 @@ export class InMemoryProposalRepository
     return this.findById(id);
   }
 
+  async findByPublicCode(publicCode: string): Promise<Proposal | null> {
+    const code = publicCode.trim().toUpperCase();
+    return (
+      [...this.items.values()].find(
+        (proposal) => proposal.publicCode === code,
+      ) ?? null
+    );
+  }
+
+  async listAll(): Promise<Proposal[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
   async findByQuoteRequestId(quoteRequestId: string): Promise<Proposal[]> {
     return [...this.items.values()].filter(
       (proposal) => proposal.quoteRequestId === quoteRequestId,
@@ -145,6 +185,7 @@ export class InMemoryGalleryRepository
 {
   private galleries = new Map<string, Gallery>();
   private photos = new Map<string, GalleryPhoto>();
+  private pendingMedia = new Map<string, string[]>();
 
   constructor(private readonly listOrders: () => readonly Order[] = () => []) {}
 
@@ -173,7 +214,7 @@ export class InMemoryGalleryRepository
 
   async countPhotos(galleryId: string): Promise<number> {
     return [...this.photos.values()].filter(
-      (photo) => photo.galleryId === galleryId && photo.previewKey !== null,
+      (photo) => photo.galleryId === galleryId && photo.mediaType === "PHOTO" && photo.previewKey !== null,
     ).length;
   }
 
@@ -235,6 +276,7 @@ export class InMemoryGalleryRepository
     this.photos.set(photo.id, GalleryPhoto.create({
         id: photo.id,
         galleryId: photo.galleryId,
+        mediaType: photo.mediaType,
         fileName: photo.fileName,
         originalKey: photo.originalKey,
         previewKey: photo.previewKey ?? undefined,
@@ -249,9 +291,75 @@ export class InMemoryGalleryRepository
     }));
   }
 
+  async countVideos(galleryId: string): Promise<number> {
+    const media = await this.findPhotosByGalleryId(galleryId);
+    return media.filter(item => item.mediaType === "VIDEO").length;
+  }
+
+  async countIncludedVideos(galleryId: string): Promise<number> {
+    const media = await this.findPhotosByGalleryId(galleryId);
+    return media.filter(item => item.mediaType === "VIDEO" && item.includedInPackage).length;
+  }
+
+  async deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<GalleryDeletionResult> {
+    return this.deleteMedia(galleryId, photoIds);
+  }
+
+  async deleteGallery(galleryId: string): Promise<GalleryDeletionResult> {
+    return this.deleteMedia(galleryId);
+  }
+
+  private deleteMedia(galleryId: string, photoIds?: readonly string[]): GalleryDeletionResult {
+    const gallery = this.galleries.get(galleryId);
+    if (!gallery) return { status: "gallery-not-found" };
+
+    const selection = photoIds ? new Set(photoIds) : null;
+    const photos = this.allPhotos().filter((photo) =>
+      photo.galleryId === galleryId && (!selection || selection.has(photo.id)),
+    );
+    if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
+    if (photos.some((photo) =>
+      photo.paid || photo.orderId !== null || (photoIds !== undefined && photo.includedInPackage),
+    )) {
+      return { status: "conflict" };
+    }
+
+    const ids = new Set(photos.map((photo) => photo.id));
+    if (this.listOrders().some((order) =>
+      order.galleryId === galleryId && order.type === OrderType.ALBUM &&
+      order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.REFUNDED &&
+      order.photoIds.some((id) => ids.has(id)),
+    )) return { status: "conflict" };
+
+    const keys = new Set(this.pendingMedia.get(galleryId));
+    for (const photo of photos) {
+      keys.add(photo.originalKey);
+      if (photo.previewKey) keys.add(photo.previewKey);
+      this.photos.delete(photo.id);
+    }
+    if (keys.size) this.pendingMedia.set(galleryId, [...keys]);
+    if (!photoIds) {
+      this.galleries.delete(galleryId);
+    } else if (gallery.coverPhotoId && ids.has(gallery.coverPhotoId)) {
+      gallery.updateDetails({ coverPhotoId: null });
+    }
+    return { status: "deleted", title: gallery.title, removedPhotoCount: photos.length };
+  }
+
+  async listPendingMediaCleanup(galleryId: string): Promise<string[]> {
+    return [...(this.pendingMedia.get(galleryId) ?? [])];
+  }
+
+  async acknowledgeMediaCleanup(galleryId: string, keys: readonly string[]): Promise<void> {
+    const completed = new Set(keys);
+    const pending = this.pendingMedia.get(galleryId)?.filter((key) => !completed.has(key));
+    if (pending?.length) this.pendingMedia.set(galleryId, pending);
+    else this.pendingMedia.delete(galleryId);
+  }
+
   async countIncludedPhotos(galleryId: string): Promise<number> {
     const photos = await this.findPhotosByGalleryId(galleryId);
-    const included = photos.filter((photo) => photo.includedInPackage).length;
+    const included = photos.filter((photo) => photo.mediaType === "PHOTO" && photo.includedInPackage).length;
     const legacy = this.listOrders()
       .filter((order) => order.galleryId === galleryId && order.type === "EXTRA_PHOTOS" &&
         order.status !== "REFUNDED" && order.status !== "CANCELLED")
@@ -318,17 +426,21 @@ export class InMemoryGalleryRepository
     const state = new Map<string, unknown>();
     for (const [id, gallery] of this.galleries) state.set(`g:${id}`, gallery);
     for (const [id, photo] of this.photos) state.set(`p:${id}`, photo);
+    for (const [id, keys] of this.pendingMedia) state.set(`c:${id}`, keys);
     return state;
   }
 
   restore(state: Map<string, unknown>): void {
     this.galleries = new Map();
     this.photos = new Map();
+    this.pendingMedia = new Map();
     for (const [key, value] of state) {
       if (key.startsWith("g:")) {
         this.galleries.set(key.slice(2), value as Gallery);
-      } else {
+      } else if (key.startsWith("p:")) {
         this.photos.set(key.slice(2), value as GalleryPhoto);
+      } else if (key.startsWith("c:")) {
+        this.pendingMedia.set(key.slice(2), value as string[]);
       }
     }
   }
@@ -362,7 +474,7 @@ export class InMemoryOrderRepository
   }
 
   async findByClientEmail(email: string): Promise<Order[]> {
-    const target = Email.create(email).value;
+    const target = Email.reconstitute(email).value;
     return [...this.items.values()].filter(
       (order) => order.clientEmail?.value === target,
     );
@@ -399,6 +511,19 @@ export class InMemoryOrderRepository
     return totals;
   }
 
+  async summarizeMonthlyPaidRevenue(range: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRevenueTotals[]> {
+    const totals = new Map<string, number>();
+    for (const order of this.items.values()) {
+      if (!order.paidAt || !inExclusiveRange(order.paidAt, range)) continue;
+      const month = utcMonthKey(order.paidAt);
+      totals.set(month, (totals.get(month) ?? 0) + order.total.toCents());
+    }
+    return [...totals].map(([month, cents]) => ({ month, cents }));
+  }
+
   async save(order: Order): Promise<void> {
     this.items.set(order.id, order);
   }
@@ -431,6 +556,8 @@ export class InMemoryTransactionRepository
 {
   private items = new Map<string, Transaction>();
 
+  constructor(private readonly listOrders: () => readonly Order[] = () => []) {}
+
   async findById(id: string): Promise<Transaction | null> {
     return this.items.get(id) ?? null;
   }
@@ -455,10 +582,62 @@ export class InMemoryTransactionRepository
     );
   }
 
+  async listStatement(
+    filter?: TransactionStatementFilter,
+  ): Promise<StatementRow[]> {
+    const orderById = new Map(
+      this.listOrders().map((order) => [order.id, order]),
+    );
+    const rows = [...this.items.values()]
+      .filter((transaction) => inRange(transaction.createdAt, filter))
+      .filter(
+        (transaction) => !filter?.status || transaction.status === filter.status,
+      )
+      .filter(
+        (transaction) => !filter?.method || transaction.method === filter.method,
+      )
+      .map((transaction) => ({
+        transaction,
+        origin: orderById.get(transaction.orderId)?.type ?? null,
+      }))
+      .filter((row) => !filter?.origin || row.origin === filter.origin)
+      .sort(
+        (a, b) =>
+          b.transaction.createdAt.getTime() -
+            a.transaction.createdAt.getTime() ||
+          a.transaction.id.localeCompare(b.transaction.id),
+      );
+    const start = filter?.offset ?? 0;
+    return filter?.limit !== undefined
+      ? rows.slice(start, start + filter.limit)
+      : rows.slice(start);
+  }
+
   async sumRefundedCents(filter?: TransactionListFilter): Promise<number> {
     return [...this.items.values()]
       .filter((transaction) => transaction.status === TransactionStatus.REFUNDED && inRange(transaction.createdAt, filter))
       .reduce((total, transaction) => total + transaction.amount.toCents(), 0);
+  }
+
+  async summarizeMonthlyRefundedCents(range: {
+    from: Date;
+    to: Date;
+  }): Promise<MonthlyRefundTotals[]> {
+    const totals = new Map<string, number>();
+    for (const transaction of this.items.values()) {
+      if (
+        transaction.status !== TransactionStatus.REFUNDED ||
+        !inExclusiveRange(transaction.createdAt, range)
+      ) {
+        continue;
+      }
+      const month = utcMonthKey(transaction.createdAt);
+      totals.set(
+        month,
+        (totals.get(month) ?? 0) + transaction.amount.toCents(),
+      );
+    }
+    return [...totals].map(([month, cents]) => ({ month, cents }));
   }
 
   async save(transaction: Transaction): Promise<void> {
@@ -519,24 +698,54 @@ export class InMemoryPortfolioRepository implements PortfolioRepository {
     return this.items.get(id) ?? null;
   }
 
-  async listPublished(options: PortfolioListOptions): Promise<PortfolioPage> {
-    const filtered = [...this.items.values()].filter(
-      (item) =>
-        item.published &&
-        (!options.category || item.category === options.category),
+  async listAll(): Promise<PortfolioItem[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
     );
+  }
+
+  async listPublished(options: PortfolioListOptions): Promise<PortfolioPage> {
+    const sorted = [...this.items.values()]
+      .filter(
+        (item) =>
+          item.published &&
+          (!options.category || item.category === options.category) &&
+          (!options.collectionId || item.collectionId === options.collectionId),
+      )
+      .sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.id.localeCompare(b.id),
+      );
     const start = options.cursor
       ? Math.max(
           0,
-          filtered.findIndex((item) => item.id === options.cursor) + 1,
+          sorted.findIndex((item) => item.id === options.cursor) + 1,
         )
       : 0;
-    const items = filtered.slice(start, start + options.limit);
-    const hasMore = start + options.limit < filtered.length;
+    const items = sorted.slice(start, start + options.limit);
+    const hasMore = start + options.limit < sorted.length;
     return {
       items,
       nextCursor: hasMore ? items[items.length - 1]!.id : null,
     };
+  }
+
+  async countPublishedByCollection(collectionId: string): Promise<number> {
+    return [...this.items.values()].filter(
+      (item) => item.published && item.collectionId === collectionId,
+    ).length;
+  }
+
+  async detachCollection(collectionId: string): Promise<void> {
+    for (const item of this.items.values()) {
+      if (item.collectionId === collectionId) {
+        item.updateDetails({ collectionId: null });
+      }
+    }
   }
 
   async save(item: PortfolioItem): Promise<void> {
@@ -552,6 +761,139 @@ export class InMemoryPortfolioRepository implements PortfolioRepository {
       this.items.set(item.id, item);
     }
   }
+
+  snapshot(): Map<string, unknown> {
+    return new Map(this.items);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.items = new Map(state as Map<string, PortfolioItem>);
+  }
+}
+
+export class InMemoryPortfolioCollectionRepository
+  implements PortfolioCollectionRepository, Snapshotable
+{
+  private items = new Map<string, PortfolioCollection>();
+
+  async findById(id: string): Promise<PortfolioCollection | null> {
+    return this.items.get(id) ?? null;
+  }
+
+  async listAll(): Promise<PortfolioCollection[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  async listPublished(): Promise<PortfolioCollection[]> {
+    return (await this.listAll()).filter((collection) => collection.published);
+  }
+
+  async save(collection: PortfolioCollection): Promise<void> {
+    this.items.set(collection.id, collection);
+  }
+
+  async delete(id: string): Promise<void> {
+    this.items.delete(id);
+  }
+
+  seed(...collections: PortfolioCollection[]): void {
+    for (const collection of collections) {
+      this.items.set(collection.id, collection);
+    }
+  }
+
+  snapshot(): Map<string, unknown> {
+    return new Map(this.items);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.items = new Map(state as Map<string, PortfolioCollection>);
+  }
+}
+
+export class InMemoryTestimonialRepository implements TestimonialRepository {
+  private items = new Map<string, Testimonial>();
+
+  async findById(id: string): Promise<Testimonial | null> {
+    return this.items.get(id) ?? null;
+  }
+
+  async listAll(): Promise<Testimonial[]> {
+    return [...this.items.values()].sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  async listPublished(): Promise<Testimonial[]> {
+    return (await this.listAll()).filter((item) => item.published);
+  }
+
+  async save(item: Testimonial): Promise<void> {
+    this.items.set(item.id, item);
+  }
+
+  async delete(id: string): Promise<void> {
+    this.items.delete(id);
+  }
+
+  seed(...items: Testimonial[]): void {
+    for (const item of items) {
+      this.items.set(item.id, item);
+    }
+  }
+
+  all(): Testimonial[] {
+    return [...this.items.values()];
+  }
+
+  snapshot(): Map<string, unknown> {
+    return new Map(this.items);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.items = new Map(state as Map<string, Testimonial>);
+  }
+}
+
+export class InMemorySiteContentRepository
+  implements SiteContentRepository, Snapshotable
+{
+  private item: SiteContent | null = null;
+
+  async get(): Promise<SiteContent | null> {
+    return this.item;
+  }
+
+  async updateDetails(changes: SiteContentDetailsUpdate, updatedAt: Date): Promise<SiteContent> {
+    const content = this.item ?? SiteContent.create({ ...changes, updatedAt });
+    if (this.item) content.updateDetails(changes, updatedAt);
+    this.item = content;
+    return content;
+  }
+
+  seed(content: SiteContent): void {
+    this.item = content;
+  }
+
+  clear(): void {
+    this.item = null;
+  }
+
+  snapshot(): Map<string, unknown> {
+    return new Map([["site", this.item]]);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.item = (state.get("site") as SiteContent | null | undefined) ?? null;
+  }
 }
 
 export interface InMemoryRepositories {
@@ -561,6 +903,10 @@ export interface InMemoryRepositories {
   orders: InMemoryOrderRepository;
   transactions: InMemoryTransactionRepository;
   webhookEvents: InMemoryWebhookEventRepository;
+  portfolio: InMemoryPortfolioRepository;
+  portfolioCollections: InMemoryPortfolioCollectionRepository;
+  testimonials: InMemoryTestimonialRepository;
+  siteContent: InMemorySiteContentRepository;
   idempotency: InMemoryIdempotencyStore;
 }
 
@@ -571,8 +917,12 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     proposals: new InMemoryProposalRepository(),
     galleries: new InMemoryGalleryRepository(() => orders.all()),
     orders,
-    transactions: new InMemoryTransactionRepository(),
+    transactions: new InMemoryTransactionRepository(() => orders.all()),
     webhookEvents: new InMemoryWebhookEventRepository(),
+    portfolio: new InMemoryPortfolioRepository(),
+    portfolioCollections: new InMemoryPortfolioCollectionRepository(),
+    testimonials: new InMemoryTestimonialRepository(),
+    siteContent: new InMemorySiteContentRepository(),
     idempotency: new InMemoryIdempotencyStore(),
   };
 }

@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { ListPublicGalleriesUseCase } from "@/application/use-cases/public-store/list-public-galleries.use-case";
 import { ListPublicGalleryPhotosUseCase } from "@/application/use-cases/public-store/list-public-gallery-photos.use-case";
 import { PurchasePublicPhotosUseCase } from "@/application/use-cases/public-store/purchase-public-photos.use-case";
 import {
   aDeliveredGallery,
+  aGallery,
   aPhoto,
   createHarness,
 } from "../../../support/in-memory";
@@ -17,6 +20,71 @@ function publicGallery() {
     title: "Evento público",
   });
 }
+
+describe("ListPublicGalleriesUseCase", () => {
+  it("expõe apenas o título real e a prévia da capa selecionada no card privado", async () => {
+    const harness = createHarness();
+    const galleries = harness.repositories.galleries;
+    const cover = aPhoto({
+      id: "capa",
+      previewKey: "previews/capa.jpg",
+      originalKey: "originals/capa.jpg",
+      displayOrder: 1,
+    });
+    galleries.seedGallery(aDeliveredGallery({ title: "Ensaio ao entardecer", coverPhotoId: cover.id }));
+    galleries.seedPhotos(
+      aPhoto({ id: "outra-foto", previewKey: "previews/outra-foto.jpg" }),
+      cover,
+    );
+    const listPhotos = vi.spyOn(galleries, "listPhotos");
+
+    const output = await new ListPublicGalleriesUseCase({
+      galleries,
+      storage: harness.storage,
+      now: harness.now,
+    }).execute();
+
+    expect(output.items).toEqual([{
+      galleryId: "gallery-1",
+      isPrivate: true,
+      title: "Ensaio ao entardecer",
+      coverUrl: "https://r2.test/previews/capa.jpg?sig=test&ttl=300",
+    }]);
+    expect(listPhotos).not.toHaveBeenCalled();
+    expect(harness.storage.downloads).toEqual([{ key: cover.previewKey, expiresInSeconds: 300 }]);
+  });
+
+  it("usa placeholder para capa privada ausente ou de outro álbum e oculta álbuns inativos", async () => {
+    const harness = createHarness();
+    const galleries = harness.repositories.galleries;
+    galleries.seedGallery(aDeliveredGallery());
+    galleries.seedGallery(aDeliveredGallery({ id: "capa-invalida", coverPhotoId: "foto-publica" }));
+    galleries.seedGallery(aGallery({ id: "rascunho" }));
+    galleries.seedGallery(aGallery({ id: "expirado", status: GalleryStatus.READY, expiresAt: new Date(harness.now().getTime() - 1000), createdAt: new Date(harness.now().getTime() - 2000) }));
+    galleries.seedGallery(publicGallery());
+    galleries.seedPhotos(
+      aPhoto(),
+      aPhoto({ id: "foto-publica", galleryId: "gallery-public", previewKey: "previews/publica.jpg" }),
+    );
+
+    const output = await new ListPublicGalleriesUseCase({
+      galleries,
+      storage: harness.storage,
+      now: harness.now,
+    }).execute();
+
+    expect(output.items).toEqual([
+      { galleryId: "capa-invalida", isPrivate: true, title: "Casamento Ana e João", coverUrl: null },
+      { galleryId: "gallery-1", isPrivate: true, title: "Casamento Ana e João", coverUrl: null },
+      expect.objectContaining({
+        galleryId: "gallery-public",
+        title: "Evento público",
+        coverPreviewUrl: "https://r2.test/previews/publica.jpg?sig=test&ttl=300",
+      }),
+    ]);
+    expect(harness.storage.downloads).toEqual([{ key: "previews/publica.jpg", expiresInSeconds: 300 }]);
+  });
+});
 
 describe("ListPublicGalleryPhotosUseCase", () => {
   it("pagina por cursor e assina prévias", async () => {
@@ -88,6 +156,8 @@ describe("PurchasePublicPhotosUseCase", () => {
     const output = await useCase.execute({
       galleryId: "gallery-public",
       photoIds: ["p1", "p2"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "public-key-0001",
       downloadToken: "a".repeat(64),
       paymentMethod: "CREDIT_CARD",
@@ -106,6 +176,8 @@ describe("PurchasePublicPhotosUseCase", () => {
     const input = {
       galleryId: "gallery-public",
       photoIds: ["p1"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "public-key-0002",
       downloadToken: "b".repeat(64),
       paymentMethod: "PIX" as const,

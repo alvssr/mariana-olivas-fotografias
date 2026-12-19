@@ -7,6 +7,8 @@ export interface CreateChargeInput {
   amountCents: number;
   method: PaymentMethod;
   description: string;
+  phone?: string;
+  cpfCnpj?: string;
   customerEmail?: string;
   idempotencyKey: string;
 }

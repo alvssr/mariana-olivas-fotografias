@@ -10,6 +10,34 @@ export const optionalIdSchema = idSchema.optional();
 
 export const downloadTokenSchema = z.string().length(64).regex(/^[a-f0-9]+$/);
 
+/**
+ * URL de imagem editorial: aceita URL pública http(s) herdada ou o caminho
+ * interno `/api/media/...` gerado pelo upload direto no storage privado.
+ */
+export const contentImageUrlSchema = z
+  .string()
+  .trim()
+  .min(1, "Informe uma imagem.")
+  .max(2048, "URL de imagem excede o tamanho máximo.")
+  .refine(
+    (value) => {
+      if (value.startsWith("/api/media/")) {
+        return (
+          /^\/api\/media\/[A-Za-z0-9._/-]+$/.test(value) &&
+          !value.includes("..") &&
+          !value.includes("//")
+        );
+      }
+      try {
+        const url = new URL(value);
+        return url.protocol === "http:" || url.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    "Informe uma URL de imagem válida (http/https) ou envie um arquivo.",
+  );
+
 export const centsSchema = z
   .number()
   .int("Valor deve estar em centavos inteiros.")

@@ -6,11 +6,22 @@ export interface OrderListFilter {
   to?: Date;
 }
 
+export interface MonthlyPeriod {
+  from: Date;
+  /** Limite superior exclusivo (`<`): início do período seguinte. */
+  to: Date;
+}
+
 export interface OrderDashboardTotals {
   grossCents: number;
   receivableCents: number;
   paidOrders: number;
   revenueByOrigin: Array<{ origin: OrderType; orders: number; grossCents: number }>;
+}
+
+export interface MonthlyRevenueTotals {
+  month: string;
+  cents: number;
 }
 
 export interface OrderRepository {
@@ -22,5 +33,8 @@ export interface OrderRepository {
   findByClientEmail(email: string): Promise<Order[]>;
   list(filter?: OrderListFilter): Promise<Order[]>;
   summarizeForDashboard(filter?: OrderListFilter): Promise<OrderDashboardTotals>;
+  summarizeMonthlyPaidRevenue(
+    filter: MonthlyPeriod,
+  ): Promise<MonthlyRevenueTotals[]>;
   save(order: Order): Promise<void>;
 }

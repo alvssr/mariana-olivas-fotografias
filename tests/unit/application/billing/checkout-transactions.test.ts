@@ -6,7 +6,10 @@ import { PurchasePublicPhotosUseCase } from "@/application/use-cases/public-stor
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
-import { aDeliveredGallery, aPhoto, aProposal, createHarness } from "../../../support/in-memory";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { UpdateQuoteStatusUseCase } from "@/application/use-cases/quotes/update-quote-status.use-case";
+import { CounterProposalUseCase } from "@/application/use-cases/proposals/counter-proposal.use-case";
+import { aDeliveredGallery, aPhoto, aProposal, aQuoteRequest, createHarness, PROPOSAL_PIN } from "../../../support/in-memory";
 
 function latch() {
   let open!: () => void;
@@ -16,7 +19,7 @@ function latch() {
 
 const deposit = { proposalId: "proposal-1", paymentMethod: "PIX", idempotencyKey: "deposit-key" };
 const selection = {
-  galleryId: "gallery-1", photoIds: ["photo-1"], paymentMethod: "PIX", idempotencyKey: "selection-key",
+  galleryId: "gallery-1", photoIds: ["photo-1"], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX", idempotencyKey: "selection-key",
 };
 
 function publicCheckout() {
@@ -30,6 +33,7 @@ function publicCheckout() {
 describe("reserva e conclusão de checkouts", () => {
   it("libera a UnitOfWork durante o Asaas e impede dois sinais simultâneos", async () => {
     const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT, linkedProposalId: deposit.proposalId }));
     harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
     const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
     const started = latch();
@@ -41,21 +45,29 @@ describe("reserva e conclusão de checkouts", () => {
       return create(input);
     });
 
-    const first = useCase.execute(deposit);
+    const first = useCase.execute(deposit, PROPOSAL_PIN);
     try {
       await started.wait;
       expect(await harness.unitOfWork.run((tx) =>
         tx.idempotency.get("proposal-deposit", deposit.idempotencyKey),
       )).toMatchObject({ state: "pending" });
-      await expect(useCase.execute(deposit)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
-      await expect(useCase.execute({ ...deposit, idempotencyKey: "another-deposit-key" }))
+      await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      await expect(useCase.execute({ ...deposit, idempotencyKey: "another-deposit-key" }, PROPOSAL_PIN))
         .rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      await expect(new CounterProposalUseCase(harness).execute({
+        publicCode: deposit.proposalId,
+        message: "Gostaria de ajustar as horas de cobertura.",
+      }, PROPOSAL_PIN)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+      await expect(new UpdateQuoteStatusUseCase(harness).execute({
+        quoteRequestId: "quote-1",
+        status: QuoteRequestStatus.LOST,
+      })).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
       expect(gateway).toHaveBeenCalledTimes(1);
     } finally {
       unblock.open();
     }
     const result = await first;
-    expect(await useCase.execute(deposit)).toMatchObject({ orderId: result.orderId, duplicate: true });
+    expect(await useCase.execute(deposit, PROPOSAL_PIN)).toMatchObject({ orderId: result.orderId, duplicate: true });
     expect(harness.repositories.transactions.all()).toHaveLength(1);
   });
 
@@ -177,16 +189,50 @@ describe("reserva e conclusão de checkouts", () => {
     expect(harness.repositories.orders.all()).toHaveLength(1);
   });
 
+  it("cria nova tentativa no mesmo pedido ao alternar Pix para cartão após rejeição", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT, linkedProposalId: deposit.proposalId }));
+    harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
+    const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
+    const create = harness.payments.createCharge.bind(harness.payments);
+    const gateway = vi.spyOn(harness.payments, "createCharge")
+      .mockRejectedValueOnce(new PaymentChargeNotCreatedError())
+      .mockImplementation(create);
+
+    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({
+      code: "PAYMENT_CHARGE_NOT_CREATED",
+    });
+    const originalOrderId = harness.repositories.orders.all()[0]!.id;
+
+    const result = await useCase.execute({
+      ...deposit,
+      paymentMethod: "CREDIT_CARD",
+    }, PROPOSAL_PIN);
+
+    expect(result.orderId).toBe(originalOrderId);
+    expect(gateway).toHaveBeenCalledTimes(2);
+    expect(gateway.mock.calls.map(([charge]) => charge.method)).toEqual([
+      "PIX",
+      "CREDIT_CARD",
+    ]);
+    expect(gateway.mock.calls[0]![0].idempotencyKey).toBe(originalOrderId);
+    expect(gateway.mock.calls[1]![0].idempotencyKey).toBe(originalOrderId);
+    expect(harness.repositories.orders.all()).toHaveLength(1);
+    expect(harness.repositories.orders.all()[0]!.paymentMethod).toBe("CREDIT_CARD");
+    expect(harness.repositories.transactions.all()[0]!.method).toBe("CREDIT_CARD");
+  });
+
   it("libera a reserva da proposta após uma rejeição definitiva, mas só aceita um sinal", async () => {
     const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT, linkedProposalId: deposit.proposalId }));
     harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
     const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
     const create = vi.spyOn(harness.payments, "createCharge")
       .mockRejectedValueOnce(new PaymentChargeNotCreatedError());
 
-    await expect(useCase.execute(deposit)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
-    await useCase.execute({ ...deposit, paymentMethod: "BOLETO", idempotencyKey: "another-deposit-key" });
-    await expect(useCase.execute(deposit)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+    await useCase.execute({ ...deposit, paymentMethod: "BOLETO", idempotencyKey: "another-deposit-key" }, PROPOSAL_PIN);
+    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
     expect(create).toHaveBeenCalledTimes(2);
     expect(harness.payments.charges).toHaveLength(1);
     expect(harness.repositories.transactions.all()).toHaveLength(1);

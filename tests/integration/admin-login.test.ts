@@ -41,9 +41,30 @@ describe("login administrativo", () => {
   it("verifica a senha contra o hash e emite uma sessão válida", async () => {
     const response = await login(adminEmail, password);
     expect(response.status).toBe(200);
-    const token = response.cookies.get("mo_admin_session")?.value;
-    expect(token).toBeTruthy();
-    expect(await new JwtAdminAuthorization(secret).isAuthorized(`Bearer ${token}`)).toBe(true);
+    const sessionCookie = response.cookies.get("mo_admin_session");
+    expect(sessionCookie?.value).toBeTruthy();
+    expect(sessionCookie?.path).toBe("/");
+    expect(sessionCookie?.httpOnly).toBe(true);
+    expect(sessionCookie?.sameSite).toBe("lax");
+    expect(sessionCookie?.secure).toBe(false);
+    expect(await new JwtAdminAuthorization(secret).isAuthorized(
+      `Bearer ${sessionCookie?.value}`,
+    )).toBe(true);
+  });
+
+  it("marca o cookie como Secure em produção (HTTPS)", async () => {
+    vi.mocked(getEnv).mockReturnValue({
+      ...getEnv(),
+      NODE_ENV: "production",
+    } as Env);
+
+    const response = await login(adminEmail, password);
+    expect(response.status).toBe(200);
+    const sessionCookie = response.cookies.get("mo_admin_session");
+    expect(sessionCookie?.path).toBe("/");
+    expect(sessionCookie?.httpOnly).toBe(true);
+    expect(sessionCookie?.sameSite).toBe("lax");
+    expect(sessionCookie?.secure).toBe(true);
   });
 
   it("rejeita uma senha incorreta sem emitir sessão", async () => {

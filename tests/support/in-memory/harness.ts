@@ -12,9 +12,12 @@ import {
   FakeStorage,
   FakeWatermark,
 } from "./fakes";
+import type { AvailabilitySource } from "@/application/use-cases/availability/list-monthly-availability.use-case";
+import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { FIXED_NOW } from "./fixtures";
 
 export interface Harness {
+  availability: AvailabilitySource;
   repositories: InMemoryRepositories;
   unitOfWork: InMemoryUnitOfWork;
   idempotency: InMemoryIdempotencyStore;
@@ -36,6 +39,23 @@ export function createHarness(): Harness {
 
   return {
     repositories,
+    availability: {
+      async listEventDates(start, end) {
+        return repositories.quoteRequests.all()
+          .filter((quote) => quote.eventDate >= start && quote.eventDate < end)
+          .flatMap((quote) => {
+            const matches = repositories.proposals.all().filter((proposal) =>
+              proposal.quoteRequestId === quote.id &&
+              (proposal.id === quote.linkedProposalId || proposal.status === ProposalStatus.ACCEPTED));
+            return (matches.length ? matches : [null]).map((proposal) => ({
+              eventDate: quote.eventDate,
+              quoteStatus: quote.status,
+              proposalStatus: proposal?.status ?? null,
+              proposalExpiresAt: proposal?.expiresAt ?? null,
+            }));
+          });
+      },
+    },
     unitOfWork: new InMemoryUnitOfWork(repositories),
     idempotency: repositories.idempotency,
     payments: new FakePaymentGateway(),

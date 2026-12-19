@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { PaymentAmountMismatchError, PaymentChargeNotCreatedError } from "@/application/errors/application-error";
 import type {
@@ -62,6 +63,24 @@ function toDecimal(cents: number): number {
   return Number((cents / 100).toFixed(2));
 }
 
+function idempotencyKey(prefix: "cust" | "pay", value: string): string {
+  const digest = createHash("sha256").update(value).digest("hex").slice(0, 32);
+  return `${prefix}_${digest}`;
+}
+
+function onlyDigits(value: string | undefined): string | undefined {
+  const normalized = value?.replace(/\D/g, "");
+  return normalized || undefined;
+}
+
+function normalizePhone(value: string | undefined): string | undefined {
+  const digits = onlyDigits(value);
+  if (digits?.startsWith("55") && (digits.length === 12 || digits.length === 13)) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
 function dueDate(): string {
   const date = new Date();
   date.setDate(date.getDate() + 3);
@@ -84,7 +103,7 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     let customerId: string;
     try {
-      customerId = await this.ensureCustomer(input.customerEmail, input.idempotencyKey);
+      customerId = await this.ensureCustomer(input);
     } catch {
       // Nenhum POST de cobrança foi iniciado.
       throw new PaymentChargeNotCreatedError();
@@ -96,12 +115,16 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
 
     let payment: AsaasPayment | null;
     try {
+      const billingType = BILLING_TYPE[input.method];
       payment = await this.request<AsaasPayment | null>("/payments", {
         method: "POST",
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey: idempotencyKey(
+          "pay",
+          JSON.stringify([input.orderId, billingType, input.amountCents]),
+        ),
         body: {
           customer: customerId,
-          billingType: BILLING_TYPE[input.method],
+          billingType,
           value: toDecimal(input.amountCents),
           dueDate: dueDate(),
           description: input.description,
@@ -163,24 +186,32 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
   }
 
   private async ensureCustomer(
-    email: string | undefined,
-    idempotencyKey: string,
+    input: CreateChargeInput,
   ): Promise<string> {
-    const target = email ?? "cliente@marianaolivas.local";
+    const target = input.customerEmail ?? "cliente@marianaolivas.local";
+    const cpfCnpj = onlyDigits(input.cpfCnpj);
+    const phone = normalizePhone(input.phone);
     const existing = await this.request<AsaasCustomerList>(
-      `/customers?email=${encodeURIComponent(target)}`,
+      cpfCnpj ? `/customers?cpfCnpj=${encodeURIComponent(cpfCnpj)}` : `/customers?email=${encodeURIComponent(target)}`,
     );
     const found = existing.data?.[0];
     if (found) {
       return found.id;
     }
 
+    const customerIdentity = JSON.stringify([
+      cpfCnpj ?? target.trim().toLowerCase(),
+      phone ?? null,
+    ]);
     const created = await this.request<AsaasCustomer>("/customers", {
       method: "POST",
-      idempotencyKey: `${idempotencyKey}:customer`,
+      idempotencyKey: idempotencyKey("cust", customerIdentity),
       body: {
         name: "Cliente Mariana Olivas Fotografias",
-        email: target,
+        email: input.customerEmail,
+        cpfCnpj,
+        phone: phone?.length === 10 ? phone : undefined,
+        mobilePhone: phone?.length === 11 ? phone : undefined,
         notificationDisabled: true,
       },
     });
@@ -192,6 +223,7 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
     options: AsaasRequestOptions = {},
   ): Promise<T> {
     const headers: Record<string, string> = {
+      "User-Agent": "MarianaOlivasFotografias/1.0",
       access_token: this.apiKey,
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -200,15 +232,28 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
       headers["Idempotency-Key"] = options.idempotencyKey;
     }
 
+    const resource = path.startsWith("/customers") ? "customers" : "payments";
     const response = await fetch(`${this.baseUrl}${path}`, {
       method: options.method ?? "GET",
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).catch((error: unknown) => {
+      console.error("asaas.request_failed", { resource, method: options.method ?? "GET", code: "transport_error" });
+      throw error;
     });
 
     if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      const code = payload?.errors?.[0]?.code;
+      const knownCodes = ["invalid_object", "invalid_customer", "invalid_environment", "invalid_access_token", "invalid_action"];
+      console.error("asaas.request_failed", {
+        resource,
+        method: options.method ?? "GET",
+        status: response.status,
+        code: knownCodes.includes(code) ? code : "provider_error",
+      });
       throw new AsaasHttpError(response.status);
     }
 

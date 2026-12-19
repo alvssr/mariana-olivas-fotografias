@@ -55,6 +55,7 @@ export class ListPublicGalleryPhotosUseCase {
           : null;
         return {
           photoId: photo.id,
+          mediaType: photo.mediaType,
           fileName: photo.fileName,
           width: photo.width,
           height: photo.height,

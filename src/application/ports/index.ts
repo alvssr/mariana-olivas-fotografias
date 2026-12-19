@@ -21,6 +21,7 @@ export type {
   RefundInput,
 } from "./payment-gateway.port";
 export type { PaymentWebhookMapperPort } from "./payment-webhook-mapper.port";
+export type { PortfolioCollectionRepository } from "./portfolio-collection.repository";
 export type {
   PortfolioListOptions,
   PortfolioPage,
@@ -39,6 +40,8 @@ export type {
   PresignedUrlResult,
   StoragePort,
 } from "./storage.port";
+export type { SiteContentRepository } from "./site-content.repository";
+export type { TestimonialRepository } from "./testimonial.repository";
 export type {
   TransactionListFilter,
   TransactionRepository,

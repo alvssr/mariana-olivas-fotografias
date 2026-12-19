@@ -55,3 +55,34 @@ Tokens adicionais de apoio (do Stitch): `surface-subtle` `#F1F4F2`, `error` `#BA
 
 Definidos em `design/stitch/.../components/` (sticker sheets): `button`, `card`, `input-field`, `typography`.
 Devem ser decompostos em átomos/moléculas em `src/presentation/components/`, sem lógica de negócio na UI (AGENTS.md §2.4).
+
+## 6. Fidelidade Visual Obrigatória e Superfícies Derivadas (2026-12-18)
+
+A fidelidade aos protótipos aprovados no Google Stitch é uma restrição arquitetural, não uma sugestão estética.
+
+### 6.1 Regras invioláveis
+
+- Inspecionar `design/stitch/` antes de implementar ou alterar qualquer tela.
+- Preservar paleta verde/prata, tipografia serifada editorial + sans funcional, espaçamentos, grids, bordas `1px`, raios, estados selecionados e hierarquia.
+- Não substituir layout aprovado por template genérico nem introduzir biblioteca visual que descaracterize os tokens.
+- Manter responsividade real em desktop, tablet e mobile, com alvos de toque mínimos de `44x44px`.
+- Sem lógica de negócio na UI: status, PIN, cota/excedente, versionamento, moderação e autorização ficam nos casos de uso/servidor.
+- Toda prévia pública e lightbox deve exibir marca d'água; nenhuma tela pública pode expor original sem marca d'água.
+
+### 6.2 Superfícies derivadas das decisões aprovadas
+
+| Superfície | Referência Stitch | Regras visuais/funcionais |
+| --- | --- | --- |
+| Descoberta unificada de álbuns (`/galeria`) | `loja_web_de_albuns_publicos_eventos`, `acesso_galeria_privada`, `galeria_de_portfolio_por_categoria` | Página única com busca por evento; públicos com título claro; privados abrem modal de PIN antes de exibir conteúdo. |
+| Proposta comercial (`/proposta/[token]`) | `proposta_comercial_exclusiva` | Portão de PIN alfanumérico antes do conteúdo; exibe versão vigente; ações Aprovar, Reprovar e Contraproposta com hierarquia clara. |
+| Feedback pós-download (`/feedback/[token]`) | `home_editorial`, `galeria_web_de_selecao_upsell`, componentes de card | Sem login; tom editorial; formulário de nota e depoimento; confirmação sem publicação automática. |
+| Moderação e CRM | `crm_de_orcamentos_kanban`, `gestao_de_galerias_upload_em_lote` | Kanban reflete ações do cliente; moderação permite exibir/ocultar, escolher foto do próprio álbum e ajustar nome de exibição. |
+
+### 6.3 Checklist de aceite visual
+
+- [ ] Tokens de cor e tipografia conferem com a seção 1 e 2.
+- [ ] Grid e espaçamentos conferem com a seção 3 e com a tela de referência.
+- [ ] Estados de seleção, hover, foco, erro e carregamento seguem o Stitch.
+- [ ] Layout íntegro em `1440px`, `768px` e `375px`.
+- [ ] Nenhuma regra de negócio hardcoded no componente; dados vêm de casos de uso/rotas.
+- [ ] Marca d'água visível em prévias públicas e lightbox.

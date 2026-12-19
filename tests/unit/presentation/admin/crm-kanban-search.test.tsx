@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdminQuoteRequest } from "@/application/dtos/admin";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { CrmKanban } from "@/presentation/components/admin/crm-kanban";
+
+const router = { replace: vi.fn(), refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const quotes: AdminQuoteRequest[] = [
+  {
+    id: "QUOTE-ABC123",
+    clientName: "Ana Souza",
+    email: "ana@example.com",
+    phone: "11912345678",
+    eventType: "Casamento",
+    eventDate: "2026-09-12T12:00:00.000Z",
+    location: "São Paulo",
+    message: "Cerimônia ao ar livre",
+    status: QuoteRequestStatus.IN_REVIEW,
+    linkedProposalId: null,
+    createdAt: "2026-05-02T12:00:00.000Z",
+  },
+  {
+    id: "QUOTE-XYZ999",
+    clientName: "Bruno Lima",
+    email: "bruno@example.com",
+    phone: "11987654321",
+    eventType: "Ensaio",
+    eventDate: "2026-10-03T12:00:00.000Z",
+    location: "Campinas",
+    message: "Ensaio externo",
+    status: QuoteRequestStatus.NEW,
+    linkedProposalId: null,
+    createdAt: "2026-05-01T12:00:00.000Z",
+  },
+];
+
+function proposalsPayload() {
+  return {
+    items: [],
+    metrics: {
+      totalProposals: 0,
+      openCount: 0,
+      openValueCents: 0,
+      acceptedCount: 0,
+      closedRevenueCents: 0,
+      averageTicketCents: 0,
+      conversionRatePct: 0,
+      byStatus: [],
+    },
+  };
+}
+
+function searchInput(container: HTMLElement): HTMLInputElement {
+  return container.querySelector<HTMLInputElement>(
+    'input[placeholder="Buscar por protocolo, nome ou e-mail..."]',
+  )!;
+}
+
+function buttonByText(container: ParentNode, label: string): HTMLButtonElement {
+  const match = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent?.trim() === label,
+  );
+  if (!match) throw new Error(`Botão não encontrado: ${label}`);
+  return match;
+}
+
+async function flush() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+async function typeSearch(container: HTMLElement, value: string) {
+  await act(async () => setInputValue(searchInput(container), value));
+}
+
+describe("CrmKanban — busca por protocolo", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const writeText = vi.fn(async () => undefined);
+
+  beforeEach(() => {
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path === "/api/admin/quotes") return Response.json({ items: quotes });
+      if (path === "/api/admin/proposals") return Response.json(proposalsPayload());
+      throw new Error(`Requisição inesperada: ${path}`);
+    }));
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("exibe o protocolo no card de forma visível, copiável e com data-protocol", async () => {
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const card = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]');
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain("QUOTE-ABC123");
+
+    await act(async () => {
+      buttonByText(card!, "Copiar").click();
+    });
+    expect(writeText).toHaveBeenCalledWith("QUOTE-ABC123");
+  });
+
+  it("filtra por protocolo exato ignorando caixa, espaços e # inicial", async () => {
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    await typeSearch(container, "  #quote-abc123  ");
+
+    expect(container.textContent).toContain("Ana Souza");
+    expect(container.textContent).not.toContain("Bruno Lima");
+    expect(container.querySelector('[data-protocol="QUOTE-XYZ999"]')).toBeNull();
+    expect(container.textContent).toContain('1 resultado para "quote-abc123"');
+  });
+
+  it("aceita protocolo parcial, nome ou e-mail e informa quando não há resultados", async () => {
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    await typeSearch(container, "xyz9");
+    expect(container.textContent).toContain("Bruno Lima");
+    expect(container.textContent).not.toContain("Ana Souza");
+    expect(container.textContent).toContain('1 resultado para "xyz9"');
+
+    await typeSearch(container, "ANA@EXAMPLE");
+    expect(container.textContent).toContain("Ana Souza");
+    expect(container.textContent).not.toContain("Bruno Lima");
+
+    await typeSearch(container, "inexistente");
+    expect(container.textContent).toContain("0 resultados para \"inexistente\"");
+    expect(container.querySelectorAll("article")).toHaveLength(0);
+  });
+
+  it("limpa o filtro e restaura todos os cards", async () => {
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    await typeSearch(container, "QUOTE-ABC123");
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+
+    await act(async () => buttonByText(container, "Limpar").click());
+
+    expect(searchInput(container).value).toBe("");
+    expect(container.querySelectorAll("article")).toHaveLength(2);
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll("button")).some(
+        (button) => button.textContent?.trim() === "Limpar",
+      ),
+    ).toBe(false);
+  });
+});

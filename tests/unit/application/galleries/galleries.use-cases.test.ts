@@ -3,9 +3,12 @@ import {
   AccessDeniedError,
   BusinessRuleError,
 } from "@/domain/errors/domain-error";
+import { galleryPinSchema } from "@/application/dtos/galleries";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { NotFoundError, RateLimitExceededError } from "@/application/errors/application-error";
+import { GetGalleryDetailsUseCase } from "@/application/use-cases/galleries/get-gallery-details.use-case";
 import { UnlockGalleryByPinUseCase } from "@/application/use-cases/galleries/unlock-gallery-by-pin.use-case";
 import { FinalizeSelectionCheckoutUseCase } from "@/application/use-cases/galleries/finalize-selection-checkout.use-case";
 import { RequestOriginalDownloadUseCase } from "@/application/use-cases/galleries/request-original-download.use-case";
@@ -16,7 +19,64 @@ import {
   createHarness,
 } from "../../../support/in-memory";
 
+describe("Formato do PIN de álbum", () => {
+  it.each(["0194", "01948", "019482", "DomPizza7"])("aceita %s preservando zeros à esquerda", (pin) => {
+    expect(galleryPinSchema.parse(pin)).toBe(pin);
+  });
+
+  it.each(["123", "12345!", "12a4", "12-4", "12 4", " 1234", "1234 ", "1234\n", "１２３４", 1234])(
+    "rejeita %j no cliente e no servidor",
+    async (pin) => {
+      expect(galleryPinSchema.safeParse(pin).success).toBe(false);
+      const harness = createHarness();
+      const useCase = new UnlockGalleryByPinUseCase({
+        galleries: harness.repositories.galleries,
+        hasher: harness.hasher,
+        rateLimiter: harness.rateLimiter,
+        logger: harness.logger,
+      });
+      await expect(useCase.execute({ galleryId: "gallery-1", pin, clientKey: "http" }))
+        .rejects.toMatchObject({ name: "ZodError" });
+      await expect(useCase.executeByEventName({ eventName: "Evento", pin }))
+        .rejects.toMatchObject({ name: "ZodError" });
+    },
+  );
+});
+
 describe("UnlockGalleryByPinUseCase", () => {
+  it("carrega somente as prévias do ID desbloqueado pelo nome", async () => {
+    const harness = createHarness();
+    const galleries = harness.repositories.galleries;
+    galleries.seedGallery(aDeliveredGallery({ title: "Dom Pizzaria", pinHash: await harness.hasher.hash("Dom007") }));
+    galleries.seedPhotos(aPhoto(), aPhoto({ id: "outra", galleryId: "outro" }));
+    const deps = { ...harness, galleries };
+    const { galleryId } = await new UnlockGalleryByPinUseCase(deps)
+      .executeByEventName({ eventName: "Dom Pizzaria", pin: "Dom007" });
+    const details = await new GetGalleryDetailsUseCase(deps).execute({ galleryId, pin: "Dom007" });
+    expect(details.items).toHaveLength(1);
+    expect(details.items[0]).toMatchObject({ photoId: "photo-1", previewUrl: expect.stringContaining("/previews/IMG_0001.jpg") });
+  });
+
+  it("abre álbum privado pelo nome do evento somente com o PIN correspondente", async () => {
+    const harness = createHarness();
+    harness.repositories.galleries.seedGallery(aDeliveredGallery({ title: "Formatura de João" }));
+    const useCase = new UnlockGalleryByPinUseCase({
+      galleries: harness.repositories.galleries,
+      hasher: harness.hasher,
+      rateLimiter: harness.rateLimiter,
+      logger: harness.logger,
+    });
+
+    const eventName = "  FORMATURA DE JOAO ";
+    const missingAlbum = useCase.executeByEventName({ eventName: "Outro evento", pin: "123456" });
+    await expect(missingAlbum).rejects.toBeInstanceOf(AccessDeniedError);
+    const missingAlbumError = await missingAlbum.catch((error: unknown) => error);
+    await expect(useCase.executeByEventName({ eventName, pin: "014826" }))
+      .rejects.toEqual(missingAlbumError);
+    await expect(useCase.executeByEventName({ eventName, pin: "123456" }))
+      .resolves.toMatchObject({ galleryId: "gallery-1", unlocked: true });
+  });
+
   it("libera galeria com PIN correto", async () => {
     const harness = createHarness();
     harness.repositories.galleries.seedGallery(aDeliveredGallery());
@@ -103,6 +163,44 @@ describe("UnlockGalleryByPinUseCase", () => {
   });
 });
 
+describe("GetGalleryDetailsUseCase", () => {
+  it.each([
+    { state: "pendente", orderId: "pending-order", canPreview: false },
+    { state: "incluso", includedInPackage: true, canPreview: true },
+    { state: "pago", paid: true, orderId: "paid-order", canPreview: true },
+  ])("aplica a regra de acesso ao original do vídeo $state", async ({
+    state, orderId, includedInPackage, paid, canPreview,
+  }) => {
+    const harness = createHarness();
+    const galleries = harness.repositories.galleries;
+    const originalKey = "galleries/gallery-1/originals/VIDEO.mp4";
+    galleries.seedGallery(aDeliveredGallery());
+    galleries.seedPhotos(aPhoto({
+      id: state,
+      mediaType: GalleryMediaType.VIDEO,
+      fileName: "VIDEO.mp4",
+      originalKey,
+      previewKey: undefined,
+      orderId,
+      includedInPackage,
+      paid,
+    }));
+
+    const details = await new GetGalleryDetailsUseCase({ ...harness, galleries })
+      .execute({ galleryId: "gallery-1", pin: "123456" });
+
+    expect(details.items).toHaveLength(1);
+    expect(details.items[0]).toMatchObject({
+      photoId: state,
+      previewUrl: canPreview ? expect.stringContaining(originalKey) : null,
+      previewExpiresAt: canPreview ? expect.any(String) : null,
+    });
+    expect(harness.storage.downloads.map(({ key }) => key)).toEqual(
+      canPreview ? [originalKey] : [],
+    );
+  });
+});
+
 describe("FinalizeSelectionCheckoutUseCase", () => {
   function setup() {
     const harness = createHarness();
@@ -128,6 +226,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     const output = await useCase.execute({
       galleryId: "gallery-1",
       photoIds: ["photo-1", "photo-2", "photo-3"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "selection-key-0001",
       paymentMethod: "PIX",
     });
@@ -142,12 +242,48 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     expect(harness.repositories.galleries.allPhotos().filter((photo) => photo.includedInPackage)).toHaveLength(2);
   });
 
+  it("ignora mídias adquiridas reenviadas e cobra apenas a mídia nova", async () => {
+    const { harness, useCase } = setup();
+    harness.repositories.galleries.seedPhotos(
+      aPhoto({ id: "inclusa-1", includedInPackage: true }),
+      aPhoto({ id: "inclusa-2", includedInPackage: true }),
+      aPhoto({ id: "paga", paid: true, orderId: "pedido-pago" }),
+    );
+
+    const output = await useCase.execute({
+      galleryId: "gallery-1",
+      photoIds: ["inclusa-1", "paga", "photo-1"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
+      idempotencyKey: "selection-acquired-0001",
+      paymentMethod: "PIX",
+    });
+
+    expect(output).toMatchObject({ selectedPhotos: 1, includedPhotos: 0, extraPhotos: 1, amountCents: 2500 });
+    expect(harness.repositories.orders.all()[0]!.photoIds).toEqual(["photo-1"]);
+  });
+
+  it("mantém o conflito para mídias reservadas em um pedido pendente", async () => {
+    const { harness, useCase } = setup();
+    harness.repositories.galleries.seedPhotos(aPhoto({ id: "pendente", orderId: "pedido-pendente" }));
+
+    await expect(useCase.execute({
+      galleryId: "gallery-1",
+      photoIds: ["pendente", "photo-1"],
+      idempotencyKey: "selection-pending-0001",
+      paymentMethod: "PIX",
+    })).rejects.toMatchObject({ code: "PHOTO_RESERVATION_CONFLICT" });
+    expect(harness.payments.charges).toHaveLength(0);
+  });
+
   it("não cobra quando seleção cabe no pacote", async () => {
     const { harness, useCase } = setup();
 
     const output = await useCase.execute({
       galleryId: "gallery-1",
       photoIds: ["photo-1", "photo-2"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "selection-key-0002",
       paymentMethod: "PIX",
     });
@@ -162,6 +298,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
     const input = {
       galleryId: "gallery-1",
       photoIds: ["photo-1", "photo-2", "photo-3"],
+      phone: "11987654321",
+      cpfCnpj: "00000000000",
       idempotencyKey: "selection-key-0003",
       paymentMethod: "PIX" as const,
     };
@@ -185,6 +323,8 @@ describe("FinalizeSelectionCheckoutUseCase", () => {
       useCase.execute({
         galleryId: "gallery-1",
         photoIds: ["foreign"],
+        phone: "11987654321",
+        cpfCnpj: "00000000000",
         idempotencyKey: "selection-key-0004",
         paymentMethod: "PIX",
       }),

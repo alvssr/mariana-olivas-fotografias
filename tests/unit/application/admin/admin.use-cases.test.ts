@@ -4,7 +4,10 @@ import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
+import { Email } from "@/domain/value-objects/email";
 import { Money } from "@/domain/value-objects/money";
 import { InvalidUploadError } from "@/application/errors/application-error";
 import { GetFinancialDashboardUseCase } from "@/application/use-cases/admin/get-financial-dashboard.use-case";
@@ -56,18 +59,27 @@ describe("GetFinancialDashboardUseCase", () => {
       orders: harness.repositories.orders,
       transactions: harness.repositories.transactions,
       logger: harness.logger,
+      now: harness.now,
     });
     return { harness, useCase };
   }
 
-  it("calcula KPIs brutos, líquidos, saldo e ticket médio", async () => {
+  it("calcula KPIs brutos, líquidos, saldo, ticket médio e evolução mensal", async () => {
     const { harness, useCase } = setup();
     const listOrders = vi.spyOn(harness.repositories.orders, "list");
     const listTransactions = vi.spyOn(harness.repositories.transactions, "list");
+    const listStatement = vi.spyOn(
+      harness.repositories.transactions,
+      "listStatement",
+    );
 
     const output = await useCase.execute({ format: "json" });
     expect(listOrders).not.toHaveBeenCalled();
     expect(listTransactions).not.toHaveBeenCalled();
+    expect(listStatement).toHaveBeenCalledTimes(1);
+    expect(listStatement).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: expect.any(Number) }),
+    );
     if (output.format !== "json") throw new Error("formato inesperado");
 
     expect(output.dashboard.grossRevenueCents).toBe(5000);
@@ -79,6 +91,24 @@ describe("GetFinancialDashboardUseCase", () => {
     expect(output.dashboard.paidOrders).toBe(1);
     expect(output.dashboard.revenueByOrigin).toEqual([
       { origin: OrderType.EXTRA_PHOTOS, orders: 1, grossCents: 5000 },
+    ]);
+    expect(output.dashboard.monthlyNetRevenue).toHaveLength(6);
+    expect(output.dashboard.monthlyNetRevenue.at(-1)).toEqual({
+      month: "2026-05",
+      netCents: 4000,
+      netFormatted: "R$ 40,00",
+    });
+    expect(output.dashboard.statement).toEqual([
+      {
+        id: "tx-refunded",
+        orderId: "order-paid",
+        createdAt: FIXED_NOW.toISOString(),
+        origin: OrderType.EXTRA_PHOTOS,
+        method: PaymentMethod.PIX,
+        status: TransactionStatus.REFUNDED,
+        amountCents: 1000,
+        amountFormatted: "R$ 10,00",
+      },
     ]);
   });
 
@@ -96,6 +126,287 @@ describe("GetFinancialDashboardUseCase", () => {
       "data,pedido,tipo,status,metodo,valor_centavos,transacao_externa",
     );
     expect(output.csv).toContain("pay_refund");
+  });
+
+  it("filtra extrato e CSV por status, método e origem", async () => {
+    const { harness, useCase } = setup();
+    const packageOrder = aPaidOrder({
+      id: "order-package",
+      type: OrderType.PACKAGE,
+    });
+    harness.repositories.orders.seed(packageOrder);
+    const cardTransaction = aTransaction({
+      id: "tx-card",
+      orderId: "order-package",
+      amount: Money.fromCents(3000),
+      method: PaymentMethod.CREDIT_CARD,
+      externalId: "pay_card",
+    });
+    cardTransaction.markPaid(FIXED_NOW);
+    harness.repositories.transactions.seed(cardTransaction);
+
+    const filters = {
+      status: TransactionStatus.PAID,
+      method: PaymentMethod.CREDIT_CARD,
+      origin: OrderType.PACKAGE,
+    };
+
+    const csv = await useCase.execute({ format: "csv", ...filters });
+    if (csv.format !== "csv") throw new Error("formato inesperado");
+    const lines = csv.csv.split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("order-package");
+    expect(lines[1]).toContain("PACKAGE");
+    expect(lines[1]).toContain("PAID");
+    expect(lines[1]).toContain("CREDIT_CARD");
+    expect(lines[1]).toContain("pay_card");
+    expect(csv.csv).not.toContain("pay_refund");
+
+    const json = await useCase.execute({ format: "json", ...filters });
+    if (json.format !== "json") throw new Error("formato inesperado");
+    expect(json.dashboard.statement).toHaveLength(1);
+    expect(json.dashboard.statement[0]).toMatchObject({
+      id: "tx-card",
+      orderId: "order-package",
+      origin: OrderType.PACKAGE,
+      method: PaymentMethod.CREDIT_CARD,
+      status: TransactionStatus.PAID,
+      amountCents: 3000,
+    });
+  });
+
+  it("mantém transações no extrato e CSV quando a data do pedido diverge do período", async () => {
+    const { harness, useCase } = setup();
+    const outside = new Date("2025-01-01T12:00:00.000Z");
+    harness.repositories.orders.seed(
+      aPaidOrder({
+        id: "order-package-old",
+        type: OrderType.PACKAGE,
+        createdAt: outside,
+      }),
+      aPaidOrder({
+        id: "order-album-old",
+        type: OrderType.ALBUM,
+        createdAt: outside,
+      }),
+    );
+    const card = aTransaction({
+      id: "tx-package",
+      orderId: "order-package-old",
+      amount: Money.fromCents(3000),
+      method: PaymentMethod.CREDIT_CARD,
+      externalId: "pay_package",
+    });
+    card.markPaid(FIXED_NOW);
+    const pix = aTransaction({
+      id: "tx-album",
+      orderId: "order-album-old",
+      amount: Money.fromCents(2000),
+      method: PaymentMethod.PIX,
+      externalId: "pay_album",
+    });
+    pix.markPaid(FIXED_NOW);
+    harness.repositories.transactions.seed(card, pix);
+
+    const period = {
+      from: new Date(FIXED_NOW.getTime() - 60_000).toISOString(),
+      to: new Date(FIXED_NOW.getTime() + 60_000).toISOString(),
+      origin: OrderType.PACKAGE,
+    };
+
+    const csv = await useCase.execute({ format: "csv", ...period });
+    if (csv.format !== "csv") throw new Error("formato inesperado");
+    expect(csv.csv).toContain("pay_package");
+    expect(csv.csv).toContain("PACKAGE");
+    expect(csv.csv).not.toContain("pay_album");
+
+    const json = await useCase.execute({ format: "json", ...period });
+    if (json.format !== "json") throw new Error("formato inesperado");
+    expect(json.dashboard.statement).toHaveLength(1);
+    expect(json.dashboard.statement[0]).toMatchObject({
+      id: "tx-package",
+      orderId: "order-package-old",
+      origin: OrderType.PACKAGE,
+    });
+  });
+
+  it("preserva saldo mensal negativo na evolução de receita", async () => {
+    const harness = createHarness();
+    const useCase = new GetFinancialDashboardUseCase({
+      orders: harness.repositories.orders,
+      transactions: harness.repositories.transactions,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    const aprilOrder = anOrder({ id: "order-april" });
+    aprilOrder.requestPayment(PaymentMethod.PIX);
+    aprilOrder.confirmPayment(new Date("2026-04-15T12:00:00.000Z"));
+    harness.repositories.orders.seed(aprilOrder);
+    const refund = aTransaction({
+      id: "tx-refund-may",
+      orderId: "order-april",
+      amount: Money.fromCents(6000),
+      externalId: "pay_refund_may",
+    });
+    refund.markPaid(FIXED_NOW);
+    refund.refund();
+    harness.repositories.transactions.seed(refund);
+
+    const output = await useCase.execute({ format: "json" });
+    if (output.format !== "json") throw new Error("formato inesperado");
+    expect(output.dashboard.monthlyNetRevenue.at(-1)).toEqual({
+      month: "2026-05",
+      netCents: -6000,
+      netFormatted: "-R$ 60,00",
+    });
+  });
+
+  it("não faz leituras duplicadas do histórico completo ao filtrar por período", async () => {
+    const { harness, useCase } = setup();
+    const listOrders = vi.spyOn(harness.repositories.orders, "list");
+    const listTransactions = vi.spyOn(harness.repositories.transactions, "list");
+    const monthlyPaid = vi.spyOn(
+      harness.repositories.orders,
+      "summarizeMonthlyPaidRevenue",
+    );
+    const monthlyRefunded = vi.spyOn(
+      harness.repositories.transactions,
+      "summarizeMonthlyRefundedCents",
+    );
+
+    await useCase.execute({
+      format: "json",
+      from: new Date(FIXED_NOW.getTime() - 60_000).toISOString(),
+      to: FIXED_NOW.toISOString(),
+    });
+
+    expect(listOrders).not.toHaveBeenCalled();
+    expect(listTransactions).not.toHaveBeenCalled();
+    expect(monthlyPaid).toHaveBeenCalledTimes(1);
+    expect(monthlyRefunded).toHaveBeenCalledTimes(1);
+    expect(monthlyPaid.mock.calls[0]![0]).toEqual({
+      from: new Date("2025-12-01T00:00:00.000Z"),
+      to: FIXED_NOW,
+    });
+  });
+
+  it("aplica filtros no banco na consulta JSON mesmo com mais de 100 transações", async () => {
+    const harness = createHarness();
+    const useCase = new GetFinancialDashboardUseCase({
+      orders: harness.repositories.orders,
+      transactions: harness.repositories.transactions,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    harness.repositories.orders.seed(aPaidOrder({ id: "order-pix" }));
+    const cardTransactions = Array.from({ length: 100 }, (_, index) => {
+      const transaction = aTransaction({
+        id: `tx-card-${index}`,
+        orderId: "order-pix",
+        method: PaymentMethod.CREDIT_CARD,
+        externalId: `pay-card-${index}`,
+        createdAt: new Date(FIXED_NOW.getTime() + (index + 1) * 60_000),
+      });
+      transaction.markPaid(FIXED_NOW);
+      return transaction;
+    });
+    const olderPix = aTransaction({
+      id: "tx-pix-old",
+      orderId: "order-pix",
+      method: PaymentMethod.PIX,
+      externalId: "pay-pix-old",
+      createdAt: new Date(FIXED_NOW.getTime() - 60_000),
+    });
+    olderPix.markPaid(FIXED_NOW);
+    harness.repositories.transactions.seed(...cardTransactions, olderPix);
+
+    const unfiltered = await useCase.execute({ format: "json" });
+    if (unfiltered.format !== "json") throw new Error("formato inesperado");
+    expect(unfiltered.dashboard.statement).toHaveLength(100);
+    expect(unfiltered.dashboard.statementTruncated).toBe(true);
+    expect(unfiltered.dashboard.statement.map((entry) => entry.id)).not.toContain(
+      "tx-pix-old",
+    );
+
+    const filtered = await useCase.execute({
+      format: "json",
+      method: PaymentMethod.PIX,
+    });
+    if (filtered.format !== "json") throw new Error("formato inesperado");
+    expect(filtered.dashboard.statement).toHaveLength(1);
+    expect(filtered.dashboard.statement[0]).toMatchObject({
+      id: "tx-pix-old",
+      method: PaymentMethod.PIX,
+    });
+  });
+
+  it("respeita o instante exato de to na evolução mensal", async () => {
+    const harness = createHarness();
+    const useCase = new GetFinancialDashboardUseCase({
+      orders: harness.repositories.orders,
+      transactions: harness.repositories.transactions,
+      logger: harness.logger,
+      now: harness.now,
+    });
+    const before = anOrder({
+      id: "order-before-to",
+      createdAt: new Date("2026-04-01T12:00:00.000Z"),
+    });
+    before.requestPayment(PaymentMethod.PIX);
+    before.confirmPayment(new Date("2026-05-10T11:59:59.999Z"));
+    const after = anOrder({
+      id: "order-after-to",
+      createdAt: new Date("2026-04-01T12:00:00.000Z"),
+    });
+    after.requestPayment(PaymentMethod.PIX);
+    after.confirmPayment(new Date("2026-05-10T12:00:01.000Z"));
+    harness.repositories.orders.seed(before, after);
+
+    const output = await useCase.execute({
+      format: "json",
+      to: new Date("2026-05-10T12:00:00.000Z").toISOString(),
+    });
+    if (output.format !== "json") throw new Error("formato inesperado");
+    const may = output.dashboard.monthlyNetRevenue.find(
+      (month) => month.month === "2026-05",
+    );
+    expect(may?.netCents).toBe(5000);
+  });
+
+  it("usa limite superior exclusivo no início do mês seguinte", async () => {
+    const { harness, useCase } = setup();
+    const monthlyPaid = vi.spyOn(
+      harness.repositories.orders,
+      "summarizeMonthlyPaidRevenue",
+    );
+    const monthlyRefunded = vi.spyOn(
+      harness.repositories.transactions,
+      "summarizeMonthlyRefundedCents",
+    );
+
+    await useCase.execute({ format: "json" });
+
+    const expectedRange = {
+      from: new Date("2025-12-01T00:00:00.000Z"),
+      to: new Date("2026-06-01T00:00:00.000Z"),
+    };
+    expect(monthlyPaid.mock.calls[0]![0]).toEqual(expectedRange);
+    expect(monthlyRefunded.mock.calls[0]![0]).toEqual(expectedRange);
+
+    const boundaryHarness = createHarness();
+    const mayBoundary = anOrder({ id: "order-may-boundary" });
+    mayBoundary.requestPayment(PaymentMethod.PIX);
+    mayBoundary.confirmPayment(new Date("2026-05-31T23:59:59.999Z"));
+    const juneBoundary = anOrder({ id: "order-june-boundary" });
+    juneBoundary.requestPayment(PaymentMethod.PIX);
+    juneBoundary.confirmPayment(new Date("2026-06-01T00:00:00.000Z"));
+    boundaryHarness.repositories.orders.seed(mayBoundary, juneBoundary);
+
+    const buckets =
+      await boundaryHarness.repositories.orders.summarizeMonthlyPaidRevenue(
+        expectedRange,
+      );
+    expect(buckets).toEqual([{ month: "2026-05", cents: 5000 }]);
   });
 });
 
@@ -246,6 +557,25 @@ describe("CreateGalleryUseCase", () => {
     expect(saved.type).toBe(GalleryType.PUBLIC_EVENT);
   });
 
+  it("persiste o valor do vídeo no álbum público sem cota inclusa", async () => {
+    const { harness, useCase } = setup();
+
+    const output = await useCase.execute({
+      title: "Evento público",
+      type: GalleryType.PUBLIC_EVENT,
+      includedPhotos: 10,
+      includedVideos: 5,
+      photoPriceCents: 3000,
+      videoPriceCents: 1500,
+    });
+
+    expect(output.videoPriceCents).toBe(1500);
+    expect(output.includedVideos).toBe(0);
+    const saved = harness.repositories.galleries.allGalleries()[0]!;
+    expect(saved.videoPrice.toCents()).toBe(1500);
+    expect(saved.includedVideos).toBe(0);
+  });
+
   it("cria galeria privada com hash de PIN", async () => {
     const { harness, useCase } = setup();
 
@@ -254,13 +584,13 @@ describe("CreateGalleryUseCase", () => {
       type: GalleryType.PRIVATE,
       includedPhotos: 20,
       extraPhotoUnitPriceCents: 3000,
-      pin: "123456",
+      pin: "Dom007",
     });
 
     expect(output.isPrivate).toBe(true);
-    expect(JSON.stringify(output)).not.toContain("123456");
+    expect(JSON.stringify(output)).not.toContain("Dom007");
     const saved = harness.repositories.galleries.allGalleries()[0]!;
-    expect(saved.pinHash).toBe("argon2id$123456");
+    expect(saved.pinHash).toBe("argon2id$Dom007");
   });
 
   it("rejeita galeria privada sem PIN", async () => {
@@ -349,6 +679,27 @@ describe("ListQuoteRequestsUseCase", () => {
       createdAt: "2026-05-02T12:00:00.000Z",
     });
   });
+
+  it("lista registro legado com e-mail inválido sem quebrar o CRM", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({
+        id: "quote-legacy",
+        email: Email.reconstitute(".ana@example.com"),
+      }),
+    );
+    const useCase = new ListQuoteRequestsUseCase({
+      quoteRequests: harness.repositories.quoteRequests,
+    });
+
+    const output = await useCase.execute();
+
+    expect(output.items).toHaveLength(1);
+    expect(output.items[0]).toMatchObject({
+      id: "quote-legacy",
+      email: ".ana@example.com",
+    });
+  });
 });
 
 describe("UpdateGalleryStatusUseCase", () => {
@@ -432,6 +783,34 @@ describe("AnonymizeCustomerDataUseCase", () => {
     expect(quote.clientName).toBe("Cliente anonimizado");
     expect(quote.email.value).toMatch(/@example\.invalid$/);
     expect(quote.message).toBe("");
+    expect(harness.repositories.orders.all()[0]!.clientEmail).toBeNull();
+  });
+
+  it("anonimiza solicitação por ID com e-mail legado e pedidos relacionados", async () => {
+    const harness = createHarness();
+    const legacyEmail = Email.reconstitute(".ana@example.com");
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({ id: "quote-legacy", email: legacyEmail }),
+    );
+    harness.repositories.orders.seed(
+      aPaidOrder({ id: "order-legacy", clientEmail: legacyEmail }),
+    );
+    const useCase = new AnonymizeCustomerDataUseCase({
+      unitOfWork: harness.unitOfWork,
+      logger: harness.logger,
+      idFactory: harness.idFactory,
+    });
+
+    const output = await useCase.execute({ quoteRequestId: "quote-legacy" });
+
+    expect(output).toEqual({
+      anonymizedQuoteRequests: 1,
+      anonymizedOrders: 1,
+    });
+    const quote = harness.repositories.quoteRequests.all()[0]!;
+    expect(quote.clientName).toBe("Cliente anonimizado");
+    expect(quote.email.value).toMatch(/@example\.invalid$/);
+    expect(quote.email.value).not.toBe(".ana@example.com");
     expect(harness.repositories.orders.all()[0]!.clientEmail).toBeNull();
   });
 });

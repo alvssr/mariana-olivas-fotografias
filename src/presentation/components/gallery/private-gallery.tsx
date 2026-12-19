@@ -1,10 +1,15 @@
 "use client";
 
+import { PhoneInput } from "../ui/phone-input";
+import { quotePhoneSchema } from "@/application/dtos/quotes";
+
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import {
   finalizeSelectionCheckoutOutputSchema,
+  galleryPinSchema,
   getGalleryDetailsOutputSchema,
   requestOriginalDownloadOutputSchema,
   unlockGalleryOutputSchema,
@@ -18,6 +23,13 @@ import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
+import { PaginationControls } from "../ui/pagination-controls";
+import {
+  DEFAULT_PAGE_SIZE,
+  paginateItems,
+  selectionRangeOnPage,
+  type PageSize,
+} from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
 
 type Phase =
@@ -30,7 +42,6 @@ type Phase =
 type FilterMode = "all" | "selected";
 type PaymentChoice = "PIX" | "CREDIT_CARD";
 
-const PIN_PATTERN = /^\d{4,6}$/;
 const emailSchema = z.email("Informe um e-mail válido.");
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -72,6 +83,46 @@ function createKey(prefix: string): string {
   return `${prefix}-${random}`.slice(0, 200);
 }
 
+function isAcquired(item: GalleryDetailsPhoto) {
+  return item.includedInPackage || item.paid;
+}
+
+function isSelectable(item: GalleryDetailsPhoto) {
+  return !item.reserved && !isAcquired(item);
+}
+
+const DOWNLOADED_STORAGE_PREFIX = "mo-gallery-downloaded:";
+
+/** IDs de mídias efetivamente baixadas pelo cliente, persistidos por álbum. */
+function readDownloadedMediaIds(galleryId: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(
+      `${DOWNLOADED_STORAGE_PREFIX}${galleryId}`,
+    );
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((value): value is string => typeof value === "string")
+        : [],
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function persistDownloadedMediaIds(galleryId: string, ids: Set<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `${DOWNLOADED_STORAGE_PREFIX}${galleryId}`,
+      JSON.stringify([...ids]),
+    );
+  } catch {
+    // Navegador sem armazenamento disponível: mantém apenas em memória.
+  }
+}
+
 function HeartIcon({ filled }: { filled: boolean }) {
   return (
     <svg
@@ -89,8 +140,21 @@ function HeartIcon({ filled }: { filled: boolean }) {
   );
 }
 
-export function PrivateGallery({ galleryId }: { galleryId: string }) {
-  const [phase, setPhase] = useState<Phase>(galleryId ? "locked" : "not-found");
+export function PrivateGallery({
+  galleryId: initialGalleryId,
+  initialEventName,
+  onClose,
+  onOpened,
+}: {
+  galleryId?: string;
+  initialEventName?: string;
+  onClose?: () => void;
+  onOpened?: () => void;
+}) {
+  const router = useRouter();
+  const [galleryId, setGalleryId] = useState(initialGalleryId ?? "");
+  const [eventName, setEventName] = useState(initialEventName ?? "");
+  const [phase, setPhase] = useState<Phase>("locked");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
@@ -100,9 +164,16 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
+  const [phone, setPhone] = useState("");
+  const [cpfCnpj, setCpfCnpj] = useState("");
   const [clientEmail, setClientEmail] = useState("");
+  const [downloadedIds, setDownloadedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutResult, setCheckoutResult] =
@@ -110,14 +181,29 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const clientKeyRef = useRef<string | null>(null);
+  const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
+  const selectionAnchor = useRef<string | null>(null);
+  const [batchDownloading, setBatchDownloading] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
+
+  const showAccessDialog = phase === "locked" || phase === "unlocking";
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (showAccessDialog && dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  }, [showAccessDialog]);
+
+  function closeAccessDialog() {
+    if (onClose) onClose();
+    else router.replace("/galeria");
+  }
 
   const loadGallery = useCallback(
     async (
       pinToUse: string,
-      options: { keepSelection: boolean; silent?: boolean },
+      options: { keepSelection: boolean; silent?: boolean; openedGalleryId?: string },
     ) => {
       if (!options.silent) {
         setPhase("loading");
@@ -125,7 +211,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
       }
       try {
         const url = new URL("/api/galleries/details", window.location.origin);
-        url.searchParams.set("galleryId", galleryId);
+        url.searchParams.set("galleryId", options.openedGalleryId ?? galleryId);
         url.searchParams.set("limit", "100");
         const response = await fetch(url.toString(), {
           cache: "no-store",
@@ -154,27 +240,30 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
           throw new Error("Resposta inesperada ao carregar a galeria.");
         }
         const data = parsed.data;
+        while (data.nextCursor) {
+          url.searchParams.set("cursor", data.nextCursor);
+          const next = await fetch(url, { cache: "no-store", headers: { "x-gallery-pin": pinToUse } });
+          if (!next.ok) throw new Error("Não foi possível carregar as demais fotos do álbum.");
+          const page = getGalleryDetailsOutputSchema.parse(await next.json());
+          if (page.galleryId !== data.galleryId || page.nextCursor === data.nextCursor) {
+            throw new Error("Resposta de paginação inválida.");
+          }
+          data.items.push(...page.items);
+          data.nextCursor = page.nextCursor;
+        }
         setGallery(data);
         setUnlockedPin(pinToUse);
         setPinError(null);
         setRateLimitSeconds(null);
-        if (options.keepSelection) {
-          setSelectedIds((current) => {
-            const valid = new Set<string>();
-            for (const item of data.items) {
-              if (!item.paid && !item.includedInPackage && !item.reserved && current.has(item.photoId)) valid.add(item.photoId);
-            }
-            return valid;
-          });
-        } else {
-          setSelectedIds(
-            new Set(
-              data.items
-                .filter((item) => item.selected && !item.paid && !item.includedInPackage && !item.reserved)
-                .map((item) => item.photoId),
-            ),
-          );
-        }
+        selectionAnchor.current = null;
+        if (!options.keepSelection) setPage(1);
+        setDownloadedIds(readDownloadedMediaIds(data.galleryId));
+        setSelectedIds(current => new Set(
+          options.keepSelection
+            ? data.items.filter(item => isSelectable(item) && current.has(item.photoId))
+              .map(item => item.photoId)
+            : [],
+        ));
         if (!options.silent) setPhase("ready");
       } catch (error) {
         if (options.silent) return;
@@ -191,25 +280,22 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = pin.trim();
-    if (!PIN_PATTERN.test(trimmed)) {
-      setPinError("Digite o PIN de 4 a 6 dígitos enviado pelo estúdio.");
+    const parsedPin = galleryPinSchema.safeParse(pin);
+    if (!parsedPin.success) {
+      setPinError(parsedPin.error.issues[0]?.message ?? "PIN inválido.");
       return;
     }
     setPinError(null);
     setRateLimitSeconds(null);
-    if (!clientKeyRef.current) {
-      clientKeyRef.current = createKey(`gallery-${galleryId}`);
-    }
+    const target = initialGalleryId ? { galleryId: initialGalleryId } : { eventName };
     setPhase("unlocking");
     try {
       const response = await fetch("/api/galleries/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          galleryId,
-          pin: trimmed,
-          clientKey: clientKeyRef.current,
+          ...target,
+          pin: parsedPin.data,
         }),
       });
       const body: unknown = await response.json().catch(() => null);
@@ -240,8 +326,12 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
         setPhase("locked");
         return;
       }
-      setUnlockedPin(trimmed);
-      await loadGallery(trimmed, { keepSelection: false });
+      const openedGalleryId = parsed.data.galleryId;
+      setGalleryId(openedGalleryId);
+      setUnlockedPin(parsedPin.data);
+      setPin("");
+      onOpened?.();
+      await loadGallery(parsedPin.data, { keepSelection: false, openedGalleryId });
     } catch {
       setPinError(
         "Falha de conexão ao validar o PIN. Verifique sua internet e tente novamente.",
@@ -263,24 +353,73 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
     setRefreshing(false);
   }
 
-  function toggleSelection(photoId: string) {
-    const item = gallery?.items.find((photo) => photo.photoId === photoId);
-    if (!item || item.paid || item.includedInPackage || item.reserved) return;
+  function changeSelection(targets: GalleryDetailsPhoto[], select: boolean) {
     idempotencyKeyRef.current = null;
-    setCheckoutResult(null);
+    setCheckoutResult(current => current?.requiresPayment ? current : null);
     setCheckoutError(null);
-    setSelectedIds((current) => {
+    if (!select && filterMode === "selected" && targets.some(item => item.photoId === lightboxPhotoId)) {
+      setLightboxPhotoId(null);
+    }
+    setSelectedIds(current => {
       const next = new Set(current);
-      if (next.has(photoId)) next.delete(photoId);
-      else next.add(photoId);
+      for (const item of targets.filter(isSelectable)) {
+        if (select) next.add(item.photoId);
+        else next.delete(item.photoId);
+      }
       return next;
     });
+  }
+
+  function toggleSelection(photoId: string, shift: boolean) {
+    const target = filteredItems.find(item => item.photoId === photoId);
+    if (!target || !isSelectable(target)) return;
+    const visibleIds = visibleItems.map(item => item.photoId);
+    if (!shift || !visibleIds.includes(photoId)) {
+      changeSelection([target], !selectedIds.has(photoId));
+      selectionAnchor.current = photoId;
+      return;
+    }
+    const rangeIds = new Set(
+      selectionRangeOnPage(visibleIds, selectionAnchor.current, photoId),
+    );
+    const targets = visibleItems.filter(item => rangeIds.has(item.photoId));
+    changeSelection(targets, !selectedIds.has(photoId));
+    selectionAnchor.current = photoId;
+  }
+
+  function changeFilter(mode: FilterMode) {
+    selectionAnchor.current = null;
+    setLightboxPhotoId(null);
+    setPage(1);
+    setFilterMode(mode);
+  }
+
+  function changePage(next: number) {
+    selectionAnchor.current = null;
+    setLightboxPhotoId(null);
+    setPage(next);
+  }
+
+  function changePageSize(size: PageSize) {
+    selectionAnchor.current = null;
+    setLightboxPhotoId(null);
+    setPageSize(size);
+    setPage(1);
   }
 
   async function handleCheckout() {
     if (!gallery || !unlockedPin) return;
     if (selectedIds.size === 0) {
-      setCheckoutError("Selecione ao menos uma foto para finalizar.");
+      setCheckoutError("Selecione ao menos uma mídia para finalizar.");
+      return;
+    }
+    const paidCheckout = extraCount > 0;
+    if (paidCheckout && !quotePhoneSchema.safeParse(phone).success) {
+      setCheckoutError("Informe um telefone válido com DDD.");
+      return;
+    }
+    if (paidCheckout && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj)) {
+      setCheckoutError("Informe o CPF ou CNPJ do pagador para a cobrança.");
       return;
     }
     const email = clientEmail.trim();
@@ -303,6 +442,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
           photoIds: Array.from(selectedIds),
           idempotencyKey: idempotencyKeyRef.current,
           paymentMethod,
+          ...(paidCheckout ? { phone, cpfCnpj } : {}),
           ...(email ? { clientEmail: email } : {}),
         }),
       });
@@ -331,184 +471,154 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
     }
   }
 
-  async function handleDownload(photo: GalleryDetailsPhoto) {
-    if (!unlockedPin || (!photo.paid && !photo.includedInPackage)) return;
-    setDownloadingId(photo.photoId);
-    setDownloadError(null);
+  async function downloadMedia(photo: GalleryDetailsPhoto) {
+    if (!unlockedPin) throw new Error("Download indisponível.");
+    const response = await fetch("/api/galleries/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ galleryId, photoId: photo.photoId, pin: unlockedPin }),
+    });
+    const body: unknown = await response.json();
+    if (!response.ok) throw new Error(toErrorMessage(body, "Download indisponível."));
+    const { url } = requestOriginalDownloadOutputSchema.parse(body);
+    const file = await fetch(url, { cache: "no-store", credentials: "omit" });
+    if (!file.ok) throw new Error("Falha ao baixar o original.");
+    const objectUrl = URL.createObjectURL(await file.blob());
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = photo.fileName;
     try {
-      const response = await fetch("/api/galleries/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          galleryId,
-          photoId: photo.photoId,
-          pin: unlockedPin,
-        }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setDownloadError(
-          toErrorMessage(
-            body,
-            "Download indisponível. Confirme se o pagamento foi aprovado.",
-          ),
-        );
-        return;
-      }
-      const parsed = requestOriginalDownloadOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        setDownloadError("Resposta inesperada ao gerar o link de download.");
-        return;
-      }
-      const link = document.createElement("a");
-      link.href = parsed.data.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
       link.click();
-    } catch {
-      setDownloadError("Falha de conexão ao solicitar o download.");
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+  }
+
+  function markDownloaded(photoIds: string[]) {
+    if (photoIds.length === 0) return;
+    setDownloadedIds(current => {
+      const next = new Set(current);
+      for (const id of photoIds) next.add(id);
+      persistDownloadedMediaIds(galleryId, next);
+      return next;
+    });
+  }
+
+  async function handleDownload(photos: GalleryDetailsPhoto[], batch = false) {
+    setBatchDownloading(batch);
+    setDownloadError(null);
+    const failed: string[] = [];
+    const completed: string[] = [];
+    try {
+      for (const photo of photos) {
+        setDownloadingId(photo.photoId);
+        try {
+          await downloadMedia(photo);
+          completed.push(photo.photoId);
+        } catch {
+          failed.push(photo.fileName);
+        }
+      }
+      markDownloaded(completed);
+      if (failed.length) setDownloadError(`Falha no download: ${failed.join(", ")}. Tente novamente.`);
     } finally {
       setDownloadingId(null);
+      setBatchDownloading(false);
     }
   }
 
   const items = gallery?.items ?? [];
-  const lightboxPhoto =
-    lightboxIndex !== null ? (items[lightboxIndex] ?? null) : null;
+  const filteredItems = filterMode === "selected"
+    ? items.filter(item => selectedIds.has(item.photoId))
+    : items;
+  const paginatedItems = paginateItems(filteredItems, page, pageSize);
+  const visibleItems = paginatedItems.items;
+  const lightboxPhoto = filteredItems.find(item => item.photoId === lightboxPhotoId);
 
   function stepLightbox(delta: number) {
-    if (items.length === 0) return;
-    setLightboxIndex((current) =>
-      current === null ? null : (current + delta + items.length) % items.length,
-    );
+    setLightboxPhotoId(current => {
+      const index = filteredItems.findIndex(item => item.photoId === current);
+      if (index < 0) return null;
+      const count = filteredItems.length;
+      return filteredItems[(index + delta + count) % count]!.photoId;
+    });
   }
 
+  const handleLightboxKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape") setLightboxPhotoId(null);
+    if (event.key === "ArrowLeft") stepLightbox(-1);
+    if (event.key === "ArrowRight") stepLightbox(1);
+  });
+
+  const lightboxOpen = Boolean(lightboxPhoto);
   useEffect(() => {
-    if (lightboxIndex === null) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setLightboxIndex(null);
-      if (event.key === "ArrowLeft") {
-        setLightboxIndex((current) =>
-          current === null
-            ? null
-            : (current - 1 + items.length) % items.length,
-        );
-      }
-      if (event.key === "ArrowRight") {
-        setLightboxIndex((current) =>
-          current === null ? null : (current + 1) % items.length,
-        );
-      }
-    }
+    if (!lightboxOpen) return;
+    const onKey = (event: KeyboardEvent) => handleLightboxKey(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxIndex, items.length]);
+  }, [lightboxOpen]);
 
-  if (phase === "locked" || phase === "unlocking") {
+  if (showAccessDialog) {
     return (
-      <section className="grid min-h-[calc(100vh-80px)] grid-cols-1 lg:grid-cols-12">
-        <div className="relative flex flex-col justify-end overflow-hidden bg-primary p-6 text-on-primary md:p-12 lg:col-span-7">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-soft-highlight/10 blur-3xl"
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="gallery-pin-title"
+        className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-sm border border-border bg-surface p-6 text-on-surface backdrop:bg-on-surface/60 md:p-8"
+        onCancel={(event) => {
+          event.preventDefault();
+          closeAccessDialog();
+        }}
+      >
+        <h1 id="gallery-pin-title" className="font-headline text-headline-md">
+          Abrir álbum privado
+        </h1>
+        <form className="mt-4 flex flex-col gap-4" onSubmit={handleUnlock}>
+          {!initialGalleryId ? (
+            <Input
+              label="Nome completo do evento ou código da galeria"
+              name="eventName"
+              value={eventName}
+              onChange={(event) => setEventName(event.target.value)}
+              maxLength={128}
+              required
+            />
+          ) : null}
+          <Input
+            label="PIN de acesso"
+            name="pin"
+            type={showPin ? "text" : "password"}
+            inputMode="text"
+            autoComplete="one-time-code"
+            value={pin}
+            onChange={(event) => {
+              setPin(event.target.value);
+              setPinError(null);
+            }}
+            error={pinError ?? undefined}
+            hint="Digite o PIN enviados pelo estúdio."
           />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-32 right-0 size-96 rounded-full border border-secondary/30"
-          />
-          <div className="relative z-10 max-w-md rounded-sm border border-white/15 bg-primary-hover/80 p-6 backdrop-blur-sm">
-            <p className="font-label text-label-sm uppercase tracking-[0.2em] text-secondary">
-              Galeria privada
-            </p>
-            <h1 className="mt-2 font-display text-display-md-mobile text-on-primary md:text-display-md">
-              Suas fotos, com acesso protegido
-            </h1>
-            <p className="mt-3 font-body text-body-md text-on-primary/80">
-              Cada ensaio tem um PIN exclusivo enviado pelo estúdio. Aqui você
-              visualiza as prévias, seleciona suas favoritas e libera o download
-              em alta resolução.
-            </p>
+          {rateLimitSeconds ? (
+            <Alert tone="error" title="Muitas tentativas de PIN">
+              <p>Aguarde {Math.ceil(rateLimitSeconds / 60)} minuto(s) e tente novamente.</p>
+            </Alert>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setShowPin((value) => !value)}
+            className="min-h-11 self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {showPin ? "Ocultar PIN" : "Mostrar PIN"}
+          </button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={closeAccessDialog}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={phase === "unlocking"}>
+              Entrar no álbum
+            </Button>
           </div>
-        </div>
-
-        <div className="flex flex-col justify-center bg-surface px-5 py-12 md:px-12 lg:col-span-5 lg:px-14">
-          <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-            <div className="flex flex-col gap-2">
-              <span className="font-label text-label-md uppercase tracking-[0.2em] text-primary">
-                Área do cliente
-              </span>
-              <h2 className="font-display text-display-md-mobile text-on-surface md:text-display-md">
-                Acesse sua galeria
-              </h2>
-              <p className="font-body text-body-md text-on-surface-muted">
-                Insira o PIN recebido por e-mail para visualizar, selecionar suas
-                fotografias favoritas e liberar o download em alta resolução.
-              </p>
-            </div>
-
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={handleUnlock}
-              noValidate
-            >
-              <Input
-                label="PIN de acesso"
-                name="pin"
-                type={showPin ? "text" : "password"}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={pin}
-                onChange={(event) => {
-                  setPin(event.target.value.replace(/\D/g, ""));
-                  setPinError(null);
-                }}
-                placeholder="••••••"
-                error={pinError ?? undefined}
-                hint="O PIN de 4 a 6 dígitos está no e-mail de entrega enviado pelo estúdio."
-              />
-
-              {rateLimitSeconds ? (
-                <Alert tone="error" title="Muitas tentativas de PIN">
-                  <p>
-                    Por segurança, aguarde{" "}
-                    {Math.ceil(rateLimitSeconds / 60)} minuto(s) antes de tentar
-                    novamente.
-                  </p>
-                </Alert>
-              ) : null}
-
-              <button
-                type="button"
-                onClick={() => setShowPin((value) => !value)}
-                className="self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {showPin ? "Ocultar PIN" : "Mostrar PIN"}
-              </button>
-
-              <Button
-                type="submit"
-                size="lg"
-                fullWidth
-                loading={phase === "unlocking"}
-              >
-                {phase === "unlocking" ? "Validando PIN..." : "Entrar na galeria"}
-              </Button>
-            </form>
-
-            <p className="border-t border-border pt-4 font-body text-body-sm text-on-surface-muted">
-              Precisa recuperar seu PIN? Fale com o estúdio em{" "}
-              <a
-                href="mailto:contato@marianaolivas.com.br"
-                className="font-label text-label-md text-primary underline underline-offset-4"
-              >
-                contato@marianaolivas.com.br
-              </a>
-              .
-            </p>
-          </div>
-        </div>
-      </section>
+        </form>
+      </dialog>
     );
   }
 
@@ -537,9 +647,6 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
           </p>
           <div className="flex flex-wrap gap-3">
             <ButtonLink href="/galeria">Tentar outro código</ButtonLink>
-            <ButtonLink href="/loja" variant="secondary">
-              Ver loja de álbuns
-            </ButtonLink>
           </div>
         </Card>
       </section>
@@ -568,33 +675,25 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
   }
 
   const selectedCount = selectedIds.size;
+  const selectedVideos = gallery.items.filter(item => selectedIds.has(item.photoId) && item.mediaType === "VIDEO").length;
+  const selectedPhotos = selectedCount - selectedVideos;
   const includedPhotos = gallery.remainingIncludedPhotos;
-  const extraPhotos = Math.max(0, selectedCount - includedPhotos);
-  const extraAmountCents = extraPhotos * gallery.extraPhotoUnitPriceCents;
-  const progressPct =
-    includedPhotos > 0
-      ? Math.min(100, Math.round((selectedCount / includedPhotos) * 100))
-      : selectedCount > 0
-        ? 100
-        : 0;
-  const progressLabel =
-    includedPhotos > 0
-      ? selectedCount > includedPhotos
-        ? `${includedPhotos} inclusas + ${extraPhotos} extras`
-        : `${selectedCount} de ${includedPhotos} fotos inclusas`
-      : `${selectedCount} fotos selecionadas`;
-  const paidPhotos = items.filter((item) => item.paid || item.includedInPackage);
-  const filteredItems =
-    filterMode === "selected"
-      ? items.filter(
-          (item) => selectedIds.has(item.photoId) || item.paid || item.includedInPackage,
-        )
-      : items;
-
-  function openLightbox(photoId: string) {
-    const index = items.findIndex((item) => item.photoId === photoId);
-    if (index >= 0) setLightboxIndex(index);
-  }
+  const includedVideos = gallery.remainingIncludedVideos;
+  const extraPhotos = Math.max(0, selectedPhotos - includedPhotos);
+  const extraVideos = Math.max(0, selectedVideos - includedVideos);
+  const extraCount = extraPhotos + extraVideos;
+  const extraAmountCents = extraPhotos * gallery.photoPriceCents + extraVideos * gallery.videoPriceCents;
+  const quota = includedPhotos + includedVideos;
+  const progressPct = quota
+    ? Math.min(100, Math.round(((selectedCount - extraCount) / quota) * 100))
+    : 0;
+  const progressLabel = `Fotos: ${selectedPhotos} · Vídeos: ${selectedVideos}`;
+  const extrasLabel = extraCount ? `Extras: ${extraPhotos} foto(s) e ${extraVideos} vídeo(s)` : "Sem extras";
+  const downloadableItems = gallery.isPrivate && gallery.status === "DELIVERED"
+    ? gallery.items.filter(isAcquired)
+    : [];
+  const downloadableIds = new Set(downloadableItems.map(item => item.photoId));
+  const selectableItems = filteredItems.filter(isSelectable);
 
   return (
     <>
@@ -630,14 +729,14 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
             <div
               className={cn(
                 "flex items-center gap-1.5 rounded-sm border px-3 py-2 font-label text-label-md tabular-nums",
-                extraPhotos > 0
+                extraCount > 0
                   ? "border-primary bg-soft-highlight text-on-soft-highlight"
                   : "border-border bg-surface-subtle text-on-surface-muted",
               )}
             >
-              {extraPhotos > 0
-                ? `+${extraPhotos} fotos extras = ${formatCurrency(extraAmountCents)}`
-                : "Sem fotos extras"}
+              {extraCount > 0
+                ? `${extrasLabel} = ${formatCurrency(extraAmountCents)}`
+                : "Sem extras"}
             </div>
 
             <Button
@@ -658,16 +757,14 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
               Curadoria da galeria
             </h1>
             <p className="mt-1 font-body text-body-md text-on-surface-muted">
-              Toque no coração para selecionar suas favoritas.{" "}
-              {gallery.extraPhotoUnitPriceCents > 0
-                ? `Cada foto adicional além das ${includedPhotos} inclusas custa ${formatCurrency(gallery.extraPhotoUnitPriceCents)}.`
-                : "Consulte o estúdio sobre fotos adicionais."}
+              Escolha suas mídias livremente. Cota disponível: {includedPhotos} foto(s) e {includedVideos} vídeo(s).
+              {" "}Foto extra: {formatCurrency(gallery.photoPriceCents)}. Vídeo extra: {formatCurrency(gallery.videoPriceCents)}.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setFilterMode("all")}
+              onClick={() => changeFilter("all")}
               className={cn(
                 "min-h-[44px] rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200",
                 filterMode === "all"
@@ -679,7 +776,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
             </button>
             <button
               type="button"
-              onClick={() => setFilterMode("selected")}
+              onClick={() => changeFilter("selected")}
               className={cn(
                 "min-h-[44px] rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200",
                 filterMode === "selected"
@@ -687,20 +784,39 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                   : "border-border bg-surface text-on-surface-muted hover:border-primary",
               )}
             >
-              Selecionadas ({selectedCount + paidPhotos.length})
+              Selecionadas ({selectedCount})
             </button>
           </div>
         </div>
+
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <Button variant="secondary" disabled={!selectableItems.some(item => !selectedIds.has(item.photoId))}
+            onClick={() => { selectionAnchor.current = null; changeSelection(selectableItems, true); }}>Selecionar todas</Button>
+          <Button variant="secondary" disabled={!selectableItems.some(item => selectedIds.has(item.photoId))}
+            onClick={() => { selectionAnchor.current = null; changeSelection(selectableItems, false); }}>Desmarcar todas</Button>
+          <Button disabled={!downloadableItems.length || downloadingId !== null} loading={batchDownloading}
+            onClick={() => void handleDownload(downloadableItems, true)}>Download em lote ({downloadableItems.length})</Button>
+          <span className="font-body text-body-sm text-on-surface-muted">Use Shift + clique para selecionar um intervalo.</span>
+        </div>
+
+        {filteredItems.length > 0 ? (
+          <PaginationControls
+            page={paginatedItems.page}
+            totalPages={paginatedItems.totalPages}
+            totalItems={paginatedItems.totalItems}
+            pageSize={pageSize}
+            onPageChange={changePage}
+            onPageSizeChange={changePageSize}
+            itemLabel="mídia(s)"
+            className="mb-6 rounded-sm border border-border bg-surface px-4 py-3"
+          />
+        ) : null}
 
         {checkoutResult ? (
           checkoutResult.requiresPayment ? (
             <Card className="mb-6 flex flex-col gap-3 border-primary/30 bg-soft-highlight p-5">
               <div className="flex flex-wrap items-center gap-3">
-                <Badge tone={paidPhotos.length > 0 ? "primary" : "muted"}>
-                  {paidPhotos.length > 0
-                    ? "Pagamento confirmado"
-                    : "Pagamento pendente"}
-                </Badge>
+                <Badge tone="muted">Pedido registrado</Badge>
                 <span className="font-body text-body-sm text-on-surface-muted">
                   Pedido {checkoutResult.orderId}
                 </span>
@@ -709,9 +825,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                 </span>
               </div>
               <p className="font-body text-body-sm text-on-surface-muted">
-                {paidPhotos.length > 0
-                  ? "O download em alta resolução está liberado para as fotos confirmadas."
-                  : "O download em alta resolução será liberado somente após a confirmação do pagamento. Use o botão abaixo para atualizar o status."}
+                Atualize o status para consultar as mídias liberadas após o pagamento.
               </p>
               <div className="flex flex-wrap gap-3">
                 {checkoutResult.checkoutUrl ? (
@@ -737,7 +851,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
           ) : (
             <Alert tone="info" title="Seleção registrada" className="mb-6">
               <p>
-                Sua seleção de {checkoutResult.selectedPhotos} foto(s) está
+                Sua seleção de {checkoutResult.selectedPhotos + checkoutResult.selectedVideos} mídia(s) está
                 dentro do pacote contratado. Nenhuma cobrança adicional foi
                 gerada.
               </p>
@@ -762,7 +876,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setFilterMode("all")}
+                onClick={() => changeFilter("all")}
               >
                 Ver todas as fotos
               </Button>
@@ -770,8 +884,10 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {filteredItems.map((photo) => {
+            {visibleItems.map((photo) => {
               const selected = selectedIds.has(photo.photoId);
+              const downloaded = downloadedIds.has(photo.photoId);
+              const downloadable = downloadableIds.has(photo.photoId);
               return (
                 <article
                   key={photo.photoId}
@@ -786,7 +902,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                     {photo.previewUrl ? (
                       <button
                         type="button"
-                        onClick={() => openLightbox(photo.photoId)}
+                        onClick={() => setLightboxPhotoId(photo.photoId)}
                         aria-label={`Ampliar foto ${photo.fileName}`}
                         className="block size-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                       >
@@ -812,6 +928,11 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                         {photo.includedInPackage ? "Inclusa no pacote" : "Pago"}
                       </Badge>
                     ) : null}
+                    {downloaded ? (
+                      <Badge tone="primary" className="absolute right-2 top-2">
+                        Baixada
+                      </Badge>
+                    ) : null}
                   </div>
                   <div
                     className={cn(
@@ -829,13 +950,11 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                     >
                       {photo.fileName}
                     </span>
-                    {photo.paid || photo.includedInPackage ? (
+                    {downloadable ? (
                       <button
                         type="button"
-                        onClick={() => void handleDownload(photo)}
-                        disabled={
-                          downloadingId === photo.photoId
-                        }
+                        onClick={() => void handleDownload([photo])}
+                        disabled={downloadingId !== null}
                         className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-sm bg-primary px-2.5 py-1 font-label text-label-sm text-on-primary transition-colors duration-200 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {downloadingId === photo.photoId
@@ -845,9 +964,9 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => toggleSelection(photo.photoId)}
+                        onClick={event => toggleSelection(photo.photoId, event.shiftKey)}
                         aria-pressed={selected}
-                        disabled={photo.reserved}
+                        disabled={!isSelectable(photo)}
                         className={cn(
                           "inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200",
                           selected
@@ -897,14 +1016,12 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
 
             <div className="flex flex-col gap-2 rounded-sm border border-border bg-soft-highlight p-4">
               <div className="flex items-center justify-between gap-3 font-body text-body-sm text-on-soft-highlight">
-                <span>{includedPhotos} fotos inclusas disponíveis</span>
+                <span>Cota disponível: {includedPhotos} foto(s) e {includedVideos} vídeo(s)</span>
                 <span className="font-label text-label-md">Incluso</span>
               </div>
               <div className="flex items-center justify-between gap-3 border-t border-border pt-2 font-title text-title-md text-on-soft-highlight">
                 <span>
-                  {extraPhotos > 0
-                    ? `+${extraPhotos} fotos extras`
-                    : "Sem fotos extras"}
+                  {extrasLabel}
                 </span>
                 <span className="tabular-nums">
                   {formatCurrency(extraAmountCents)}
@@ -912,11 +1029,11 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
               </div>
               <div className="flex items-center justify-between gap-3 border-t border-border pt-2 font-body text-body-sm text-on-soft-highlight">
                 <span>Total selecionado</span>
-                <span className="tabular-nums">{selectedCount} foto(s)</span>
+                <span className="tabular-nums">{selectedCount} mídia(s)</span>
               </div>
             </div>
 
-            {extraPhotos > 0 ? (
+            {extraCount > 0 ? (
               <>
                 <fieldset className="flex flex-col gap-3">
                   <legend className="font-title text-title-md text-on-surface">
@@ -960,7 +1077,10 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
                   </div>
                 </fieldset>
 
-                <Input
+                <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
+                  <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
+                    value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
+                  <Input
                   label="E-mail para recibo (opcional)"
                   name="galleryClientEmail"
                   type="email"
@@ -990,12 +1110,12 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
             >
               {checkingOut
                 ? "Processando..."
-                : extraPhotos > 0
+                : extraCount > 0
                   ? `Pagar ${formatCurrency(extraAmountCents)} e liberar download`
                   : "Confirmar seleção"}
             </Button>
             <p className="font-body text-body-sm text-on-surface-muted">
-              {extraPhotos > 0
+              {extraCount > 0
                 ? "O download em alta resolução é liberado somente após a confirmação do pagamento."
                 : "Sua seleção está dentro do pacote contratado. Nenhuma cobrança adicional será gerada."}
             </p>
@@ -1015,10 +1135,10 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
               {lightboxPhoto.fileName}
             </span>
             <div className="flex items-center gap-2">
-              {!lightboxPhoto.paid && !lightboxPhoto.includedInPackage && !lightboxPhoto.reserved ? (
+              {isSelectable(lightboxPhoto) ? (
                 <button
                   type="button"
-                  onClick={() => toggleSelection(lightboxPhoto.photoId)}
+                  onClick={event => toggleSelection(lightboxPhoto.photoId, event.shiftKey)}
                   className={cn(
                     "inline-flex min-h-[44px] items-center gap-1.5 rounded-sm px-3 py-1.5 font-label text-label-md transition-colors duration-200",
                     selectedIds.has(lightboxPhoto.photoId)
@@ -1034,7 +1154,7 @@ export function PrivateGallery({ galleryId }: { galleryId: string }) {
               ) : null}
               <button
                 type="button"
-                onClick={() => setLightboxIndex(null)}
+                onClick={() => setLightboxPhotoId(null)}
                 aria-label="Fechar visualização"
                 className="inline-flex size-11 items-center justify-center rounded-sm bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight"
               >

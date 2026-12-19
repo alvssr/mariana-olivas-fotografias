@@ -2,19 +2,29 @@
 
 ## Resumo executivo
 
-Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, galerias privadas, loja de fotos e painel administrativo.
+Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, área do cliente para álbuns privados, loja de fotos de eventos públicos e painel administrativo. A descoberta unificada de álbuns em `/galeria` está prevista no ADR-0008 e ainda pendente de implementação.
 
 ## Principais funcionalidades
 
-- Cadastro de pedidos de orçamento com consentimento de privacidade e atualização de status.
-- Criação e aceite de propostas, com geração de cobrança do sinal.
-- Acesso a galerias privadas com PIN e limitação de tentativas.
-- Seleção de fotos, cálculo de extras e checkout idempotente.
-- Listagem e compra de fotos de eventos públicos.
+### Implementadas
+
+- Cadastro de pedidos de orçamento com consentimento de privacidade, validação de e-mail/telefone e atualização de status.
+- Criação, envio e aceite de propostas por identificador (`/proposta/[id]`), com geração de cobrança do sinal.
+- Acesso a álbuns privados com PIN exclusivamente numérico e limitação de tentativas.
+- Álbuns privados no modelo cota + excedente: seleção livre além da cota, cálculo automático da diferença e checkout idempotente.
+- Álbuns públicos de eventos com venda por valor unitário por foto; todas as imagens públicas e prévias ampliadas (lightbox) exibem marca d’água.
 - Upload em lote, geração de prévias com marca d’água e emissão de links temporários para originais.
 - Integração com webhooks de pagamento Asaas, verificação de autenticidade e processamento idempotente.
-- Dashboard financeiro em JSON ou CSV e anonimização de dados de clientes.
+- Dashboard financeiro em JSON ou CSV, com evolução da receita líquida dos últimos 6 meses, extrato filtrável por status, método e origem e exportação CSV da consulta filtrada; anonimização de dados de clientes.
 - Autorização JWT para operações administrativas.
+
+### Planejadas / pendentes (decisões normativas)
+
+- **Propostas por link opaco e versionamento (ADR-0009):** acesso por `/proposta/[token]` com token opaco, PIN alfanumérico separado, validade de 7 dias, revogação/regeneração, versionamento (`v1`, `v2`...) e auditoria de visualização/resposta integrada ao Kanban. O código atual ainda expõe a proposta por ID e não implementa esses fluxos.
+- **Descoberta unificada de álbuns (ADR-0008):** página única `/galeria` com busca por nome do evento, listando álbuns públicos e privados (estes com desbloqueio por modal de PIN) e tornando `/loja` alias/redirecionamento. Hoje `/galeria` atende apenas a área da galeria privada e `/loja` mantém a loja pública.
+- **Feedback pós-download e prova social (ADR-0010):** gatilho exclusivo de álbum privado após download, link único sem login em `/feedback/[token]` e moderação obrigatória no painel administrativo. Ainda não implementado.
+
+As regras normativas de álbuns, propostas/CRM, feedback, privacidade e fidelidade visual estão consolidadas em [`docs/RULES.md`](docs/RULES.md). Itens aprovados ainda não implementados estão marcados como pendentes; em caso de dúvida, o ADR específico prevalece.
 
 ## Stack tecnológica
 
@@ -57,7 +67,13 @@ src/
 
 `tests/` contém testes unitários, de integração HTTP e cenários de segurança, com fakes em memória para os fluxos que não dependem de serviços externos. As dependências concretas são montadas em `infrastructure/composition`; os casos de uso recebem portas da camada de aplicação. Valores monetários são persistidos em centavos inteiros. As decisões registradas estão em [`docs/adr/`](docs/adr/).
 
-`design/stitch/` mantém os [layouts de referência](design/stitch). Os componentes seguem o [sistema de design](docs/DESIGN_SYSTEM_STITCH.md).
+Decisões de negócio recentes:
+
+- [ADR-0008 — Semântica de álbuns, publicação e descoberta unificada](docs/adr/ADR-0008-semantica-de-albuns.md): status único `PUBLISHED`, álbuns públicos por foto com marca d’água, álbuns privados com cota + excedente e PIN numérico.
+- [ADR-0009 — Propostas versionadas, link seguro e CRM/Kanban](docs/adr/ADR-0009-propostas-versionadas-crm.md): `/proposta/[token]`, PIN alfanumérico separado, 7 dias, versionamento e auditoria.
+- [ADR-0010 — Feedback pós-download e prova social](docs/adr/ADR-0010-feedback-pos-download.md): gatilho exclusivo em álbum privado após download, link sem login e moderação obrigatória.
+
+`design/stitch/` mantém os [layouts de referência](design/stitch). Os componentes seguem o [sistema de design](docs/DESIGN_SYSTEM_STITCH.md) e a fidelidade visual obrigatória aos protótipos aprovados.
 
 ## Como executar localmente
 
@@ -85,20 +101,19 @@ Com PostgreSQL disponível, confirme que `DATABASE_URL` aponta para o banco de d
 ```sh
 DATABASE_URL="$(node --env-file=.env -p 'process.env.DATABASE_URL')"
 export DATABASE_URL
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_public_photo_rights_by_order.sql
+for migration in drizzle/*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration" || exit 1
+done
 ```
 
 No PowerShell:
 
 ```powershell
 $env:DATABASE_URL = node --env-file=.env -p "process.env.DATABASE_URL"
-psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_init.sql
-psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_public_download_token.sql
-psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_gallery_original_access.sql
-psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_public_photo_rights_by_order.sql
+foreach ($migration in (Get-ChildItem drizzle/*.sql | Sort-Object Name)) {
+  psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f $migration.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Falha ao aplicar $($migration.Name)" }
+}
 ```
 
 Execute `npm run seed` se quiser carregar os dados de demonstração. O [seed](src/infrastructure/db/seed.ts) preserva registros existentes e grava referências de mídia. Adicione os arquivos ao R2 para exercitar a entrega dos originais. Inicie o servidor com `npm run dev` e abra `http://localhost:3000`.
@@ -156,7 +171,7 @@ Envie JSON nas requisições POST e PATCH. Use parâmetros de consulta nas requi
 | `POST` | `/api/webhooks/payments` | Processar webhook Asaas autenticado. |
 | `POST` | `/api/admin/login` | Iniciar sessão administrativa. |
 | `POST` | `/api/admin/logout` | Apagar o cookie da sessão administrativa. |
-| `GET` | `/api/admin/dashboard` | Consultar dashboard ou exportar CSV (admin). |
+| `GET` | `/api/admin/dashboard` | Consultar dashboard (evolução mensal e extrato filtrável por `status`, `method` e `origin`) ou exportar CSV da consulta filtrada (admin). |
 | `GET` / `POST` | `/api/admin/galleries` | Listar ou criar galerias (admin). |
 | `POST` | `/api/admin/uploads` | Emitir URLs assinadas para upload em lote (admin). |
 | `POST` | `/api/admin/derivatives` | Gerar prévias com marca d’água (admin). |

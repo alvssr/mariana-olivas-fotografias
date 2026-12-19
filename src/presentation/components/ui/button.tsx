@@ -1,9 +1,9 @@
 import Link from "next/link";
-import type { ButtonHTMLAttributes, ComponentProps } from "react";
+import type { ComponentProps, ComponentPropsWithRef } from "react";
 import { cn } from "./cn";
 import { Spinner } from "./spinner";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const base =
@@ -14,6 +14,7 @@ const variants: Record<ButtonVariant, string> = {
   secondary:
     "border border-border bg-surface text-primary hover:border-primary hover:bg-soft-highlight",
   ghost: "bg-transparent text-primary hover:bg-soft-highlight",
+  danger: "border border-error bg-error text-on-error hover:bg-error/90",
 };
 
 const sizes: Record<ButtonSize, string> = {
@@ -22,7 +23,7 @@ const sizes: Record<ButtonSize, string> = {
   lg: "px-8 py-3.5 text-label-lg",
 };
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends ComponentPropsWithRef<"button"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
