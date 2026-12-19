@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "seed": "tsx src/infrastructure/db/seed.ts",
+    "db:reset": "tsx scripts/reset-database.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

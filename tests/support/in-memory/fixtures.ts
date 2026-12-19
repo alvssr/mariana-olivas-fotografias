@@ -6,6 +6,7 @@ import { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
+import { SiteContent } from "@/domain/entities/site-content";
 import { Testimonial } from "@/domain/entities/testimonial";
 import { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -169,6 +170,25 @@ export function aTestimonial(
     rating: 5,
     published: true,
     createdAt: FIXED_NOW,
+    ...overrides,
+  });
+}
+
+export function aSiteContent(
+  overrides: Partial<Parameters<typeof SiteContent.create>[0]> = {},
+): SiteContent {
+  return SiteContent.create({
+    heroImageUrl: "/api/media/site/uploads/hero.jpg",
+    heroImageAlt: "Casal sob luz dourada",
+    heroKicker: "São Paulo · Brasil",
+    heroTitle: "Título editorial do Hero",
+    heroDescription: "Descrição curta do Hero.",
+    heroPrimaryCtaLabel: "Solicitar orçamento",
+    heroSecondaryCtaLabel: "Explorar portfólio",
+    aboutImageUrl: "/api/media/site/uploads/sobre.jpg",
+    aboutImageAlt: "Retrato no estúdio",
+    aboutDescription: "Primeiro parágrafo do Sobre.\n\nSegundo parágrafo.",
+    updatedAt: FIXED_NOW,
     ...overrides,
   });
 }

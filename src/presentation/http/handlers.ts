@@ -243,6 +243,14 @@ export const deletePortfolioCollection = route(async (deps, request) => {
   );
 }, true);
 
+export const publicSiteContent = route(async (deps) =>
+  json(await new cases.GetPublicSiteContentUseCase(deps).execute()));
+
+export const adminSiteContent = route(async (deps) =>
+  json(await new cases.GetAdminSiteContentUseCase(deps).execute()), true);
+
+export const updateSiteContent = command(cases.UpdateSiteContentUseCase, true);
+
 export const adminTestimonials = route(async (deps) =>
   json(await new cases.ListAdminTestimonialsUseCase(deps).execute()), true);
 

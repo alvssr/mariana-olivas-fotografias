@@ -1,3 +1,5 @@
+import { DEFAULT_SITE_CONTENT } from "@/application/use-cases/site-content/site-content-defaults";
+
 export interface HomeCategory {
   name: string;
   filter: string;
@@ -8,14 +10,32 @@ export interface HomeCategory {
 }
 
 export const HERO_IMAGE = {
-  src: "https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1600&q=80",
-  alt: "Casal caminhando de mãos dadas em jardim sob luz dourada de fim de tarde",
+  src: DEFAULT_SITE_CONTENT.hero.imageUrl,
+  alt: DEFAULT_SITE_CONTENT.hero.imageAlt,
 };
 
 export const STUDIO_IMAGE = {
-  src: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=1200&q=80",
-  alt: "Retrato editorial em luz natural de janela",
+  src: DEFAULT_SITE_CONTENT.about.imageUrl,
+  alt: DEFAULT_SITE_CONTENT.about.imageAlt,
 };
+
+/**
+ * O otimizador do Next só aceita hosts configurados em `remotePatterns`.
+ * URLs customizadas escolhidas no admin são exibidas sem otimização para
+ * não quebrar a vitrine (evita dependência de configuração de host).
+ */
+export function shouldBypassImageOptimization(src: string): boolean {
+  if (src.startsWith("/api/media/")) return false;
+  try {
+    const hostname = new URL(src).hostname;
+    return (
+      hostname !== "images.unsplash.com" &&
+      hostname !== "lh3.googleusercontent.com"
+    );
+  } catch {
+    return true;
+  }
+}
 
 export const TESTIMONIAL_IMAGE = {
   src: "https://images.unsplash.com/photo-1529636798458-92182e662485?auto=format&fit=crop&w=1200&q=80",

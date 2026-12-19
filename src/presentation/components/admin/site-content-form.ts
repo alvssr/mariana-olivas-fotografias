@@ -1,0 +1,119 @@
+import type { SiteContentOutput } from "@/application/dtos/site-content";
+import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
+import { isValidContentImageUrl } from "./content-manager-helpers";
+
+export type SiteContentFormState = {
+  heroImageUrl: string;
+  heroImageAlt: string;
+  heroKicker: string;
+  heroTitle: string;
+  heroDescription: string;
+  heroPrimaryCtaLabel: string;
+  heroSecondaryCtaLabel: string;
+  aboutImageUrl: string;
+  aboutImageAlt: string;
+  aboutDescription: string;
+};
+
+export function siteContentFormFromContent(
+  content: SiteContentOutput,
+): SiteContentFormState {
+  return {
+    heroImageUrl: content.hero.imageUrl,
+    heroImageAlt: content.hero.imageAlt,
+    heroKicker: content.hero.kicker,
+    heroTitle: content.hero.title,
+    heroDescription: content.hero.description,
+    heroPrimaryCtaLabel: content.hero.primaryCtaLabel,
+    heroSecondaryCtaLabel: content.hero.secondaryCtaLabel,
+    aboutImageUrl: content.about.imageUrl,
+    aboutImageAlt: content.about.imageAlt,
+    aboutDescription: content.about.description,
+  };
+}
+
+function checkMax(
+  value: string,
+  max: number,
+  message: string,
+): string | null {
+  return value.length > max ? message : null;
+}
+
+export function validateSiteContentForm(values: SiteContentFormState) {
+  const heroImageUrl = values.heroImageUrl.trim();
+  if (heroImageUrl && !isValidContentImageUrl(heroImageUrl)) {
+    return { error: "A imagem do Hero é inválida." } as const;
+  }
+  const aboutImageUrl = values.aboutImageUrl.trim();
+  if (aboutImageUrl && !isValidContentImageUrl(aboutImageUrl)) {
+    return { error: "A imagem do Sobre é inválida." } as const;
+  }
+
+  const heroKicker = values.heroKicker.trim();
+  const heroTitle = values.heroTitle.trim();
+  const heroDescription = values.heroDescription.trim();
+  const heroImageAlt = values.heroImageAlt.trim();
+  const heroPrimaryCtaLabel = values.heroPrimaryCtaLabel.trim();
+  const heroSecondaryCtaLabel = values.heroSecondaryCtaLabel.trim();
+  const aboutImageAlt = values.aboutImageAlt.trim();
+  const aboutDescription = values.aboutDescription.trim();
+
+  const limitsError =
+    checkMax(
+      heroKicker,
+      SITE_CONTENT_LIMITS.heroKicker,
+      `A localização do Hero aceita até ${SITE_CONTENT_LIMITS.heroKicker} caracteres.`,
+    ) ??
+    checkMax(
+      heroTitle,
+      SITE_CONTENT_LIMITS.heroTitle,
+      `O título do Hero aceita até ${SITE_CONTENT_LIMITS.heroTitle} caracteres.`,
+    ) ??
+    checkMax(
+      heroDescription,
+      SITE_CONTENT_LIMITS.heroDescription,
+      `A descrição do Hero aceita até ${SITE_CONTENT_LIMITS.heroDescription} caracteres.`,
+    ) ??
+    checkMax(
+      heroImageAlt,
+      SITE_CONTENT_LIMITS.imageAlt,
+      `O texto alternativo do Hero aceita até ${SITE_CONTENT_LIMITS.imageAlt} caracteres.`,
+    ) ??
+    checkMax(
+      heroPrimaryCtaLabel,
+      SITE_CONTENT_LIMITS.ctaLabel,
+      `O rótulo do CTA principal aceita até ${SITE_CONTENT_LIMITS.ctaLabel} caracteres.`,
+    ) ??
+    checkMax(
+      heroSecondaryCtaLabel,
+      SITE_CONTENT_LIMITS.ctaLabel,
+      `O rótulo do CTA secundário aceita até ${SITE_CONTENT_LIMITS.ctaLabel} caracteres.`,
+    ) ??
+    checkMax(
+      aboutImageAlt,
+      SITE_CONTENT_LIMITS.imageAlt,
+      `O texto alternativo do Sobre aceita até ${SITE_CONTENT_LIMITS.imageAlt} caracteres.`,
+    ) ??
+    checkMax(
+      aboutDescription,
+      SITE_CONTENT_LIMITS.aboutDescription,
+      `A descrição do Sobre aceita até ${SITE_CONTENT_LIMITS.aboutDescription} caracteres.`,
+    );
+  if (limitsError) return { error: limitsError } as const;
+
+  return {
+    payload: {
+      heroImageUrl: heroImageUrl || null,
+      heroImageAlt,
+      heroKicker,
+      heroTitle,
+      heroDescription,
+      heroPrimaryCtaLabel,
+      heroSecondaryCtaLabel,
+      aboutImageUrl: aboutImageUrl || null,
+      aboutImageAlt,
+      aboutDescription,
+    },
+  } as const;
+}

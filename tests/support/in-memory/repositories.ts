@@ -5,6 +5,7 @@ import type { PortfolioCollection } from "@/domain/entities/portfolio-collection
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
+import type { SiteContent } from "@/domain/entities/site-content";
 import type { Testimonial } from "@/domain/entities/testimonial";
 import type { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -32,6 +33,7 @@ import type {
 } from "@/application/ports/portfolio.repository";
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
+import type { SiteContentRepository } from "@/application/ports/site-content.repository";
 import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type {
   MonthlyRefundTotals,
@@ -810,6 +812,36 @@ export class InMemoryTestimonialRepository implements TestimonialRepository {
   }
 }
 
+export class InMemorySiteContentRepository
+  implements SiteContentRepository, Snapshotable
+{
+  private item: SiteContent | null = null;
+
+  async get(): Promise<SiteContent | null> {
+    return this.item;
+  }
+
+  async save(content: SiteContent): Promise<void> {
+    this.item = content;
+  }
+
+  seed(content: SiteContent): void {
+    this.item = content;
+  }
+
+  clear(): void {
+    this.item = null;
+  }
+
+  snapshot(): Map<string, unknown> {
+    return new Map([["site", this.item]]);
+  }
+
+  restore(state: Map<string, unknown>): void {
+    this.item = (state.get("site") as SiteContent | null | undefined) ?? null;
+  }
+}
+
 export interface InMemoryRepositories {
   quoteRequests: InMemoryQuoteRequestRepository;
   proposals: InMemoryProposalRepository;
@@ -820,6 +852,7 @@ export interface InMemoryRepositories {
   portfolio: InMemoryPortfolioRepository;
   portfolioCollections: InMemoryPortfolioCollectionRepository;
   testimonials: InMemoryTestimonialRepository;
+  siteContent: InMemorySiteContentRepository;
   idempotency: InMemoryIdempotencyStore;
 }
 
@@ -835,6 +868,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     portfolio: new InMemoryPortfolioRepository(),
     portfolioCollections: new InMemoryPortfolioCollectionRepository(),
     testimonials: new InMemoryTestimonialRepository(),
+    siteContent: new InMemorySiteContentRepository(),
     idempotency: new InMemoryIdempotencyStore(),
   };
 }

@@ -315,6 +315,26 @@ export const testimonials = pgTable(
   ],
 );
 
+export const siteContent = pgTable("site_content", {
+  id: text("id").primaryKey(),
+  heroImageUrl: text("hero_image_url"),
+  heroImageAlt: text("hero_image_alt").notNull().default(""),
+  heroKicker: text("hero_kicker").notNull().default(""),
+  heroTitle: text("hero_title").notNull().default(""),
+  heroDescription: text("hero_description").notNull().default(""),
+  heroPrimaryCtaLabel: text("hero_primary_cta_label").notNull().default(""),
+  heroSecondaryCtaLabel: text("hero_secondary_cta_label")
+    .notNull()
+    .default(""),
+  aboutImageUrl: text("about_image_url"),
+  aboutImageAlt: text("about_image_alt").notNull().default(""),
+  aboutDescription: text("about_description").notNull().default(""),
+  updatedAt: timestamp("updated_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
+});
+
 export type QuoteRequestRow = typeof quoteRequests.$inferSelect;
 export type ProposalRow = typeof proposals.$inferSelect;
 export type GalleryRow = typeof galleries.$inferSelect;
@@ -326,3 +346,4 @@ export type WebhookEventRow = typeof webhookEvents.$inferSelect;
 export type PortfolioCollectionRow = typeof portfolioCollections.$inferSelect;
 export type PortfolioItemRow = typeof portfolioItems.$inferSelect;
 export type TestimonialRow = typeof testimonials.$inferSelect;
+export type SiteContentRow = typeof siteContent.$inferSelect;

@@ -1,4 +1,4 @@
-const PUBLIC_MEDIA_PREFIXES = ["portfolio/", "testimonials/"] as const;
+const PUBLIC_MEDIA_PREFIXES = ["portfolio/", "testimonials/", "site/"] as const;
 const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 /**

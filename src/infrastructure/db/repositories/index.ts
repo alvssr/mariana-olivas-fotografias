@@ -1,3 +1,4 @@
+export { DrizzleSiteContentRepository } from "./site-content.repository";
 export {
   DrizzlePortfolioCollectionRepository,
   DrizzlePortfolioRepository,

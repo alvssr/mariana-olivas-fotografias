@@ -1,0 +1,47 @@
+# ADR-0012 — Conteúdo Editorial da Vitrine e Reset Seguro do Banco
+
+- **Status:** Aprovado
+- **Data:** 2026-12-19
+- **Relacionados:** ADR-0001, ADR-0002, ADR-0011
+
+## Contexto
+
+A fotógrafa precisa ajustar o bloco Hero (imagem, localização, título, descrição curta e rótulos dos CTAs) e a seção Sobre (foto e descrição) da página inicial sem depender de alterações de código. Ao mesmo tempo, o ambiente de desenvolvimento necessita de um comando reproduzível para limpar dados de negócio e conteúdo entre ciclos de teste, sem apagar schema ou migrations e sem risco de execução acidental contra produção.
+
+## Decisão
+
+### 1. Conteúdo editorial em registro único (`site_content`)
+
+- Nova tabela `site_content` (singleton `id = 'site'`) criada pela migration `drizzle/0009_site_content.sql`.
+- A entidade de domínio `SiteContent` normaliza limites e textos; campos vazios representam "usar o fallback padrão".
+- A camada de aplicação define `DEFAULT_SITE_CONTENT` com os valores atuais da vitrine e resolve campo a campo (`resolveSiteContent`), garantindo que a home nunca fique vazia antes da primeira edição.
+- Casos de uso: `GetPublicSiteContentUseCase` (`GET /api/site-content`), `GetAdminSiteContentUseCase` e `UpdateSiteContentUseCase` (`GET`/`PATCH /api/admin/site-content`, protegidos por autenticação administrativa).
+- O painel administrativo ganha `/admin/conteudo` (`SiteContentManager`), com upload de imagens ou colagem de URL. O upload usa os escopos `hero` e `about`, gravados sob o prefixo público `site/uploads/` no bucket privado; a entrega ocorre pelo `/api/media/[...key]`, com allowlist restrita a prefixos públicos (`portfolio/`, `testimonials/`, `site/`).
+- A home passa a renderizar dinamicamente o conteúdo persistido (com `Suspense` e fallback para os padrões em caso de indisponibilidade do banco). URLs externas fora dos `remotePatterns` configurados são exibidas sem otimização do Next, evitando quebra por host não configurado.
+
+### 2. Reset seguro do banco (`npm run db:reset`)
+
+- Script `scripts/reset-database.ts` executa `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` apenas nas tabelas de negócio/conteúdo, preservando schema, constraints e histórico de migrations.
+- Exige `--yes` explícito; sem a flag, nada é executado.
+- Bloqueia quando `NODE_ENV`, `VERCEL_ENV` ou `APP_ENV` indiquem produção, ou quando host/nome do banco contenham `prod`/`production`/`producao`. URL ausente, inválida ou de outro protocolo também é bloqueada. A flag consciente `--allow-prod` libera manualmente o bloqueio de produção.
+- A `DATABASE_URL` é lida exclusivamente do ambiente e nunca impressa em logs.
+
+## Embasamento teórico e científico
+
+- **Clean Architecture / Separation of Concerns** (Martin, 2017; Parnas, 1972): domínio puro, casos de uso orquestrando portas e infraestrutura Drizzle/Postgres implementando os repositórios.
+- **Privacy by Design** (Cavoukian) e **Complete Mediation** (Saltzer & Schroeder, 1975; OWASP API1): conteúdo administrativo protegido por autenticação; uploads e mídia pública restritos por allowlist de prefixos, sem expor originais privados.
+- **Fail-safe defaults** (Saltzer & Schroeder, 1975): reset exige confirmação explícita e trata URL inválida ou ambiente de produção como bloqueio por padrão.
+- **Idempotência e integridade transacional** (Kleppmann, *Designing Data-Intensive Applications*): upsert no singleton e `TRUNCATE` único com `CASCADE` para manter consistência referencial.
+
+## Referência open-source e mercado
+
+- Drizzle ORM (`pgTable`, `onConflictDoUpdate`), PostgreSQL `TRUNCATE ... RESTART IDENTITY CASCADE`, Zod e Next.js App Router já adotados no projeto.
+- Padrão editorial de conteúdo singleton com fallback é comum em CMSs headless e painéis de estúdios fotográficos; o comando de reset segue o princípio de scripts destrutivos protegidos por flag explícita e checagem de ambiente.
+
+## Consequências e trade-offs
+
+- (+) A fotógrafa atualiza Hero e Sobre sem deploy; a home mantém os textos atuais como fallback.
+- (+) O reset é reproduzível e seguro contra execução acidental em produção.
+- (−) A home passa a consultar o banco a cada requisição (aceitável para o volume single-tenant e necessário para refletir edições imediatamente).
+- (−) Imagens externas fora dos `remotePatterns` não recebem otimização automática do Next.
+- (−) Novas tabelas de negócio devem ser adicionadas manualmente à lista `BUSINESS_TABLES` do script de reset.

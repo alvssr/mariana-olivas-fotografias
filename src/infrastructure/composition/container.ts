@@ -13,6 +13,7 @@ import type { PortfolioRepository } from "@/application/ports/portfolio.reposito
 import type { ProposalRepository } from "@/application/ports/proposal.repository";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
+import type { SiteContentRepository } from "@/application/ports/site-content.repository";
 import type { StoragePort } from "@/application/ports/storage.port";
 import type { TestimonialRepository } from "@/application/ports/testimonial.repository";
 import type { TransactionRepository } from "@/application/ports/transaction.repository";
@@ -33,6 +34,7 @@ import {
   DrizzleTransactionRepository,
   DrizzleUnitOfWork,
   DrizzleWebhookEventRepository,
+  DrizzleSiteContentRepository,
 } from "@/infrastructure/db/repositories";
 import { AsaasPaymentGateway } from "@/infrastructure/payments/asaas-payment-gateway";
 import {
@@ -56,6 +58,7 @@ export interface AppContainer {
   portfolio: PortfolioRepository;
   portfolioCollections: PortfolioCollectionRepository;
   testimonials: TestimonialRepository;
+  siteContent: SiteContentRepository;
   unitOfWork: UnitOfWorkPort;
   payments: PaymentGatewayPort;
   storage: StoragePort;
@@ -104,6 +107,7 @@ export function createContainer(env: Env): AppContainer {
     portfolio: new DrizzlePortfolioRepository(db),
     portfolioCollections: new DrizzlePortfolioCollectionRepository(db),
     testimonials: new DrizzleTestimonialRepository(db),
+    siteContent: new DrizzleSiteContentRepository(db),
     unitOfWork: new DrizzleUnitOfWork(db),
     payments: new AsaasPaymentGateway(env),
     storage,

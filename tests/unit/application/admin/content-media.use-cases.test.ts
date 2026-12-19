@@ -239,6 +239,12 @@ describe("upload de imagens editoriais", () => {
     });
     expect(output.uploads[0]?.key).toMatch(/^testimonials\/uploads\//);
 
+    const siteUpload = await upload.execute({
+      scope: "hero",
+      files: [{ fileName: "hero.jpg", contentType: "image/jpeg" }],
+    });
+    expect(siteUpload.uploads[0]?.key).toMatch(/^site\/uploads\//);
+
     await expect(
       upload.execute({
         scope: "portfolio",

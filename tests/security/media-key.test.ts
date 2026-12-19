@@ -9,6 +9,9 @@ describe("resolvePublicMediaKey", () => {
     expect(
       resolvePublicMediaKey(["testimonials", "uploads", "ref.webp"]),
     ).toBe("testimonials/uploads/ref.webp");
+    expect(
+      resolvePublicMediaKey(["site", "uploads", "hero.jpg"]),
+    ).toBe("site/uploads/hero.jpg");
   });
 
   it("bloqueia galerias privadas, path traversal e segmentos inválidos", () => {

@@ -6,6 +6,7 @@ import { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import { PortfolioItem } from "@/domain/entities/portfolio-item";
 import { Proposal, ProposalItem } from "@/domain/entities/proposal";
 import { QuoteRequest } from "@/domain/entities/quote-request";
+import { SiteContent } from "@/domain/entities/site-content";
 import { Testimonial } from "@/domain/entities/testimonial";
 import { Transaction } from "@/domain/entities/transaction";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -30,6 +31,7 @@ import type {
   PortfolioItemRow,
   ProposalRow,
   QuoteRequestRow,
+  SiteContentRow,
   TestimonialRow,
   TransactionRow,
   WebhookEventRow,
@@ -441,5 +443,39 @@ export function testimonialFromRow(row: TestimonialRow): Testimonial {
     published: row.published,
     sortOrder: row.sortOrder,
     createdAt: row.createdAt,
+  });
+}
+
+export function siteContentToRow(content: SiteContent): SiteContentRow {
+  return {
+    id: content.id,
+    heroImageUrl: content.heroImageUrl,
+    heroImageAlt: content.heroImageAlt,
+    heroKicker: content.heroKicker,
+    heroTitle: content.heroTitle,
+    heroDescription: content.heroDescription,
+    heroPrimaryCtaLabel: content.heroPrimaryCtaLabel,
+    heroSecondaryCtaLabel: content.heroSecondaryCtaLabel,
+    aboutImageUrl: content.aboutImageUrl,
+    aboutImageAlt: content.aboutImageAlt,
+    aboutDescription: content.aboutDescription,
+    updatedAt: content.updatedAt,
+  };
+}
+
+export function siteContentFromRow(row: SiteContentRow): SiteContent {
+  return SiteContent.create({
+    id: row.id,
+    heroImageUrl: row.heroImageUrl ?? null,
+    heroImageAlt: row.heroImageAlt,
+    heroKicker: row.heroKicker,
+    heroTitle: row.heroTitle,
+    heroDescription: row.heroDescription,
+    heroPrimaryCtaLabel: row.heroPrimaryCtaLabel,
+    heroSecondaryCtaLabel: row.heroSecondaryCtaLabel,
+    aboutImageUrl: row.aboutImageUrl ?? null,
+    aboutImageAlt: row.aboutImageAlt,
+    aboutDescription: row.aboutDescription,
+    updatedAt: row.updatedAt,
   });
 }

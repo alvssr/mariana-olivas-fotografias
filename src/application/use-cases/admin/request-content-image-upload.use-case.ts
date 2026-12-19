@@ -40,7 +40,11 @@ export class RequestContentImageUploadUseCase {
     const input = requestContentImageUploadInputSchema.parse(rawInput);
     const idFactory = this.deps.idFactory ?? generateId;
     const prefix =
-      input.scope === "testimonial" ? "testimonials" : "portfolio";
+      input.scope === "testimonial"
+        ? "testimonials"
+        : input.scope === "hero" || input.scope === "about"
+          ? "site"
+          : "portfolio";
     const uploads: RequestContentImageUploadOutput["uploads"] = [];
 
     for (const file of input.files) {

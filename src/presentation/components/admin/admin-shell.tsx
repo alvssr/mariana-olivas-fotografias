@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: "/admin/galerias", label: "Gestão de Galerias" },
   { href: "/admin/portfolio", label: "Portfólio" },
   { href: "/admin/depoimentos", label: "Depoimentos" },
+  { href: "/admin/conteudo", label: "Sobre e Hero" },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {

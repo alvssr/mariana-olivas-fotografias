@@ -221,6 +221,8 @@ export const contentImageUploadScopeSchema = z.enum([
   "portfolio",
   "collection",
   "testimonial",
+  "hero",
+  "about",
 ]);
 
 export type ContentImageUploadScope = z.infer<

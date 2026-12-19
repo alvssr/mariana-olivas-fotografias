@@ -1,0 +1,429 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import { useRouter } from "next/navigation";
+import type { SiteContentOutput } from "@/application/dtos/site-content";
+import { Alert } from "../ui/alert";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
+import { Textarea } from "../ui/textarea";
+import {
+  siteContentFormFromContent,
+  validateSiteContentForm,
+  type SiteContentFormState,
+} from "./site-content-form";
+import {
+  ContentUploadError,
+  isValidContentImageFile,
+  uploadContentImages,
+  validateContentImageFiles,
+} from "./content-upload";
+
+const EMPTY_FORM: SiteContentFormState = {
+  heroImageUrl: "",
+  heroImageAlt: "",
+  heroKicker: "",
+  heroTitle: "",
+  heroDescription: "",
+  heroPrimaryCtaLabel: "",
+  heroSecondaryCtaLabel: "",
+  aboutImageUrl: "",
+  aboutImageAlt: "",
+  aboutDescription: "",
+};
+
+async function errorMessage(response: Response, fallback: string) {
+  const payload = (await response.json().catch(() => null)) as {
+    message?: string;
+  } | null;
+  return payload?.message ?? fallback;
+}
+
+type UploadField = "heroImageUrl" | "aboutImageUrl";
+
+export function SiteContentManager() {
+  const router = useRouter();
+  const [form, setForm] = useState<SiteContentFormState>(EMPTY_FORM);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploadingField, setUploadingField] = useState<UploadField | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const busy = saving || uploadingField !== null;
+
+  const handleUnauthorized = useCallback(() => {
+    router.replace("/admin/login");
+    router.refresh();
+  }, [router]);
+
+  const fetchContent = useCallback(async () => {
+    const response = await fetch("/api/admin/site-content", {
+      cache: "no-store",
+    });
+    if (response.status === 401) {
+      handleUnauthorized();
+      return null;
+    }
+    if (!response.ok) {
+      throw new Error(
+        await errorMessage(
+          response,
+          "Não foi possível carregar o conteúdo da vitrine.",
+        ),
+      );
+    }
+    return (await response.json()) as SiteContentOutput;
+  }, [handleUnauthorized]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadInitial() {
+      try {
+        const content = await fetchContent();
+        if (!active) return;
+        if (content) setForm(siteContentFormFromContent(content));
+        setLoading(false);
+      } catch (cause) {
+        if (!active) return;
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Falha de conexão ao carregar o conteúdo da vitrine.",
+        );
+        setLoading(false);
+      }
+    }
+    void loadInitial();
+    return () => {
+      active = false;
+    };
+  }, [fetchContent]);
+
+  function updateField<K extends keyof SiteContentFormState>(
+    field: K,
+    value: SiteContentFormState[K],
+  ) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  async function handleImageUpload(
+    event: ChangeEvent<HTMLInputElement>,
+    scope: "hero" | "about",
+    field: UploadField,
+  ) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (files.length === 0) return;
+    const rejected = validateContentImageFiles(files);
+    if (rejected.length > 0) {
+      setError(`Arquivos ignorados: ${rejected.join(", ")}.`);
+    } else {
+      setError(null);
+    }
+    const file = files.filter(isValidContentImageFile)[0];
+    if (!file) return;
+    setNotice(null);
+    setUploadingField(field);
+    try {
+      const urls = await uploadContentImages(scope, [file]);
+      if (urls[0]) updateField(field, urls[0]);
+    } catch (cause) {
+      if (cause instanceof ContentUploadError && cause.status === 401) {
+        handleUnauthorized();
+      } else {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Não foi possível enviar a imagem.",
+        );
+      }
+    } finally {
+      setUploadingField(null);
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validated = validateSiteContentForm(form);
+    if (!("payload" in validated)) {
+      setError(validated.error);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/admin/site-content", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(validated.payload),
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          await errorMessage(
+            response,
+            "Não foi possível salvar o conteúdo da vitrine.",
+          ),
+        );
+        return;
+      }
+      const saved = (await response.json()) as SiteContentOutput;
+      setForm(siteContentFormFromContent(saved));
+      setNotice("Conteúdo da vitrine atualizado.");
+    } catch {
+      setError("Falha de conexão ao salvar o conteúdo da vitrine.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[1320px] p-5 md:p-8">
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      {notice ? <Alert tone="info">{notice}</Alert> : null}
+
+      {loading ? (
+        <div className="flex items-center gap-3 font-body text-body-md text-on-surface-muted">
+          <Spinner />
+          Carregando conteúdo da vitrine...
+        </div>
+      ) : (
+        <form className="flex flex-col gap-gutter-xl" onSubmit={save}>
+          <fieldset disabled={busy} className="flex flex-col gap-gutter-xl">
+            <Card className="flex flex-col gap-gutter-md p-gutter-lg">
+              <header className="border-b border-border pb-gutter-md">
+                <h2 className="font-title text-title-md text-on-surface">
+                  Bloco Hero
+                </h2>
+                <p className="font-body text-body-sm text-on-surface-muted">
+                  Imagem e textos do topo da vitrine. Campos em branco usam os
+                  valores atuais do estúdio.
+                </p>
+              </header>
+
+              <div className="grid grid-cols-1 gap-gutter-md lg:grid-cols-12">
+                <div className="flex flex-col gap-3 lg:col-span-4">
+                  <span className="font-sans text-label-md text-on-surface">
+                    Imagem do Hero
+                  </span>
+                  <div className="relative aspect-[4/3] overflow-hidden rounded-sm border border-border bg-surface-subtle">
+                    {form.heroImageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={form.heroImageUrl}
+                        alt="Prévia da imagem do Hero"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center font-body text-body-sm text-on-surface-muted">
+                        Sem imagem
+                      </div>
+                    )}
+                  </div>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-sans text-label-md text-on-surface">
+                      Enviar imagem
+                    </span>
+                    <input
+                      type="file"
+                      name="hero-image-upload"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) =>
+                        void handleImageUpload(event, "hero", "heroImageUrl")
+                      }
+                      className="min-h-11 w-full cursor-pointer rounded-sm border border-border bg-surface px-3 py-2 font-sans text-body-sm text-on-surface-muted file:mr-3 file:rounded-sm file:border-0 file:bg-soft-highlight file:px-3 file:py-2 file:font-sans file:text-label-md file:text-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </label>
+                  {uploadingField === "heroImageUrl" ? (
+                    <div className="flex items-center gap-2 font-body text-body-sm text-on-surface-muted">
+                      <Spinner />
+                      Enviando imagem...
+                    </div>
+                  ) : null}
+                  <Input
+                    label="URL da imagem"
+                    name="hero-image-url"
+                    value={form.heroImageUrl}
+                    onChange={(event) =>
+                      updateField("heroImageUrl", event.target.value)
+                    }
+                    placeholder="https://... ou /api/media/site/..."
+                    hint="Use o upload ou cole uma URL http(s)."
+                  />
+                  <Input
+                    label="Texto alternativo da imagem"
+                    name="hero-image-alt"
+                    value={form.heroImageAlt}
+                    onChange={(event) =>
+                      updateField("heroImageAlt", event.target.value)
+                    }
+                    placeholder="Descrição acessível da foto"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-gutter-md lg:col-span-8">
+                  <Input
+                    label="Kicker / localização"
+                    name="hero-kicker"
+                    value={form.heroKicker}
+                    onChange={(event) =>
+                      updateField("heroKicker", event.target.value)
+                    }
+                    placeholder="São Paulo · Atendimento em todo o Brasil"
+                  />
+                  <Input
+                    label="Título principal"
+                    name="hero-title"
+                    value={form.heroTitle}
+                    onChange={(event) =>
+                      updateField("heroTitle", event.target.value)
+                    }
+                    placeholder="Fotografia autoral para histórias..."
+                  />
+                  <Textarea
+                    label="Descrição curta"
+                    name="hero-description"
+                    value={form.heroDescription}
+                    onChange={(event) =>
+                      updateField("heroDescription", event.target.value)
+                    }
+                    placeholder="Casamentos intimistas, gestações, famílias..."
+                  />
+                  <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2">
+                    <Input
+                      label="Rótulo do CTA principal"
+                      name="hero-primary-cta-label"
+                      value={form.heroPrimaryCtaLabel}
+                      onChange={(event) =>
+                        updateField("heroPrimaryCtaLabel", event.target.value)
+                      }
+                      placeholder="Solicitar orçamento"
+                    />
+                    <Input
+                      label="Rótulo do CTA secundário"
+                      name="hero-secondary-cta-label"
+                      value={form.heroSecondaryCtaLabel}
+                      onChange={(event) =>
+                        updateField("heroSecondaryCtaLabel", event.target.value)
+                      }
+                      placeholder="Explorar portfólio"
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card className="flex flex-col gap-gutter-md p-gutter-lg">
+              <header className="border-b border-border pb-gutter-md">
+                <h2 className="font-title text-title-md text-on-surface">
+                  Seção Sobre
+                </h2>
+                <p className="font-body text-body-sm text-on-surface-muted">
+                  Foto e descrição exibidas em &ldquo;Sobre o estúdio&rdquo; na
+                  página inicial. Separe parágrafos com uma linha em branco.
+                </p>
+              </header>
+
+              <div className="grid grid-cols-1 gap-gutter-md lg:grid-cols-12">
+                <div className="flex flex-col gap-3 lg:col-span-4">
+                  <span className="font-sans text-label-md text-on-surface">
+                    Foto do Sobre
+                  </span>
+                  <div className="relative aspect-[4/5] overflow-hidden rounded-sm border border-border bg-surface-subtle">
+                    {form.aboutImageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={form.aboutImageUrl}
+                        alt="Prévia da imagem do Sobre"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center font-body text-body-sm text-on-surface-muted">
+                        Sem imagem
+                      </div>
+                    )}
+                  </div>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-sans text-label-md text-on-surface">
+                      Enviar imagem
+                    </span>
+                    <input
+                      type="file"
+                      name="about-image-upload"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) =>
+                        void handleImageUpload(event, "about", "aboutImageUrl")
+                      }
+                      className="min-h-11 w-full cursor-pointer rounded-sm border border-border bg-surface px-3 py-2 font-sans text-body-sm text-on-surface-muted file:mr-3 file:rounded-sm file:border-0 file:bg-soft-highlight file:px-3 file:py-2 file:font-sans file:text-label-md file:text-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </label>
+                  {uploadingField === "aboutImageUrl" ? (
+                    <div className="flex items-center gap-2 font-body text-body-sm text-on-surface-muted">
+                      <Spinner />
+                      Enviando imagem...
+                    </div>
+                  ) : null}
+                  <Input
+                    label="URL da imagem"
+                    name="about-image-url"
+                    value={form.aboutImageUrl}
+                    onChange={(event) =>
+                      updateField("aboutImageUrl", event.target.value)
+                    }
+                    placeholder="https://... ou /api/media/site/..."
+                    hint="Use o upload ou cole uma URL http(s)."
+                  />
+                  <Input
+                    label="Texto alternativo da imagem"
+                    name="about-image-alt"
+                    value={form.aboutImageAlt}
+                    onChange={(event) =>
+                      updateField("aboutImageAlt", event.target.value)
+                    }
+                    placeholder="Descrição acessível da foto"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-gutter-md lg:col-span-8">
+                  <Textarea
+                    label="Descrição do Sobre"
+                    name="about-description"
+                    value={form.aboutDescription}
+                    onChange={(event) =>
+                      updateField("aboutDescription", event.target.value)
+                    }
+                    placeholder="O estúdio nasceu da vontade de fotografar sem pressa..."
+                    hint="Aceita múltiplos parágrafos separados por linha em branco."
+                    className="min-h-[220px]"
+                  />
+                </div>
+              </div>
+            </Card>
+          </fieldset>
+
+          <div className="flex justify-end">
+            <Button type="submit" size="lg" loading={saving}>
+              Salvar conteúdo da vitrine
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
