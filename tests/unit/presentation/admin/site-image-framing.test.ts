@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { DEFAULT_SITE_IMAGE_FRAMING, imageFocusAfterDrag } from "@/presentation/components/home/site-image-framing";
+import { DEFAULT_SITE_IMAGE_FRAMING, imageFocusAfterDrag, siteImageStyle } from "@/presentation/components/home/site-image-framing";
 
 it("limita o foco aos extremos e preserva o eixo sem espaço para deslocamento", () => {
   const framing = DEFAULT_SITE_IMAGE_FRAMING.about;
@@ -20,4 +20,13 @@ it("acompanha o arraste em direção às margens no modo ajustar à área", () =
     { width: 600, height: 300 },
     { x: 0, y: 15 },
   )).toEqual({ ...framing, focusY: 60 });
+});
+
+it("usa o mesmo ponto focal para posicionar e ampliar a imagem", () => {
+  expect(siteImageStyle({ focusX: 28, focusY: 73, zoom: 2.4, fitMode: "contain" })).toEqual({
+    objectFit: "contain",
+    objectPosition: "28% 73%",
+    transformOrigin: "28% 73%",
+    transform: "scale(2.4)",
+  });
 });

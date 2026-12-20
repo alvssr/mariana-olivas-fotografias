@@ -9,6 +9,12 @@ import type { z } from "zod";
 import { SITE_CONTENT_LIMITS, type SiteImageFraming } from "@/domain/entities/site-content";
 import { isValidContentImageUrl } from "./content-manager-helpers";
 
+/** Updates a controlled field with a value of the corresponding type. */
+export type UpdateFormField<Form, Field extends keyof Form = keyof Form> = <Key extends Field>(
+  field: Key,
+  value: Form[Key],
+) => void;
+
 export type SiteContentFormState = {
   heroImageUrl: string;
   heroImageAlt: string;
@@ -24,6 +30,7 @@ export type SiteContentFormState = {
   aboutDescription: string;
 };
 
+/** Maps published editorial content to the editable fields. */
 export function siteContentFormFromContent(
   content: SiteContentOutput,
 ): SiteContentFormState {
@@ -51,6 +58,7 @@ function checkMax(
   return value.length > max ? message : null;
 }
 
+/** Normalizes the editorial draft and validates the PATCH fields. */
 export function validateSiteContentForm(values: SiteContentFormState) {
   const heroImageUrl = values.heroImageUrl.trim();
   if (heroImageUrl && !isValidContentImageUrl(heroImageUrl)) {
@@ -138,6 +146,7 @@ export function validateSiteContentForm(values: SiteContentFormState) {
 
 export type StudioDetailsFormState = z.input<typeof studioDetailsSchema>;
 
+/** Maps the current studio details to the footer fields. */
 export function studioDetailsFormFromContent(
   { studio }: SiteContentOutput,
 ): StudioDetailsFormState {
@@ -149,6 +158,7 @@ export function studioDetailsFormFromContent(
   };
 }
 
+/** Normalizes and validates the editable studio details. */
 export function validateStudioDetailsForm(values: StudioDetailsFormState) {
   const result = studioDetailsSchema.safeParse(values);
   return result.success
@@ -156,8 +166,27 @@ export function validateStudioDetailsForm(values: StudioDetailsFormState) {
     : { error: result.error.issues[0].message };
 }
 
+/** Returns the effective public Instagram link for a valid handle. */
 export function instagramLinkPreview(value: string): string | null {
   const handle = instagramHandleSchema.safeParse(value);
   if (!handle.success) return null;
   return `https://instagram.com/${handle.data || DEFAULT_SITE_CONTENT.studio.instagramHandle}`;
+}
+
+export type SiteContentDraft = {
+  editorial: SiteContentFormState;
+  studio: StudioDetailsFormState;
+};
+
+/** Creates a draft and comparison baseline from the server response. */
+export function siteContentDraftFromContent(content: SiteContentOutput): SiteContentDraft {
+  return {
+    editorial: siteContentFormFromContent(content),
+    studio: studioDetailsFormFromContent(content),
+  };
+}
+
+/** Detects changes to the editable values, including image framing. */
+export function isSiteContentDirty(draft: SiteContentDraft, saved: SiteContentDraft): boolean {
+  return draft !== saved && JSON.stringify(draft) !== JSON.stringify(saved);
 }

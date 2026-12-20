@@ -53,6 +53,8 @@ it.each([
 
   try {
     await act(async () => root.render(<SiteContentManager />));
+    const form = container.querySelector("form");
+    expect(form?.dataset.dirty).toBe("false");
     const input = container.querySelector<HTMLInputElement>(`[name="${scope}-image-upload"]`)!;
     expect(input.multiple).toBe(false);
     expect(input.accept).toBe("image/jpeg,image/png,image/webp");
@@ -83,6 +85,7 @@ it.each([
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const imageSource = () => container.querySelector(`img[alt="Prévia da imagem do ${preview}"]`)?.getAttribute("src");
     expect(imageSource()).toBe(url);
+    expect(form?.dataset.dirty).toBe("true");
 
     await act(async () => root.render(null));
     await act(async () => root.render(<SiteContentManager />));
@@ -144,6 +147,12 @@ it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () =>
 
   try {
     await act(async () => root.render(<SiteContentManager />));
+    const form = container.querySelector("form");
+    await act(async () => changeValue("studio-name", "Estúdio provisório"));
+    expect(form?.dataset.dirty).toBe("true");
+    await act(async () => changeValue("studio-name", content.studio.name));
+    expect(form?.dataset.dirty).toBe("false");
+
     for (const scope of ["hero", "about"] as const) {
       const photo = getPreview(scope);
       const frame = photo.parentElement!;
@@ -252,6 +261,7 @@ it("salva Hero, Sobre e Rodapé em um único PATCH após confirmar", async () =>
     await act(async () => finishSave(Response.json(updated)));
     expect(patches()).toHaveLength(1);
     expect(submit.disabled).toBe(false);
+    expect(form?.dataset.dirty).toBe("false");
     expect(instagram.value).toBe("estudio.luz");
     expect(container.querySelector<HTMLInputElement>('[name="hero-title"]')?.value).toBe(updated.hero.title);
     expect(container.querySelector<HTMLTextAreaElement>('[name="about-description"]')?.value).toBe(updated.about.description);

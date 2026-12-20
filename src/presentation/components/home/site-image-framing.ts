@@ -2,7 +2,12 @@ import type { SiteImageFraming } from "@/domain/entities/site-content";
 
 export type SiteImageSection = "hero" | "about";
 
-export const CENTER_IMAGE = { focusX: 50, focusY: 50, zoom: 1 };
+export const IMAGE_FOCUS_RANGE = { min: 0, max: 100 };
+export const IMAGE_ZOOM_RANGE = { min: 1, max: 3, step: 0.01 };
+
+const DRAG_SPACE_EPSILON = 0.01;
+
+export const CENTER_IMAGE = { focusX: 50, focusY: 50, zoom: IMAGE_ZOOM_RANGE.min };
 
 export const DEFAULT_SITE_IMAGE_FRAMING: Record<SiteImageSection, SiteImageFraming> = {
   hero: { ...CENTER_IMAGE, fitMode: "contain" },
@@ -15,6 +20,7 @@ export const SITE_IMAGE_ASPECT: Record<SiteImageSection, string> = {
   about: "aspect-[4/5]",
 };
 
+/** Applies the same image fit, focus anchor and zoom in the preview and public home. */
 export function siteImageStyle({ focusX, focusY, zoom, fitMode }: SiteImageFraming) {
   const focus = `${focusX}% ${focusY}%`;
   return {
@@ -25,6 +31,12 @@ export function siteImageStyle({ focusX, focusY, zoom, fitMode }: SiteImageFrami
   };
 }
 
+/** Keeps a focus coordinate inside the percentage range of its frame. */
+export function clampImageFocus(focus: number): number {
+  return Math.min(IMAGE_FOCUS_RANGE.max, Math.max(IMAGE_FOCUS_RANGE.min, focus));
+}
+
+/** Converts pointer movement into clamped focus percentages for the current fit and zoom. */
 export function imageFocusAfterDrag(
   framing: SiteImageFraming,
   frame: { width: number; height: number },
@@ -37,8 +49,8 @@ export function imageFocusAfterDrag(
   // Object position and transform origin anchor the same percentage of the frame.
   // The visible translation per percentage point is the space left after scaling.
   function move(focus: number, distance: number, space: number) {
-    if (Math.abs(space) < 0.01 || distance === 0) return focus;
-    return Math.min(100, Math.max(0, Math.round(focus + 100 * distance / space)));
+    if (Math.abs(space) < DRAG_SPACE_EPSILON || distance === 0) return focus;
+    return clampImageFocus(Math.round(focus + IMAGE_FOCUS_RANGE.max * distance / space));
   }
 
   return {

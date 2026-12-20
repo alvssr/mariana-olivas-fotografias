@@ -10,6 +10,8 @@ O Hero e o Sobre armazenam enquadramentos independentes com o mesmo contrato. A 
 
 O editor aplica as proporções responsivas da Home e as mesmas propriedades de ajuste, posição e zoom. Arrastar altera o foco conforme o deslocamento possível da foto em cada eixo. A opção Original usa a proporção intrínseca da imagem. O preset Retrato posiciona o foco em 50% na horizontal e 30% na vertical. O slider vai até 3x para preservar o intervalo já aceito pelo Hero.
 
+O gerenciador editorial compõe formulários controlados para Hero, Sobre e Rodapé. Um hook mantém o rascunho e a última resposta persistida como base de comparação, além de coordenar as confirmações de upload e publicação. O editor visual mantém o estado transitório do arraste e aplica o helper de enquadramento compartilhado com a Home.
+
 ## Embasamento teórico e científico
 
 A separação entre apresentação e persistência segue Robert C. Martin em *Clean Architecture*. Um cálculo de enquadramento compartilhado evita divergências entre a prévia e a publicação.
