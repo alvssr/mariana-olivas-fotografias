@@ -1,0 +1,53 @@
+import { SignJWT } from "jose";
+import { beforeEach, vi } from "vitest";
+import { getContainer } from "@/infrastructure/composition/container";
+import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
+import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
+import { createHarness, PROPOSAL_PIN, type Harness } from "../../support/in-memory";
+
+vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
+vi.mock("next/server", () => ({
+  connection: vi.fn(async () => undefined),
+}));
+
+const testSecret = crypto.randomUUID();
+
+/**
+ * Registra o setup da suíte HTTP. O getter retorna o harness em memória
+ * criado antes de cada teste, com autenticação e verificação de webhook.
+ */
+export function setupHttpHarness(): () => Harness {
+  let harness: Harness;
+  beforeEach(() => {
+    harness = createHarness();
+    vi.mocked(getContainer).mockReturnValue({
+      ...harness,
+      ...harness.repositories,
+      adminAuth: new JwtAdminAuthorization(testSecret),
+      webhookMapper: new AsaasWebhookPayloadMapper(),
+      webhookVerifier: new AsaasWebhookVerifier(testSecret),
+    });
+  });
+  return () => harness;
+}
+
+export function post(body: unknown, headers?: HeadersInit): Request {
+  return new Request("https://studio.test", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers,
+  });
+}
+
+export async function adminHeaders(): Promise<Record<string, string>> {
+  const token = await new SignJWT({ role: "admin" })
+    .setSubject("studio")
+    .setExpirationTime("5m")
+    .setProtectedHeader({ alg: "HS256" })
+    .sign(new TextEncoder().encode(testSecret));
+  return { authorization: `Bearer ${token}` };
+}
+
+export const asaasWebhookHeaders = { "asaas-access-token": testSecret };
+export const proposalPinHeader = { "x-proposal-pin": PROPOSAL_PIN };
+export const galleryCredentials = { galleryId: "gallery-1", pin: "123456" };
