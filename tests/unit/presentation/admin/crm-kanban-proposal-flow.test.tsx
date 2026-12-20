@@ -192,6 +192,47 @@ describe("CrmKanban — transição estrita para Proposta Enviada", () => {
     expect(urls).not.toContain("/api/admin/quotes/status");
   });
 
+  it("exige confirmação e mantém o lead em análise quando o envio falha", async () => {
+    const linkedQuote = { ...baseQuote, linkedProposalId: draftProposal.id };
+    const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/admin/quotes") return Response.json({ items: [linkedQuote] });
+      if (path === "/api/admin/proposals") return Response.json(proposalsPayload([draftProposal]));
+      if (path === "/api/admin/proposals/proposal-1" && init?.method === "PATCH") {
+        return Response.json(draftProposal);
+      }
+      if (path === "/api/admin/proposals/send" && init?.method === "POST") {
+        return Response.json({ message: "Não foi possível enviar." }, { status: 409 });
+      }
+      throw new Error(`Requisição inesperada: ${path}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => root.render(<CrmKanban />));
+    await act(async () => buttonByText(section(container, "Em Análise"), "Proposta enviada").click());
+
+    const formTitle = container.querySelector('input[name="proposalTitle"]');
+    expect(document.activeElement).toBe(formTitle);
+    const urls = () => fetchMock.mock.calls.map(([path]) => path);
+    await act(async () => buttonByText(container, "Gerar e enviar proposta").click());
+    expect(urls()).toEqual(["/api/admin/quotes", "/api/admin/proposals"]);
+
+    await act(async () => buttonByText(container, "Confirmar envio").click());
+    expect(urls()).toEqual([
+      "/api/admin/quotes",
+      "/api/admin/proposals",
+      "/api/admin/proposals/proposal-1",
+      "/api/admin/proposals/send",
+    ]);
+    expect(fetchMock.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({
+      proposalId: draftProposal.id,
+      issuePin: false,
+    }));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Não foi possível enviar.");
+    expect(section(container, "Em Análise").textContent).toContain("Ana Souza");
+    expect(section(container, "Proposta Enviada").textContent).not.toContain("Ana Souza");
+    expect(buttonByText(container, "Gerar e enviar proposta").disabled).toBe(false);
+  });
+
   it("move o card para Proposta Enviada e recarrega métricas somente após o envio confirmado", async () => {
     let quotesState = [{ ...baseQuote, linkedProposalId: "proposal-1" }];
     let proposalsState: AdminProposal[] = [draftProposal];

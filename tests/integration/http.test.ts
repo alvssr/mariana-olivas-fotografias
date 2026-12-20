@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { adminProposalSchema, createProposalOutputSchema } from "@/application/dtos/proposals";
 import { SignJWT } from "jose";
 import { GET as availability } from "@/app/api/availability/route";
 import { PATCH as quoteStatus } from "@/app/api/admin/quotes/status/route";
@@ -212,8 +213,25 @@ it("bloqueia PATCH direto para Proposta Enviada sem envio real da proposta", asy
     expiresAt: "2030-06-01T12:00:00.000Z",
   }, headers));
   expect(created.status).toBe(201);
-  const proposal = await created.json();
+  const proposal = createProposalOutputSchema.parse(await created.json());
   expect((await moveToSent()).status).toBe(409);
+
+  const edited = await updateProposal(new Request(
+    `https://studio.test/api/admin/proposals/${proposal.id}`,
+    {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ title: "Casamento revisado" }),
+    },
+  ));
+  expect(edited.status).toBe(200);
+  expect(adminProposalSchema.parse(await edited.json())).toMatchObject({
+    id: proposal.id,
+    publicCode: proposal.publicCode,
+    status: ProposalStatus.DRAFT,
+    title: "Casamento revisado",
+  });
+  expect((await sendProposal(post({ proposalId: proposal.id }))).status).toBe(401);
   expect((await h.repositories.quoteRequests.findById("quote-1"))?.status).toBe(
     QuoteRequestStatus.IN_REVIEW,
   );

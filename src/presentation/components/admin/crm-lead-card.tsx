@@ -1,0 +1,243 @@
+import type { KeyboardEvent, MouseEvent } from "react";
+import type { AdminQuoteRequest } from "@/application/dtos/admin";
+import type { AdminProposal } from "@/application/dtos/proposals";
+import { ProposalStatus } from "@/domain/enums/proposal-status";
+import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { cn } from "../ui/cn";
+import {
+  CRM_STATUS_TONE,
+  type ColumnDefinition,
+} from "./crm-kanban-columns";
+import {
+  formatLeadDate,
+  relativeCreated,
+} from "./crm-kanban-helpers";
+import { CrmProposalAccessBlock } from "./crm-proposal-access-block";
+import {
+  cardProposalCtaLabel,
+  isProposalPrepColumn,
+} from "./proposal-prep";
+
+const COPY_PROTOCOL_PREFIX = "protocol:";
+const INTERACTIVE_SELECTOR = "a,button,input,select,textarea";
+
+interface CrmLeadCardProps {
+  quote: AdminQuoteRequest;
+  column: ColumnDefinition;
+  proposal: AdminProposal | undefined;
+  proposalPin: string | undefined;
+  pinHidden: boolean;
+  copiedKey: string | null;
+  busy: boolean;
+  disabled: boolean;
+  regeneratingPin: boolean;
+  onCopy: (key: string, value: string) => void;
+  onTogglePinVisibility: () => void;
+  onRegeneratePin: () => void;
+  onOpenProposal: () => void;
+  onMove: (status: QuoteRequestStatus) => void;
+}
+
+/**
+ * Card do lead no Kanban: protocolo copiável, bloco da proposta (código/PIN/
+ * valores), dados do cliente, link público e ações de transição/CTA.
+ */
+export function CrmLeadCard({
+  quote,
+  column,
+  proposal,
+  proposalPin,
+  pinHidden,
+  copiedKey,
+  busy,
+  disabled,
+  regeneratingPin,
+  onCopy,
+  onTogglePinVisibility,
+  onRegeneratePin,
+  onOpenProposal,
+  onMove,
+}: CrmLeadCardProps) {
+  const canPrepare = isProposalPrepColumn(column.status);
+  const protocolCopyKey = `${COPY_PROTOCOL_PREFIX}${quote.id}`;
+
+  function handleCardClick(event: MouseEvent<HTMLElement>) {
+    if (!canPrepare) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(INTERACTIVE_SELECTOR)
+    ) {
+      return;
+    }
+    onOpenProposal();
+  }
+
+  function handleCardKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (!canPrepare) return;
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onOpenProposal();
+    }
+  }
+
+  return (
+    <article
+      data-protocol={quote.id}
+      role={canPrepare ? "button" : undefined}
+      tabIndex={canPrepare ? 0 : undefined}
+      aria-label={
+        canPrepare
+          ? `${cardProposalCtaLabel(Boolean(proposal))} — ${quote.clientName}`
+          : undefined
+      }
+      onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
+      className={cn(
+        "flex flex-col gap-2 rounded-sm border bg-surface p-3.5",
+        column.highlight ? "border-primary/40" : "border-border",
+        canPrepare && "cursor-pointer",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-label text-label-sm uppercase tracking-wider text-primary">
+          {quote.eventType}
+        </span>
+        <Badge tone={CRM_STATUS_TONE[quote.status]}>{column.label}</Badge>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 rounded-xs border border-border bg-surface-subtle px-2 py-1">
+        <span
+          className="min-w-0 break-all font-body text-body-sm text-on-surface"
+          title={`Protocolo ${quote.id}`}
+        >
+          <span className="font-label text-label-sm uppercase tracking-wider text-on-surface-muted">
+            Protocolo{" "}
+          </span>
+          <span className="tabular-nums">{quote.id}</span>
+        </span>
+        <button
+          type="button"
+          aria-label={`Copiar protocolo ${quote.id}`}
+          title="Copiar protocolo"
+          onClick={(event) => {
+            event.stopPropagation();
+            onCopy(protocolCopyKey, quote.id);
+          }}
+          className="shrink-0 rounded-xs border border-border bg-surface px-2 py-1 font-label text-label-sm text-primary transition-colors hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+        >
+          {copiedKey === protocolCopyKey ? "Copiado" : "Copiar"}
+        </button>
+      </div>
+
+      {proposal ? (
+        <CrmProposalAccessBlock
+          proposal={proposal}
+          proposalPin={proposalPin}
+          pinHidden={pinHidden}
+          copiedKey={copiedKey}
+          regeneratingPin={regeneratingPin}
+          onCopy={onCopy}
+          onTogglePinVisibility={onTogglePinVisibility}
+          onRegeneratePin={onRegeneratePin}
+        />
+      ) : null}
+
+      <h3 className="font-title text-title-md text-on-surface">
+        {quote.clientName}
+      </h3>
+      <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
+        {formatLeadDate(quote.eventDate)} · {quote.location}
+      </p>
+      {quote.message ? (
+        <p className="line-clamp-2 font-body text-body-sm text-on-surface-muted">
+          {quote.message}
+        </p>
+      ) : null}
+
+      <div className="flex flex-col gap-1 border-t border-border pt-2 font-body text-body-sm text-on-surface-muted">
+        <a
+          href={`mailto:${quote.email}`}
+          className="truncate hover:text-primary hover:underline"
+        >
+          {quote.email}
+        </a>
+        <span className="tabular-nums">{quote.phone}</span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+        <span className="font-body text-body-sm text-on-surface-muted">
+          {relativeCreated(quote.createdAt)}
+        </span>
+        {quote.linkedProposalId ? (
+          <a
+            href={`/proposta/${encodeURIComponent(quote.linkedProposalId)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="font-label text-label-sm text-primary hover:underline"
+          >
+            Ver proposta
+          </a>
+        ) : null}
+      </div>
+
+      {proposal?.counterProposalMessage ? (
+        <p className="whitespace-pre-wrap break-words font-body text-body-sm text-on-surface">
+          {proposal.counterProposalMessage}
+        </p>
+      ) : null}
+
+      {proposal &&
+      proposal.status !== ProposalStatus.CANCELLED &&
+      proposal.status !== ProposalStatus.DRAFT ? (
+        <a
+          className="break-all text-body-sm text-primary underline"
+          href={`/proposta/${encodeURIComponent(proposal.publicCode)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Link do cliente · {proposal.publicCode}
+        </a>
+      ) : null}
+
+      {canPrepare ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="min-h-11 w-full"
+          disabled={disabled}
+          onClick={onOpenProposal}
+        >
+          {cardProposalCtaLabel(Boolean(proposal))}
+        </Button>
+      ) : null}
+
+      {column.next.length > 0 ? (
+        <div className="flex flex-col gap-2 border-t border-border pt-2">
+          {column.next.map((transition) => (
+            <Button
+              key={transition.status}
+              type="button"
+              size="sm"
+              variant={
+                transition.status === QuoteRequestStatus.LOST
+                  ? "ghost"
+                  : "secondary"
+              }
+              className="min-h-11 w-full"
+              loading={busy}
+              disabled={disabled}
+              onClick={() => onMove(transition.status)}
+            >
+              {transition.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </article>
+  );
+}
