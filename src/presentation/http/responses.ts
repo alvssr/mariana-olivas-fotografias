@@ -40,16 +40,21 @@ export function empty(status = 204): Response {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export async function readJson(request: Request): Promise<unknown> {
-  const raw = await request.text();
-  if (raw.trim().length === 0) {
-    throw new InvalidJsonError("Corpo da requisição é obrigatório.");
-  }
+/** Interpreta JSON bruto lançando `INVALID_JSON` (400) em corpo malformado. */
+export function parseJsonText(raw: string): unknown {
   try {
     return JSON.parse(raw) as unknown;
   } catch {
     throw new InvalidJsonError();
   }
+}
+
+export async function readJson(request: Request): Promise<unknown> {
+  const raw = await request.text();
+  if (raw.trim().length === 0) {
+    throw new InvalidJsonError("Corpo da requisição é obrigatório.");
+  }
+  return parseJsonText(raw);
 }
 
 function build(

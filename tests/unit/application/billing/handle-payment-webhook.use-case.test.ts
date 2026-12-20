@@ -5,6 +5,7 @@ import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { PaymentAmountMismatchError } from "@/application/errors/application-error";
 import { HandlePaymentWebhookUseCase } from "@/application/use-cases/billing/handle-payment-webhook.use-case";
 import {
+  FIXED_NOW,
   anOrder,
   aPhoto,
   aTransaction,
@@ -56,6 +57,31 @@ describe("HandlePaymentWebhookUseCase", () => {
     expect(output.transactionStatus).toBe(TransactionStatus.PAID);
     expect(harness.repositories.galleries.allPhotos()[0]!.paid).toBe(true);
     expect(harness.repositories.webhookEvents.all()).toHaveLength(1);
+  });
+
+  it("marca a confirmação no instante do processamento, não no occurredAt", async () => {
+    const { harness, useCase, confirmedInput } = setup();
+
+    await useCase.execute(confirmedInput);
+
+    const paidOrder = harness.repositories.orders.all()[0]!;
+    const paidTransaction = harness.repositories.transactions.all()[0]!;
+    expect(paidOrder.paidAt?.toISOString()).toBe(FIXED_NOW.toISOString());
+    expect(paidTransaction.processedAt?.toISOString()).toBe(FIXED_NOW.toISOString());
+  });
+
+  it("confirma implicitamente no estorno usando o occurredAt do evento", async () => {
+    const { harness, useCase, confirmedInput } = setup();
+
+    await useCase.execute({
+      ...confirmedInput,
+      gatewayEventId: "evt_refunded",
+      eventType: "PAYMENT_REFUNDED",
+    });
+
+    const refundedOrder = harness.repositories.orders.all()[0]!;
+    expect(refundedOrder.status).toBe(OrderStatus.REFUNDED);
+    expect(refundedOrder.paidAt?.toISOString()).toBe(confirmedInput.occurredAt);
   });
 
   it("conclui evento pendente uma vez ao reprocessar", async () => {
