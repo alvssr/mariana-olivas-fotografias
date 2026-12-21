@@ -75,4 +75,13 @@ describe("parseEnv", () => {
       /APP_URL/,
     );
   });
+
+  it("normaliza ASAAS_BASE_URL (espaços, barra final, vazio) e rejeita URL desconhecida", () => {
+    expect(parseEnv({ ...validEnv, ASAAS_BASE_URL: " https://api.asaas.com/v3/ " }).ASAAS_BASE_URL)
+      .toBe("https://api.asaas.com/v3");
+    expect(parseEnv({ ...validEnv, ASAAS_BASE_URL: "" }).ASAAS_BASE_URL)
+      .toBe("https://api-sandbox.asaas.com/v3");
+    expect(() => parseEnv({ ...validEnv, ASAAS_BASE_URL: "https://api.asaas.com/v2" }))
+      .toThrow(/ASAAS_BASE_URL/);
+  });
 });

@@ -39,7 +39,11 @@ export const envSchema = z.object({
     .min(32, "ASAAS_WEBHOOK_SECRET deve ter entre 32 e 255 caracteres")
     .max(255, "ASAAS_WEBHOOK_SECRET deve ter entre 32 e 255 caracteres")
     .regex(/^\S+$/, "ASAAS_WEBHOOK_SECRET não pode conter espaços"),
-  ASAAS_BASE_URL: z.string().transform((url) => url.replace(/\/$/, "")).pipe(z.enum(["https://api-sandbox.asaas.com/v3", "https://api.asaas.com/v3"])).default("https://api-sandbox.asaas.com/v3"),
+  ASAAS_BASE_URL: z
+    .string()
+    .transform((url) => url.trim().replace(/\/+$/, "") || "https://api-sandbox.asaas.com/v3")
+    .pipe(z.enum(["https://api-sandbox.asaas.com/v3", "https://api.asaas.com/v3"]))
+    .default("https://api-sandbox.asaas.com/v3"),
 });
 
 const runtimeEnvSchema = envSchema.refine((env) => env.S3_ENDPOINT || env.R2_ACCOUNT_ID, {
