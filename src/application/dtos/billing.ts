@@ -8,6 +8,7 @@ export const paymentWebhookEventTypeSchema = z.enum([
   "PAYMENT_CONFIRMED",
   "PAYMENT_FAILED",
   "PAYMENT_REFUNDED",
+  "PAYMENT_CHARGEBACK_REQUESTED",
 ]);
 
 export type PaymentWebhookEventType = z.infer<

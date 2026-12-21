@@ -4,6 +4,7 @@ import {
   CheckoutPendingError,
   IdempotencyConflictError,
   InvalidUploadError,
+  InvalidWebhookPayloadError,
   NotFoundError,
   PaymentAmountMismatchError,
   PaymentChargeNotCreatedError,
@@ -131,6 +132,10 @@ export function toErrorResponse(
 
   if (error instanceof UnsupportedWebhookEventError) {
     return build(422, error.code, error.message);
+  }
+
+  if (error instanceof InvalidWebhookPayloadError) {
+    return build(400, error.code, error.message);
   }
 
   if (error instanceof InvalidUploadError) {

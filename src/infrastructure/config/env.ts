@@ -34,7 +34,11 @@ export const envSchema = z.object({
 
   // Gateway de pagamentos (Asaas)
   ASAAS_API_KEY: z.string().min(1),
-  ASAAS_WEBHOOK_SECRET: z.string().min(1),
+  ASAAS_WEBHOOK_SECRET: z
+    .string()
+    .min(32, "ASAAS_WEBHOOK_SECRET deve ter entre 32 e 255 caracteres")
+    .max(255, "ASAAS_WEBHOOK_SECRET deve ter entre 32 e 255 caracteres")
+    .regex(/^\S+$/, "ASAAS_WEBHOOK_SECRET não pode conter espaços"),
   ASAAS_BASE_URL: z.string().transform((url) => url.replace(/\/$/, "")).pipe(z.enum(["https://api-sandbox.asaas.com/v3", "https://api.asaas.com/v3"])).default("https://api-sandbox.asaas.com/v3"),
 });
 

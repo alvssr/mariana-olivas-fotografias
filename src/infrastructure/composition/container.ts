@@ -26,6 +26,7 @@ import type { WebhookVerifierPort } from "@/application/ports/webhook-verifier.p
 import { getEnv, type Env } from "@/infrastructure/config/env";
 import * as schema from "@/infrastructure/db/schema";
 import {
+  DrizzleAdminSessionRepository,
   DrizzleGalleryRepository,
   DrizzleOrderRepository,
   DrizzlePortfolioCollectionRepository,
@@ -90,6 +91,7 @@ export function createContainer(env: Env): AppContainer {
     logger.error("postgres.pool.error", { errorName: error.name });
   });
   const db = drizzle(pool, { schema });
+  const adminSessions = new DrizzleAdminSessionRepository(db);
   let rateLimiter: RedisRateLimiter | undefined;
   const storage = new R2StorageAdapter(env);
 
@@ -130,7 +132,7 @@ export function createContainer(env: Env): AppContainer {
     logger,
     webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
     webhookMapper: new AsaasWebhookPayloadMapper(),
-    adminAuth: new JwtAdminAuthorization(env.JWT_SECRET),
+    adminAuth: new JwtAdminAuthorization(env.JWT_SECRET, adminSessions),
   };
 }
 

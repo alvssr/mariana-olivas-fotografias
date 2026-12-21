@@ -10,6 +10,7 @@ import AdminGalleriesPage from "@/app/admin/galerias/page";
 import AdminPortfolioPage from "@/app/admin/portfolio/page";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { createHarness } from "../../../support/in-memory/harness";
+import { InMemoryAdminSessionRepository } from "../../../support/in-memory/repositories";
 
 const state = vi.hoisted(() => ({
   cookieToken: undefined as string | undefined,
@@ -70,6 +71,7 @@ vi.mock("@/presentation/components/ui/button", () => ({
 }));
 
 const TEST_SECRET = "test-admin-secret-0123456789";
+let adminAuth: JwtAdminAuthorization;
 
 const PAGES: Array<{
   name: string;
@@ -109,11 +111,14 @@ const PAGES: Array<{
 ];
 
 async function adminToken(role = "admin"): Promise<string> {
-  return new SignJWT({ role })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject("admin@studio.test")
-    .setExpirationTime("5m")
-    .sign(new TextEncoder().encode(TEST_SECRET));
+  if (role !== "admin") {
+    return new SignJWT({ role })
+      .setProtectedHeader({ alg: "HS256" })
+      .setSubject("admin@studio.test")
+      .setExpirationTime("5m")
+      .sign(new TextEncoder().encode(TEST_SECRET));
+  }
+  return (await adminAuth.issueSession("admin@studio.test", 300)).token;
 }
 
 async function renderPage(element: ReactElement): Promise<string> {
@@ -128,11 +133,16 @@ const fetchSpy = vi.fn(() => {
 
 beforeEach(() => {
   const harness = createHarness();
+  adminAuth = new JwtAdminAuthorization(
+    TEST_SECRET,
+    new InMemoryAdminSessionRepository(),
+    { now: harness.now },
+  );
   state.cookieToken = undefined;
   state.container = {
     ...harness,
     ...harness.repositories,
-    adminAuth: new JwtAdminAuthorization(TEST_SECRET),
+    adminAuth,
   };
   state.redirect.mockReset();
   state.headers.mockClear();

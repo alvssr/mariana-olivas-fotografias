@@ -1,4 +1,8 @@
-export type { AdminAuthorizationPort } from "./admin-authorization.port";
+export type { AdminAuthorizationPort, IssuedAdminSession } from "./admin-authorization.port";
+export type {
+  AdminSession,
+  AdminSessionRepository,
+} from "./admin-session.repository";
 export type {
   GalleryRepository,
   PhotoCursorPage,

@@ -1,5 +1,4 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { SignJWT } from "jose";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getContainer } from "@/infrastructure/composition/container";
@@ -47,7 +46,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { rateLimiter } = getContainer();
+  const { rateLimiter, adminAuth } = getContainer();
   const limit = await rateLimiter.consume({
     key: ADMIN_LOGIN_RATE_KEY,
     limit: ADMIN_LOGIN_RATE_LIMIT,
@@ -96,12 +95,10 @@ export async function POST(request: Request) {
 
   await rateLimiter.reset(ADMIN_LOGIN_RATE_KEY);
 
-  const token = await new SignJWT({ role: "admin" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(configuredEmail)
-    .setIssuedAt()
-    .setExpirationTime(`${ADMIN_SESSION_MAX_AGE_SECONDS}s`)
-    .sign(new TextEncoder().encode(env.JWT_SECRET));
+  const { token } = await adminAuth.issueSession(
+    configuredEmail,
+    ADMIN_SESSION_MAX_AGE_SECONDS,
+  );
 
   const response = NextResponse.json({ ok: true });
   response.headers.set("Cache-Control", "no-store");

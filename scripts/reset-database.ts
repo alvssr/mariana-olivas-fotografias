@@ -12,6 +12,7 @@ export const BUSINESS_TABLES = [
   "transactions",
   "webhook_events",
   "idempotency_records",
+  "admin_sessions",
   "gallery_media_cleanup",
   "gallery_photos",
   "orders",

@@ -21,3 +21,9 @@ export class InvalidJsonError extends HttpError {
     super(400, "INVALID_JSON", message);
   }
 }
+
+export class PayloadTooLargeError extends HttpError {
+  constructor(message = "Corpo da requisição excede o limite permitido.") {
+    super(413, "PAYLOAD_TOO_LARGE", message);
+  }
+}

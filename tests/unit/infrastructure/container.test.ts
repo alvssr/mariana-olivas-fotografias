@@ -13,7 +13,7 @@ const env = {
   R2_SECRET_ACCESS_KEY: "test-secret-key",
   R2_BUCKET: "test-bucket",
   ASAAS_API_KEY: "test-api-key",
-  ASAAS_WEBHOOK_SECRET: "test-webhook-secret",
+  ASAAS_WEBHOOK_SECRET: "test-webhook-secret-0123456789abcdef",
 } satisfies NodeJS.ProcessEnv;
 
 it("assina uploads sem REDIS_URL e exige Redis para limitar tentativas", async () => {

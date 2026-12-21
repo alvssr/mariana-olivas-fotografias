@@ -58,7 +58,7 @@ it("usa o caminho do endpoint customizado para upload, leitura e remoção de ob
       R2_ACCESS_KEY_ID: "test-access-key",
       R2_SECRET_ACCESS_KEY: "test-secret-key",
       ASAAS_API_KEY: "test-api-key",
-      ASAAS_WEBHOOK_SECRET: "test-webhook-secret",
+      ASAAS_WEBHOOK_SECRET: "test-webhook-secret-0123456789abcdef",
     }));
 
     const upload = await adapter.createUploadUrl({ key: originals, contentType: "image/png" });

@@ -269,6 +269,7 @@ export function orderToRow(order: Order): Omit<OrderRow, "downloadTokenHash"> {
     createdAt: order.createdAt,
     paidAt: order.paidAt,
     cancelledAt: order.cancelledAt,
+    disputedAt: order.disputedAt,
   };
 }
 
@@ -319,6 +320,7 @@ export function orderFromRow(
     createdAt: row.createdAt,
     paidAt: row.paidAt ?? undefined,
     cancelledAt: row.cancelledAt ?? undefined,
+    disputedAt: row.disputedAt ?? undefined,
   });
 }
 

@@ -77,6 +77,12 @@ export class UnsupportedWebhookEventError extends ApplicationError {
   }
 }
 
+export class InvalidWebhookPayloadError extends ApplicationError {
+  constructor() {
+    super("Payload de webhook inválido.", "INVALID_WEBHOOK_PAYLOAD");
+  }
+}
+
 export class InvalidUploadError extends ApplicationError {
   constructor(message: string) {
     super(message, "INVALID_UPLOAD");

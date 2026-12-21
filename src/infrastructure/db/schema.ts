@@ -183,6 +183,7 @@ export const orders = pgTable(
       withTimezone: true,
       mode: "date",
     }),
+    disputedAt: timestamp("disputed_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     index("orders_client_email_idx").on(table.clientEmail),
@@ -250,6 +251,30 @@ export const webhookEvents = pgTable(
   },
   (table) => [
     uniqueIndex("webhook_events_gateway_event_uq").on(table.gatewayEventId),
+  ],
+);
+
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    revokedAt: timestamp("revoked_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+  },
+  (table) => [
+    index("admin_sessions_subject_idx").on(table.subject),
+    index("admin_sessions_expires_at_idx").on(table.expiresAt),
   ],
 );
 
@@ -371,6 +396,7 @@ export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type WebhookEventRow = typeof webhookEvents.$inferSelect;
+export type AdminSessionRow = typeof adminSessions.$inferSelect;
 export type PortfolioCollectionRow = typeof portfolioCollections.$inferSelect;
 export type PortfolioItemRow = typeof portfolioItems.$inferSelect;
 export type TestimonialRow = typeof testimonials.$inferSelect;

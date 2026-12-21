@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { SignJWT } from "jose";
 import { createElement } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { revalidatePath } from "next/cache";
@@ -20,7 +19,7 @@ import {
   AsaasWebhookPayloadMapper,
   AsaasWebhookVerifier,
 } from "@/infrastructure/payments/asaas-webhook";
-import { aSiteContent, createHarness } from "../support/in-memory";
+import { aSiteContent, createHarness, InMemoryAdminSessionRepository } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({
   getContainer: vi.fn(),
@@ -43,24 +42,24 @@ vi.mock("@/presentation/components/testimonials/testimonials-showcase", () => ({
 
 const secret = randomUUID();
 let h: ReturnType<typeof createHarness>;
+let adminAuth: JwtAdminAuthorization;
 
 beforeEach(() => {
   h = createHarness();
+  adminAuth = new JwtAdminAuthorization(secret, new InMemoryAdminSessionRepository(), {
+    now: h.now,
+  });
   vi.mocked(getContainer).mockReturnValue({
     ...h,
     ...h.repositories,
-    adminAuth: new JwtAdminAuthorization(secret),
+    adminAuth,
     webhookMapper: new AsaasWebhookPayloadMapper(),
     webhookVerifier: new AsaasWebhookVerifier(secret),
   });
 });
 
 async function adminToken() {
-  return new SignJWT({ role: "admin" })
-    .setSubject("studio")
-    .setExpirationTime("5m")
-    .setProtectedHeader({ alg: "HS256" })
-    .sign(new TextEncoder().encode(secret));
+  return (await adminAuth.issueSession("studio", 300)).token;
 }
 
 function patch(body: unknown, headers?: Record<string, string>) {

@@ -13,7 +13,7 @@ const validEnv = {
   R2_SECRET_ACCESS_KEY: "secret",
   R2_BUCKET: "bucket",
   ASAAS_API_KEY: "asaas-key",
-  ASAAS_WEBHOOK_SECRET: "webhook-secret",
+  ASAAS_WEBHOOK_SECRET: "webhook-secret-0123456789abcdefg",
 } satisfies NodeJS.ProcessEnv;
 
 describe("parseEnv", () => {
@@ -52,6 +52,17 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...validEnv, JWT_SECRET: "curto" })).toThrow(
       /JWT_SECRET/,
     );
+  });
+
+  it("valida tamanho e ausência de espaços no segredo de webhook", () => {
+    expect(() => parseEnv({ ...validEnv, ASAAS_WEBHOOK_SECRET: "curto" }))
+      .toThrow(/ASAAS_WEBHOOK_SECRET/);
+    expect(() => parseEnv({ ...validEnv, ASAAS_WEBHOOK_SECRET: "a".repeat(256) }))
+      .toThrow(/ASAAS_WEBHOOK_SECRET/);
+    expect(() => parseEnv({ ...validEnv, ASAAS_WEBHOOK_SECRET: `${"a".repeat(31)} b` }))
+      .toThrow(/ASAAS_WEBHOOK_SECRET/);
+    expect(parseEnv({ ...validEnv, ASAAS_WEBHOOK_SECRET: "b".repeat(255) })
+      .ASAAS_WEBHOOK_SECRET).toHaveLength(255);
   });
 
   it("rejeita senha em texto claro no campo de hash", () => {

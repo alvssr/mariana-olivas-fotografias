@@ -145,6 +145,27 @@ describe("HandlePaymentWebhookUseCase", () => {
     expect(output.transactionStatus).toBe(TransactionStatus.REFUNDED);
   });
 
+  it("marca disputa no pedido ao receber chargeback sem alterar o status pago", async () => {
+    const { harness, useCase, confirmedInput } = setup();
+    await useCase.execute(confirmedInput);
+
+    const output = await useCase.execute({
+      ...confirmedInput,
+      gatewayEventId: "evt_chargeback",
+      eventType: "PAYMENT_CHARGEBACK_REQUESTED",
+      occurredAt: "2026-05-03T12:00:00.000Z",
+    });
+
+    expect(output).toMatchObject({
+      processed: true,
+      duplicate: false,
+      orderStatus: OrderStatus.PAID,
+    });
+    const order = harness.repositories.orders.all()[0]!;
+    expect(order.isDisputed).toBe(true);
+    expect(order.disputedAt?.toISOString()).toBe(FIXED_NOW.toISOString());
+  });
+
   it("rejeita divergência de valor", async () => {
     const { useCase, confirmedInput } = setup();
 

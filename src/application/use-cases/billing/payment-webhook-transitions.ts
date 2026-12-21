@@ -119,5 +119,9 @@ export async function applyPaymentWebhookEvent(
     await applyRefundedPayment(tx, transaction, order, input);
     return;
   }
+  if (input.eventType === "PAYMENT_CHARGEBACK_REQUESTED") {
+    order.markDisputed(processedAt);
+    return;
+  }
   throw new UnsupportedWebhookEventError(input.eventType);
 }

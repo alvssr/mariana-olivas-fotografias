@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { SignJWT } from "jose";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DELETE as deleteGallery } from "@/app/api/admin/galleries/[id]/route";
@@ -14,7 +13,7 @@ import type { Database } from "@/infrastructure/db/database";
 import { DrizzleGalleryRepository, DrizzleOrderRepository } from "@/infrastructure/db/repositories";
 import * as schema from "@/infrastructure/db/schema";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
-import { aGallery, aPaidOrder, aPhoto, createHarness } from "../support/in-memory";
+import { aGallery, aPaidOrder, aPhoto, createHarness, InMemoryAdminSessionRepository } from "../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
 vi.mock("next/server", () => ({ connection: vi.fn(async () => undefined) }));
@@ -73,15 +72,16 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
       })],
       type: OrderType.ALBUM, galleryId: purchased.id, photoIds: [`purchased-photo-${type}`],
     }));
+    const adminAuth = new JwtAdminAuthorization(secret, new InMemoryAdminSessionRepository(), {
+      now: h.now,
+    });
     vi.mocked(getContainer).mockReturnValue({
-      ...h, ...h.repositories, galleries, adminAuth: new JwtAdminAuthorization(secret),
+      ...h, ...h.repositories, galleries, adminAuth,
       webhookVerifier: { verify: vi.fn() },
       webhookMapper: { normalize: vi.fn() },
     });
 
-    const token = await new SignJWT({ role: "admin" }).setSubject("studio")
-      .setExpirationTime("5m").setProtectedHeader({ alg: "HS256" })
-      .sign(new TextEncoder().encode(secret));
+    const token = (await adminAuth.issueSession("studio", 300)).token;
     const request = (id: string, authorized: boolean) => new Request(
       `https://studio.test/api/admin/galleries/${id}`, {
         method: "DELETE",

@@ -3,6 +3,7 @@ import {
   paymentWebhookInputSchema,
   type PaymentWebhookInput,
 } from "@/application/dtos/billing";
+import { InvalidWebhookPayloadError } from "@/application/errors/application-error";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 
 type CanonicalWebhookInput = z.input<typeof paymentWebhookInputSchema>;
@@ -14,7 +15,7 @@ const EVENT_MAP: Readonly<Record<string, PaymentWebhookInput["eventType"]>> = {
   PAYMENT_OVERDUE: "PAYMENT_FAILED",
   PAYMENT_DECLINED: "PAYMENT_FAILED",
   PAYMENT_FAILED: "PAYMENT_FAILED",
-  PAYMENT_CHARGEBACK_REQUESTED: "PAYMENT_FAILED",
+  PAYMENT_CHARGEBACK_REQUESTED: "PAYMENT_CHARGEBACK_REQUESTED",
 };
 
 const METHOD_MAP: Readonly<Record<string, PaymentMethod>> = {
@@ -29,6 +30,10 @@ const CENTS_FACTOR = 100;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function mapEventType(event: unknown): PaymentWebhookInput["eventType"] | undefined {
@@ -54,15 +59,15 @@ function externalReferenceOrderId(value: unknown): string | undefined {
 }
 
 /**
- * Normaliza o payload do Asaas para o DTO canônico da aplicação. Eventos não
- * suportados retornam `null` (a rota responde 200 para evitar retentativas
- * infinitas do provedor).
+ * Normaliza o payload do Asaas para o DTO canônico da aplicação. Eventos fora
+ * do escopo retornam `null` (a rota responde 200 para evitar retentativas
+ * infinitas); payloads de eventos suportados inválidos lançam erro 400.
  */
 export function normalizeWebhookPayload(
   payload: unknown,
 ): CanonicalWebhookInput | null {
   if (!isRecord(payload)) {
-    return null;
+    throw new InvalidWebhookPayloadError();
   }
 
   if (
@@ -70,36 +75,59 @@ export function normalizeWebhookPayload(
     typeof payload.gatewayPaymentId === "string" &&
     typeof payload.eventType === "string"
   ) {
-    return payload as CanonicalWebhookInput;
+    const parsed = paymentWebhookInputSchema.safeParse(payload);
+    if (!parsed.success) throw new InvalidWebhookPayloadError();
+    return {
+      gatewayEventId: parsed.data.gatewayEventId,
+      eventType: parsed.data.eventType,
+      gatewayPaymentId: parsed.data.gatewayPaymentId,
+      amountCents: parsed.data.amountCents,
+      occurredAt: parsed.data.occurredAt.toISOString(),
+      orderId: parsed.data.orderId,
+      paymentMethod: parsed.data.paymentMethod,
+    };
   }
 
   const { id, event, payment } = payload;
-  if (!id || !event || !isRecord(payment) || !payment.id) {
-    return null;
+  if (typeof event !== "string") {
+    throw new InvalidWebhookPayloadError();
   }
-
   const eventType = mapEventType(event);
   if (!eventType) {
     return null;
   }
 
-  const value = Number(payment.value);
-  if (!Number.isFinite(value) || value <= 0) {
-    return null;
+  if (!isNonEmptyString(id) || !isRecord(payment) || !isNonEmptyString(payment.id)) {
+    throw new InvalidWebhookPayloadError();
   }
 
-  const occurredAt =
+  const rawValue = payment.value;
+  const value = typeof rawValue === "number" || typeof rawValue === "string"
+    ? Number(rawValue)
+    : Number.NaN;
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new InvalidWebhookPayloadError();
+  }
+
+  const rawOccurredAt =
     payment.confirmedDate ?? payment.paymentDate ?? payment.dateCreated;
+  if (
+    rawOccurredAt !== undefined &&
+    rawOccurredAt !== null &&
+    typeof rawOccurredAt !== "string"
+  ) {
+    throw new InvalidWebhookPayloadError();
+  }
+
   return {
-    gatewayEventId: id as string,
+    gatewayEventId: id,
     eventType,
-    gatewayPaymentId: payment.id as string,
+    gatewayPaymentId: payment.id,
     amountCents: Math.round(value * CENTS_FACTOR),
-    // Valores são repassados crus ao DTO para validação Zod na aplicação.
     occurredAt:
-      occurredAt === undefined || occurredAt === null
+      rawOccurredAt === undefined || rawOccurredAt === null
         ? new Date().toISOString()
-        : (occurredAt as string),
+        : rawOccurredAt,
     orderId: externalReferenceOrderId(payment.externalReference),
     paymentMethod: mapPaymentMethod(payment.billingType),
   };

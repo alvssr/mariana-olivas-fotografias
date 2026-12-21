@@ -1,9 +1,8 @@
-import { SignJWT } from "jose";
 import { beforeEach, vi } from "vitest";
 import { getContainer } from "@/infrastructure/composition/container";
 import { AsaasWebhookPayloadMapper, AsaasWebhookVerifier } from "@/infrastructure/payments/asaas-webhook";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
-import { createHarness, PROPOSAL_PIN, type Harness } from "../../support/in-memory";
+import { createHarness, InMemoryAdminSessionRepository, PROPOSAL_PIN, type Harness } from "../../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
 vi.mock("next/server", () => ({
@@ -11,6 +10,8 @@ vi.mock("next/server", () => ({
 }));
 
 const testSecret = crypto.randomUUID();
+let adminSessions: InMemoryAdminSessionRepository;
+let adminAuth: JwtAdminAuthorization;
 
 /**
  * Registra o setup da suíte HTTP. O getter retorna o harness em memória
@@ -20,10 +21,14 @@ export function setupHttpHarness(): () => Harness {
   let harness: Harness;
   beforeEach(() => {
     harness = createHarness();
+    adminSessions = new InMemoryAdminSessionRepository();
+    adminAuth = new JwtAdminAuthorization(testSecret, adminSessions, {
+      now: () => harness.now(),
+    });
     vi.mocked(getContainer).mockReturnValue({
       ...harness,
       ...harness.repositories,
-      adminAuth: new JwtAdminAuthorization(testSecret),
+      adminAuth,
       webhookMapper: new AsaasWebhookPayloadMapper(),
       webhookVerifier: new AsaasWebhookVerifier(testSecret),
     });
@@ -40,12 +45,16 @@ export function post(body: unknown, headers?: HeadersInit): Request {
 }
 
 export async function adminHeaders(): Promise<Record<string, string>> {
-  const token = await new SignJWT({ role: "admin" })
-    .setSubject("studio")
-    .setExpirationTime("5m")
-    .setProtectedHeader({ alg: "HS256" })
-    .sign(new TextEncoder().encode(testSecret));
+  const { token } = await adminAuth.issueSession("studio", 300);
   return { authorization: `Bearer ${token}` };
+}
+
+export function currentAdminSessions(): InMemoryAdminSessionRepository {
+  return adminSessions;
+}
+
+export function currentAdminAuth(): JwtAdminAuthorization {
+  return adminAuth;
 }
 
 export const asaasWebhookHeaders = { "asaas-access-token": testSecret };

@@ -22,6 +22,7 @@ export interface OrderProps {
   createdAt?: Date;
   paidAt?: Date;
   cancelledAt?: Date;
+  disputedAt?: Date;
 }
 
 /**
@@ -58,6 +59,7 @@ export class Order {
   private paymentMethodValue: PaymentMethod | null;
   private paidAtValue: Date | null;
   private cancelledAtValue: Date | null;
+  private disputedAtValue: Date | null;
 
   private constructor(props: OrderProps) {
     this.idValue = requireNonEmptyString(props.id, "ID do pedido");
@@ -84,6 +86,9 @@ export class Order {
       : null;
     this.cancelledAtValue = props.cancelledAt
       ? requireValidDate(props.cancelledAt, "Data de cancelamento")
+      : null;
+    this.disputedAtValue = props.disputedAt
+      ? requireValidDate(props.disputedAt, "Data de disputa")
       : null;
 
     if (this.itemsValue.length === 0) {
@@ -142,6 +147,16 @@ export class Order {
     return this.cancelledAtValue
       ? new Date(this.cancelledAtValue.getTime())
       : null;
+  }
+
+  get disputedAt(): Date | null {
+    return this.disputedAtValue
+      ? new Date(this.disputedAtValue.getTime())
+      : null;
+  }
+
+  get isDisputed(): boolean {
+    return this.disputedAtValue !== null;
   }
 
   get total(): Money {
@@ -213,5 +228,10 @@ export class Order {
     this.assertTransition(OrderStatus.CANCELLED);
     this.statusValue = OrderStatus.CANCELLED;
     this.cancelledAtValue = when;
+  }
+
+  /** Marca disputa/chargeback ativo; suspende emissão de novos originais. */
+  markDisputed(at: Date = new Date()): void {
+    this.disputedAtValue = requireValidDate(at, "Data de disputa");
   }
 }

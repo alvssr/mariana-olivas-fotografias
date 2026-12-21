@@ -14,5 +14,10 @@ export interface WebhookEvent {
 
 export interface WebhookEventRepository {
   findByGatewayEventId(gatewayEventId: string): Promise<WebhookEvent | null>;
+  /**
+   * Reivindica o evento pela chave única na transação atual. Retorna o evento
+   * reivindicado ou `null` quando já foi processado por outra transação.
+   */
+  claim(event: WebhookEvent): Promise<WebhookEvent | null>;
   save(event: WebhookEvent): Promise<void>;
 }

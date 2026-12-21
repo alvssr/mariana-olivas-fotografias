@@ -37,10 +37,15 @@ export class HandlePaymentWebhookUseCase {
     const idFactory = this.deps.idFactory ?? generateId;
 
     const result = await this.deps.unitOfWork.run(async (tx) => {
-      const existing = await tx.webhookEvents.findByGatewayEventId(
-        input.gatewayEventId,
-      );
-      if (existing?.processedAt) {
+      const claimed = await tx.webhookEvents.claim({
+        id: idFactory("webhook"),
+        gatewayEventId: input.gatewayEventId,
+        provider: WEBHOOK_PROVIDER,
+        eventType: input.eventType,
+        receivedAt: now,
+        processedAt: now,
+      });
+      if (!claimed) {
         return resolveProcessedWebhookEvent(tx, input);
       }
 
@@ -65,14 +70,6 @@ export class HandlePaymentWebhookUseCase {
 
       await tx.transactions.save(transaction);
       await tx.orders.save(order);
-      await tx.webhookEvents.save({
-        id: existing?.id ?? idFactory("webhook"),
-        gatewayEventId: input.gatewayEventId,
-        provider: WEBHOOK_PROVIDER,
-        eventType: input.eventType,
-        receivedAt: existing?.receivedAt ?? now,
-        processedAt: now,
-      });
 
       return paymentWebhookOutputSchema.parse({
         processed: true,

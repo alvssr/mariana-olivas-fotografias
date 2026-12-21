@@ -48,6 +48,7 @@ import type {
   WebhookEvent,
   WebhookEventRepository,
 } from "@/application/ports/webhook-event.repository";
+import type { AdminSession, AdminSessionRepository } from "@/application/ports/admin-session.repository";
 import type { IdempotencyStorePort } from "@/application/ports/idempotency-store.port";
 
 interface Snapshotable {
@@ -674,6 +675,22 @@ export class InMemoryWebhookEventRepository
     return this.items.get(gatewayEventId) ?? null;
   }
 
+  async claim(event: WebhookEvent): Promise<WebhookEvent | null> {
+    const existing = this.items.get(event.gatewayEventId);
+    if (!existing) {
+      this.items.set(event.gatewayEventId, event);
+      return event;
+    }
+    if (existing.processedAt) return null;
+    const claimed: WebhookEvent = {
+      ...existing,
+      eventType: event.eventType,
+      processedAt: event.processedAt,
+    };
+    this.items.set(event.gatewayEventId, claimed);
+    return claimed;
+  }
+
   async save(event: WebhookEvent): Promise<void> {
     this.items.set(event.gatewayEventId, event);
   }
@@ -688,6 +705,32 @@ export class InMemoryWebhookEventRepository
 
   restore(state: Map<string, unknown>): void {
     this.items = new Map(state as Map<string, WebhookEvent>);
+  }
+}
+
+export class InMemoryAdminSessionRepository
+  implements AdminSessionRepository
+{
+  private items = new Map<string, AdminSession>();
+
+  async create(session: AdminSession): Promise<void> {
+    this.items.set(session.id, { ...session });
+  }
+
+  async findById(id: string): Promise<AdminSession | null> {
+    const session = this.items.get(id);
+    return session ? { ...session } : null;
+  }
+
+  async revoke(id: string, revokedAt: Date): Promise<void> {
+    const session = this.items.get(id);
+    if (session && session.revokedAt === null) {
+      this.items.set(id, { ...session, revokedAt });
+    }
+  }
+
+  all(): AdminSession[] {
+    return [...this.items.values()];
   }
 }
 

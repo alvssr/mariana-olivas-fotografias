@@ -15,10 +15,8 @@ export class AsaasWebhookVerifier implements WebhookVerifierPort {
   }
 
   async verify(input: {
-    rawBody: string;
     headers: Record<string, string>;
   }): Promise<boolean> {
-    void input.rawBody;
     const received = input.headers[ACCESS_TOKEN_HEADER];
     if (!received) {
       return false;

@@ -73,6 +73,18 @@ describe("MediaAccessPolicy", () => {
     ).toBe(false);
   });
 
+  it("nega originais de pedido pago enquanto houver disputa ativa", () => {
+    const request: MediaAccessRequest = {
+      ...privateRequest,
+      includedInPackage: false,
+      photoBelongsToOrder: true,
+      orderStatus: OrderStatus.PAID,
+      orderDisputed: true,
+    };
+    expect(MediaAccessPolicy.canAccess(request)).toBe(false);
+    expect(MediaAccessPolicy.evaluate(request).reason).toMatch(/disputa/);
+  });
+
   it("nega foto de pedido reembolsado ou cancelado", () => {
     expect(
       MediaAccessPolicy.canAccess({

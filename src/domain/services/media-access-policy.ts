@@ -11,6 +11,8 @@ export interface MediaAccessRequest {
   /** Para álbuns públicos, o vínculo é verificado no pedido do token apresentado. */
   photoBelongsToOrder: boolean;
   orderStatus?: OrderStatus | null;
+  /** Disputa/chargeback ativo suspende novas emissões de originais. */
+  orderDisputed?: boolean;
 }
 
 export interface MediaAccessDecision {
@@ -35,6 +37,13 @@ export class MediaAccessPolicy {
 
     if (request.galleryType === GalleryType.PRIVATE && !request.hasValidPin) {
       return { allowed: false, reason: "PIN da galeria inválido." };
+    }
+
+    if (request.orderDisputed) {
+      return {
+        allowed: false,
+        reason: "Pagamento em disputa; download de originais suspenso.",
+      };
     }
 
     const orderIsPaid =

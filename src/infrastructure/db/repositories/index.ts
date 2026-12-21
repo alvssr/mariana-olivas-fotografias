@@ -1,4 +1,5 @@
 export { DrizzleSiteContentRepository } from "./site-content.repository";
+export { DrizzleAdminSessionRepository } from "./admin-session.repository";
 export {
   DrizzlePortfolioCollectionRepository,
   DrizzlePortfolioRepository,

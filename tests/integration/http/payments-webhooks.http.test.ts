@@ -5,12 +5,21 @@ import { POST as webhook } from "@/app/api/webhooks/payments/route";
 import { POST as download } from "@/app/api/galleries/download/route";
 import { POST as checkout } from "@/app/api/galleries/checkout/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "@/presentation/http/payments-handlers";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { aDeliveredGallery, aPhoto, aProposal, aQuoteRequest } from "../../support/in-memory";
 
 const getHarness = setupHttpHarness();
+
+function webhookRequest(body: BodyInit | null, headers: HeadersInit = {}): Request {
+  return new Request("https://studio.test/api/webhooks/payments", {
+    method: "POST",
+    body,
+    headers,
+  });
+}
 
 it("aceita proposta, gera sinal e confirma uma única vez via Asaas", async () => {
   const h = getHarness();
@@ -167,4 +176,109 @@ it("estorna antes da confirmação sem revogar a foto do pacote nem liberar a ex
   expect((await download(post({ ...galleryCredentials, photoId: "photo-1" }))).status).toBe(200);
   expect((await download(post({ ...galleryCredentials, photoId: "photo-2" }))).status).toBe(403);
   expect(h.repositories.galleries.allPhotos().find((photo) => photo.id === "photo-2")?.orderId).toBeNull();
+});
+
+it("autentica o webhook antes de consumir o corpo e rejeita payload acima do limite", async () => {
+  const h = getHarness();
+  let bodyTouched = false;
+  const request = new Request("https://studio.test/api/webhooks/payments", {
+    method: "POST",
+    body: "{}",
+  });
+  const originalBody = request.body;
+  Object.defineProperty(request, "text", {
+    value: async () => {
+      bodyTouched = true;
+      return "{}";
+    },
+  });
+  Object.defineProperty(request, "body", {
+    get() {
+      bodyTouched = true;
+      return originalBody;
+    },
+  });
+  const unauthorized = await webhook(request);
+  expect(unauthorized.status).toBe(401);
+  expect(bodyTouched).toBe(false);
+
+  const oversized = JSON.stringify({
+    id: "evt-oversized",
+    event: "PAYMENT_CONFIRMED",
+    payment: { id: "pay-oversized", value: 10, padding: "x".repeat(MAX_WEBHOOK_PAYLOAD_BYTES) },
+  });
+  const tooLarge = await webhook(webhookRequest(oversized, asaasWebhookHeaders));
+  expect(tooLarge.status).toBe(413);
+  expect(await tooLarge.json()).toMatchObject({ error: "PAYLOAD_TOO_LARGE" });
+  expect(h.repositories.webhookEvents.all()).toHaveLength(0);
+});
+
+it("ignora evento fora do escopo com 200 e rejeita payload suportado inválido com 400", async () => {
+  const h = getHarness();
+  const ignored = await webhook(post({
+    id: "evt-out-of-scope", event: "PAYMENT_CREATED", payment: { id: "pay-1" },
+  }, asaasWebhookHeaders));
+  expect(ignored.status).toBe(200);
+  expect(await ignored.json()).toEqual({ ignored: true });
+
+  const invalid = await webhook(post({
+    id: "evt-invalid", event: "PAYMENT_CONFIRMED", payment: { id: "pay-1" },
+  }, asaasWebhookHeaders));
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toMatchObject({ error: "INVALID_WEBHOOK_PAYLOAD" });
+
+  const invalidJson = await webhook(webhookRequest("{", asaasWebhookHeaders));
+  expect(invalidJson.status).toBe(400);
+  expect(await invalidJson.json()).toMatchObject({ error: "INVALID_JSON" });
+  expect(h.repositories.webhookEvents.all()).toHaveLength(0);
+});
+
+it("suspende originais durante chargeback ativo e mantém revogado após estorno", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const item = { galleryId: "gallery-1", photoId: "photo-1" };
+  const downloadToken = "d".repeat(64);
+  const response = await purchase(post({
+    galleryId: item.galleryId,
+    photoIds: [item.photoId],
+    phone: "11987654321",
+    cpfCnpj: "00000000000",
+    paymentMethod: "PIX",
+    idempotencyKey: "chargeback-order",
+    downloadToken,
+  }));
+  expect(response.status).toBe(200);
+  const order = await response.json();
+  const event = (id: string, type: string) => webhook(post({
+    id, event: type, payment: { id: order.externalId, value: order.amountCents / 100 },
+  }, asaasWebhookHeaders));
+  const downloadOriginal = () => download(post({ ...item, downloadToken }));
+
+  expect((await event("chargeback-paid", "PAYMENT_RECEIVED")).status).toBe(200);
+  expect((await downloadOriginal()).status).toBe(200);
+
+  const disputed = await event("chargeback-1", "PAYMENT_CHARGEBACK_REQUESTED");
+  expect(disputed.status).toBe(200);
+  expect(await disputed.json()).toMatchObject({
+    processed: true, duplicate: false, orderStatus: "PAID",
+  });
+  expect(h.repositories.orders.all()[0]?.isDisputed).toBe(true);
+  expect((await downloadOriginal()).status).toBe(403);
+
+  const duplicate = await event("chargeback-1", "PAYMENT_CHARGEBACK_REQUESTED");
+  expect(await duplicate.json()).toMatchObject({ duplicate: true });
+  expect((await downloadOriginal()).status).toBe(403);
+
+  const refunded = await event("chargeback-refund", "PAYMENT_REFUNDED");
+  expect(await refunded.json()).toMatchObject({
+    orderStatus: "REFUNDED", transactionStatus: "REFUNDED",
+  });
+  expect((await downloadOriginal()).status).toBe(403);
+
+  const late = await event("chargeback-late-confirm", "PAYMENT_CONFIRMED");
+  expect(await late.json()).toMatchObject({
+    orderStatus: "REFUNDED", transactionStatus: "REFUNDED",
+  });
+  expect((await downloadOriginal()).status).toBe(403);
 });

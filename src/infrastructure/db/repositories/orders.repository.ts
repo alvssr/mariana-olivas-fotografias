@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   lte,
   sql,
@@ -232,6 +233,7 @@ export class DrizzleOrderRepository implements OrderRepository {
           createdAt: row.createdAt,
           paidAt: row.paidAt,
           cancelledAt: row.cancelledAt,
+          disputedAt: row.disputedAt,
         },
       });
 
@@ -407,14 +409,36 @@ export class DrizzleWebhookEventRepository implements WebhookEventRepository {
   async findByGatewayEventId(
     gatewayEventId: string,
   ): Promise<WebhookEvent | null> {
-    // Serializa reentregas do mesmo evento até o commit da Unit of Work (ADR-0007).
-    await this.db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${gatewayEventId}, 0))`);
     const [row] = await this.db
       .select()
       .from(webhookEvents)
       .where(eq(webhookEvents.gatewayEventId, gatewayEventId))
       .limit(1);
     return row ? webhookEventFromRow(row) : null;
+  }
+
+  async claim(event: WebhookEvent): Promise<WebhookEvent | null> {
+    const row = webhookEventToRow(event);
+    const [inserted] = await this.db
+      .insert(webhookEvents)
+      .values(row)
+      .onConflictDoNothing({ target: webhookEvents.gatewayEventId })
+      .returning();
+    if (inserted) {
+      return webhookEventFromRow(inserted);
+    }
+    // Evento legado pendente pode ser reivindicado uma única vez.
+    const [reclaimed] = await this.db
+      .update(webhookEvents)
+      .set({ eventType: row.eventType, processedAt: row.processedAt })
+      .where(
+        and(
+          eq(webhookEvents.gatewayEventId, row.gatewayEventId),
+          isNull(webhookEvents.processedAt),
+        ),
+      )
+      .returning();
+    return reclaimed ? webhookEventFromRow(reclaimed) : null;
   }
 
   async save(event: WebhookEvent): Promise<void> {

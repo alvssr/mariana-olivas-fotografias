@@ -169,7 +169,7 @@ describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQ
     expect(await transactions.sumRefundedCents({ to: new Date(0) })).toBe(0);
   });
 
-  it("localiza sob bloqueio e deduplica eventos de webhook persistidos pelo gatewayEventId", async () => {
+  it("reivindica evento com INSERT ON CONFLICT DO NOTHING RETURNING e deduplica pelo gatewayEventId", async () => {
     const events = new DrizzleWebhookEventRepository(db);
     const event = {
       id: "webhook-original",
@@ -179,19 +179,25 @@ describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQ
       receivedAt: FIXED_NOW,
       processedAt: FIXED_NOW,
     } as const;
+    expect(await events.findByGatewayEventId(event.gatewayEventId)).toBeNull();
+
     const query = vi.spyOn(client, "query");
     try {
-      expect(await events.findByGatewayEventId(event.gatewayEventId)).toBeNull();
-      expect(query).toHaveBeenNthCalledWith(1, expect.objectContaining({
-        text: expect.stringContaining("pg_advisory_xact_lock"),
-      }), [event.gatewayEventId]);
+      expect(await events.claim(event)).toEqual(event);
+      expect(query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: expect.stringMatching(
+            /insert into "webhook_events"[\s\S]*on conflict[\s\S]*do nothing[\s\S]*returning/i,
+          ),
+        }),
+        expect.any(Array),
+      );
     } finally {
       query.mockRestore();
     }
 
-    await events.save(event);
+    expect(await events.claim({ ...event, id: "webhook-redelivery" })).toBeNull();
     expect(await events.findByGatewayEventId(event.gatewayEventId)).toEqual(event);
-    await events.save({ ...event, id: "webhook-redelivery" });
 
     const persisted = await db.select().from(schema.webhookEvents);
     expect(persisted).toEqual([event]);

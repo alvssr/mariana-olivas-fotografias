@@ -66,6 +66,7 @@ export class RequestOriginalDownloadUseCase {
         includedInPackage,
         photoBelongsToOrder: !!order,
         orderStatus: order?.status,
+        orderDisputed: order?.isDisputed ?? false,
       });
       return this.deps.storage.createDownloadUrl({
         key: photo.originalKey,

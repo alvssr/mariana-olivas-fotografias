@@ -1,10 +1,12 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST } from "@/app/api/admin/login/route";
+import { POST as loginHandler } from "@/app/api/admin/login/route";
+import { POST as logout } from "@/app/api/admin/logout/route";
 import { getContainer, type AppContainer } from "@/infrastructure/composition/container";
 import { getEnv, type Env } from "@/infrastructure/config/env";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { ADMIN_PASSWORD_COST, ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
 import { FakeRateLimiter } from "../support/in-memory/fakes";
+import { InMemoryAdminSessionRepository } from "../support/in-memory/repositories";
 
 vi.mock("@/infrastructure/config/env", () => ({ getEnv: vi.fn() }));
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
@@ -13,9 +15,10 @@ const secret = "s".repeat(32);
 const password = "a test-only admin password";
 const adminEmail = "admin@example.com";
 let passwordHash: string;
+let adminAuth: JwtAdminAuthorization;
 
 function login(email: string, candidate: string) {
-  return POST(new Request("https://studio.test/api/admin/login", {
+  return loginHandler(new Request("https://studio.test/api/admin/login", {
     method: "POST",
     body: JSON.stringify({ email, password: candidate }),
   }));
@@ -27,6 +30,10 @@ describe("login administrativo", () => {
   });
 
   beforeEach(() => {
+    adminAuth = new JwtAdminAuthorization(
+      secret,
+      new InMemoryAdminSessionRepository(),
+    );
     vi.mocked(getEnv).mockReturnValue({
       NODE_ENV: "test",
       ADMIN_EMAIL: adminEmail,
@@ -35,6 +42,7 @@ describe("login administrativo", () => {
     } as Env);
     vi.mocked(getContainer).mockReturnValue({
       rateLimiter: new FakeRateLimiter(),
+      adminAuth,
     } as unknown as AppContainer);
   });
 
@@ -47,9 +55,24 @@ describe("login administrativo", () => {
     expect(sessionCookie?.httpOnly).toBe(true);
     expect(sessionCookie?.sameSite).toBe("lax");
     expect(sessionCookie?.secure).toBe(false);
-    expect(await new JwtAdminAuthorization(secret).isAuthorized(
+    expect(await adminAuth.isAuthorized(
       `Bearer ${sessionCookie?.value}`,
     )).toBe(true);
+  });
+
+  it("revoga a sessão no servidor antes de limpar o cookie no logout", async () => {
+    const response = await login(adminEmail, password);
+    const token = response.cookies.get("mo_admin_session")?.value;
+    expect(token).toBeTruthy();
+    expect(await adminAuth.isAuthorized(`Bearer ${token}`)).toBe(true);
+
+    const revoked = await logout(new Request("https://studio.test/api/admin/logout", {
+      method: "POST",
+      headers: { cookie: `mo_admin_session=${token}` },
+    }));
+    expect(revoked.status).toBe(200);
+    expect(revoked.cookies.get("mo_admin_session")?.maxAge).toBe(0);
+    expect(await adminAuth.isAuthorized(`Bearer ${token}`)).toBe(false);
   });
 
   it("marca o cookie como Secure em produção (HTTPS)", async () => {
@@ -77,6 +100,7 @@ describe("login administrativo", () => {
     const limiter = new FakeRateLimiter(() => new Date(0));
     vi.mocked(getContainer).mockReturnValue({
       rateLimiter: limiter,
+      adminAuth,
     } as unknown as AppContainer);
     const verify = vi.spyOn(ScryptHasher.prototype, "verify").mockResolvedValue(false);
 
