@@ -85,7 +85,7 @@ export interface ProposalPrepModalProps {
   onProposalSent?: () => Promise<void> | void;
   /**
    * Recebe o código público e o PIN em claro sempre que um PIN é emitido
-   * (criação, envio ou regeneração) para persistência na sessão admin.
+   * (criação, envio ou regeneração) para exibição em memória no CRM.
    */
   onProposalAccess?: (access: ProposalAccess) => void;
 }

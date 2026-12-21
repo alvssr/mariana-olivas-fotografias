@@ -159,7 +159,6 @@ export const proposalEventContextSchema = z.object({
 
 export const getProposalOutputSchema = z.object({
   id: z.string(),
-  quoteRequestId: z.string(),
   publicCode: z.string(),
   title: z.string(),
   status: proposalStatusSchema,

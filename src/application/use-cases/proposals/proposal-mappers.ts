@@ -26,7 +26,6 @@ export function toProposalItemOutput(item: ProposalItem): ProposalItemOutput {
 function toProposalContractFields(proposal: Proposal) {
   return {
     id: proposal.id,
-    quoteRequestId: proposal.quoteRequestId,
     publicCode: proposal.publicCode,
     title: proposal.title,
     status: proposal.status,
@@ -56,6 +55,7 @@ export function toCreateProposalOutput(
 ): CreateProposalOutput {
   return createProposalOutputSchema.parse({
     ...toProposalContractFields(proposal),
+    quoteRequestId: proposal.quoteRequestId,
     pin,
   });
 }
@@ -64,6 +64,7 @@ export function toCreateProposalOutput(
 export function toAdminProposal(proposal: Proposal): AdminProposal {
   return adminProposalSchema.parse({
     ...toProposalContractFields(proposal),
+    quoteRequestId: proposal.quoteRequestId,
     sentAt: proposal.sentAt?.toISOString() ?? null,
     acceptedAt: proposal.acceptedAt?.toISOString() ?? null,
     declinedAt: proposal.declinedAt?.toISOString() ?? null,
@@ -91,7 +92,7 @@ export function toGetProposalOutput(
           type: quote.eventType,
           date: quote.eventDate.toISOString(),
           location: quote.location,
-          notes: quote.message.trim() ? quote.message.trim() : null,
+          notes: null,
         }
       : null,
   });

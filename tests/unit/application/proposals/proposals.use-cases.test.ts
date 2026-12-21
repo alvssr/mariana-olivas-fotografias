@@ -104,7 +104,9 @@ describe("CreateProposalUseCase", () => {
 describe("GetProposalUseCase", () => {
   it("retorna dados contratuais e contexto do evento sem contatos", async () => {
     const harness = createHarness();
-    harness.repositories.quoteRequests.seed(aQuoteRequest());
+    harness.repositories.quoteRequests.seed(
+      aQuoteRequest({ message: "Mensagem privada do CRM" }),
+    );
     harness.repositories.proposals.seed(
       aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }),
     );
@@ -118,10 +120,12 @@ describe("GetProposalUseCase", () => {
       status: ProposalStatus.SENT,
       totalCents: 500000,
       depositCents: 150000,
-      event: { type: "Casamento", location: "São Paulo" },
+      event: { type: "Casamento", location: "São Paulo", notes: null },
     });
+    expect(output).not.toHaveProperty("quoteRequestId");
     expect(JSON.stringify(output)).not.toContain("ana@example.com");
     expect(JSON.stringify(output)).not.toContain("11912345678");
+    expect(JSON.stringify(output)).not.toContain("Mensagem privada do CRM");
   });
 
   it("lança NotFound quando a proposta não existe", async () => {

@@ -20,7 +20,7 @@ interface CrmProposalAccessBlockProps {
 
 /**
  * Bloco fixo do card com código público, PIN de acesso e valores da proposta.
- * O PIN em claro só aparece se estiver no cache da sessão administrativa.
+ * O PIN em claro só aparece se emitido em memória durante o diálogo.
  */
 export function CrmProposalAccessBlock({
   proposal,

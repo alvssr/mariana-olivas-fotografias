@@ -47,7 +47,9 @@ it("envia proposta criada pela API e habilita o aceite do cliente", async () => 
 
 it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", async () => {
   const h = getHarness();
-  h.repositories.quoteRequests.seed(aQuoteRequest());
+  h.repositories.quoteRequests.seed(
+    aQuoteRequest({ message: "Mensagem privada do CRM" }),
+  );
   h.repositories.proposals.seed(
     aProposal({ status: ProposalStatus.SENT, sentAt: h.now() }),
   );
@@ -60,10 +62,12 @@ it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", a
     id: "proposal-1",
     totalCents: 500000,
     depositCents: 150000,
-    event: { type: "Casamento", location: "São Paulo" },
+    event: { type: "Casamento", location: "São Paulo", notes: null },
   });
+  expect(body).not.toHaveProperty("quoteRequestId");
   expect(JSON.stringify(body)).not.toContain("ana@example.com");
   expect(JSON.stringify(body)).not.toContain("11912345678");
+  expect(JSON.stringify(body)).not.toContain("Mensagem privada do CRM");
   const missing = await proposalById(
     new Request("https://studio.test/api/proposals/inexistente"),
   );

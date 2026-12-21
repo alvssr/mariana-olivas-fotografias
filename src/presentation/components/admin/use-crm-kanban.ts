@@ -4,8 +4,8 @@
  * Estado e orquestração do CRM Kanban.
  *
  * Responsabilidades: carga inicial/atualização, filtros de busca, cópia de
- * protocolo/código/PIN, cache de PIN da sessão, transições de status e
- * abertura automática do modal de proposta ao mover para `Proposta Enviada`.
+ * protocolo/código/PIN, PIN em memória durante o modal, transições de status
+ * e abertura automática do modal de proposta ao mover para `Proposta Enviada`.
  *
  * Invariante: mover para `PROPOSAL_SENT` só atualiza o card localmente depois
  * da resposta confirmada do envio; abrir/fechar o modal não altera a coluna.
@@ -34,7 +34,6 @@ import {
   matchesLeadQuery,
   normalizeLeadQuery,
 } from "./crm-kanban-helpers";
-import { readProposalPinCache, saveProposalPin } from "./proposal-pin-cache";
 import { shouldOpenProposalModalOnMove } from "./proposal-prep";
 import type { ProposalAccess } from "./use-proposal-prep-modal";
 import {
@@ -111,9 +110,7 @@ export function useCrmKanban(): UseCrmKanbanResult {
     useState<QuoteRequestStatus | null>(null);
   const [searchQuery, setSearchQueryState] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [proposalPins, setProposalPins] = useState<Record<string, string>>(
-    () => readProposalPinCache(),
-  );
+  const [proposalPins, setProposalPins] = useState<Record<string, string>>({});
   const [hiddenPins, setHiddenPins] = useState<Record<string, boolean>>({});
   const [regeneratingPinId, setRegeneratingPinId] = useState<string | null>(
     null,
@@ -224,7 +221,6 @@ export function useCrmKanban(): UseCrmKanbanResult {
   }, []);
 
   const handleProposalAccess = useCallback((access: ProposalAccess) => {
-    saveProposalPin(access.proposalId, access.pin);
     setProposalPins((current) => ({
       ...current,
       [access.proposalId]: access.pin,
@@ -291,6 +287,8 @@ export function useCrmKanban(): UseCrmKanbanResult {
     // Fechar/cancelar o modal nunca deve alterar a coluna original do lead.
     setProposalModalQuote(null);
     setPendingMoveStatus(null);
+    setProposalPins({});
+    setHiddenPins({});
   }, []);
 
   const handleProposalSaved = useCallback(async () => {

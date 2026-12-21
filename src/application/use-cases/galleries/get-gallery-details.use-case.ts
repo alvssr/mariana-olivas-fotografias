@@ -1,5 +1,4 @@
 import { GalleryStatus } from "@/domain/enums/gallery-status";
-import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { AccessDeniedError } from "@/domain/errors/domain-error";
 import {
   getGalleryDetailsInputSchema,
@@ -85,11 +84,9 @@ export class GetGalleryDetailsUseCase {
       page.items.map(async (photo) => {
         const paid = gallery.isPrivate && photo.paid;
         const includedInPackage = gallery.isPrivate && photo.includedInPackage;
-        let previewKey = photo.previewKey;
-        if (photo.mediaType === GalleryMediaType.VIDEO) {
-          // Video originals require a private-gallery entitlement (ADR-0006).
-          previewKey = paid || includedInPackage ? photo.originalKey : null;
-        }
+        // A rota de detalhes serve apenas derivados/prévias; originais de vídeo
+        // só são liberados pela autorização de download (ADR-0006).
+        const previewKey = photo.previewKey;
         const signed = previewKey
           ? await this.deps.storage.createDownloadUrl({
               key: previewKey,

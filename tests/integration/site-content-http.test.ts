@@ -100,9 +100,14 @@ it.each(["hero", "about"] as const)("exige sessão admin e aceita uma imagem em 
     key: ticket.key, contentType: "image/jpeg", expiresInSeconds: 600,
   }]);
 
-  const media = await publicMedia(new Request(`https://studio.test${ticket.publicUrl}`), {
-    params: Promise.resolve({ key: ticket.key.split("/") }),
-  });
+  const mediaRequest = () => new Request(`https://studio.test${ticket.publicUrl}`);
+  const mediaParams = { params: Promise.resolve({ key: ticket.key.split("/") }) };
+  expect((await publicMedia(mediaRequest(), mediaParams)).status).toBe(404);
+
+  const media = await publicMedia(
+    new Request(`https://studio.test${ticket.publicUrl}`, { headers }),
+    mediaParams,
+  );
   expect(media.status).toBe(307);
   expect(media.headers.get("location")).toBe(`https://r2.test/${ticket.key}?sig=test&ttl=300`);
 });

@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "../ui/button";
-import { clearProposalPinCache } from "./proposal-pin-cache";
 
 export function AdminLogoutButton() {
   const router = useRouter();
@@ -14,7 +13,6 @@ export function AdminLogoutButton() {
     try {
       await fetch("/api/admin/logout", { method: "POST" });
     } finally {
-      clearProposalPinCache();
       router.replace("/admin/login");
       router.refresh();
     }

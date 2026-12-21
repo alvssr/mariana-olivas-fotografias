@@ -7,11 +7,6 @@ import type { AdminProposal, CrmProposalMetrics } from "@/application/dtos/propo
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { CrmKanban } from "@/presentation/components/admin/crm-kanban";
-import {
-  clearProposalPinCache,
-  readProposalPinCache,
-  saveProposalPin,
-} from "@/presentation/components/admin/proposal-pin-cache";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -110,7 +105,7 @@ describe("CrmKanban — bloco da proposta no card", () => {
   const writeText = vi.fn(async () => undefined);
 
   beforeEach(() => {
-    clearProposalPinCache();
+    window.sessionStorage.clear();
     container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);
     Object.defineProperty(navigator, "clipboard", {
@@ -122,17 +117,24 @@ describe("CrmKanban — bloco da proposta no card", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
-    clearProposalPinCache();
+    window.sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 
   it("exibe código, PIN, valor total e sinal em pt-BR, copia e alterna visibilidade do PIN", async () => {
-    saveProposalPin("proposal-1", "K7M2Q9");
-    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
       if (path === "/api/admin/quotes") return Response.json({ items: [baseQuote] });
       if (path === "/api/admin/proposals") {
         return Response.json(proposalsPayload([sentProposal]));
+      }
+      if (path === "/api/admin/proposals/send" && init?.method === "POST") {
+        return Response.json({
+          id: "proposal-1",
+          status: ProposalStatus.SENT,
+          sentAt: "2026-05-02T12:00:00.000Z",
+          pin: "K7M2Q9",
+        });
       }
       throw new Error(`Requisição inesperada: ${path}`);
     }));
@@ -141,6 +143,10 @@ describe("CrmKanban — bloco da proposta no card", () => {
     await flush();
 
     const card = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]')!;
+    expect(card.querySelector('[data-proposal-pin="proposal-1"]')?.textContent).toBe("—");
+    await act(async () => buttonByLabel(card, "Regenerar PIN de PROP-ABC123").click());
+    await flush();
+
     const block = card.querySelector<HTMLElement>('[data-proposal-block="proposal-1"]');
     expect(block).not.toBeNull();
     expect(block?.textContent).toContain("PROP-ABC123");
@@ -184,7 +190,7 @@ describe("CrmKanban — bloco da proposta no card", () => {
     expect(writeText).toHaveBeenCalledWith("K7M2Q9");
   });
 
-  it("sem PIN em cache na sessão, regenera o PIN no card e mantém o valor em cache", async () => {
+  it("regenera o PIN no card sem persistir em sessionStorage", async () => {
     const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
       if (path === "/api/admin/quotes") return Response.json({ items: [baseQuote] });
       if (path === "/api/admin/proposals") {
@@ -222,14 +228,14 @@ describe("CrmKanban — bloco da proposta no card", () => {
       issuePin: true,
     });
     expect(card.querySelector('[data-proposal-pin="proposal-1"]')?.textContent).toBe("H7J2K9");
-    expect(readProposalPinCache()["proposal-1"]).toBe("H7J2K9");
+    expect(JSON.stringify(window.sessionStorage)).not.toContain("H7J2K9");
 
-    // Recarregar o componente na mesma sessão mantém o PIN exibido de forma fixa.
+    // Recarregar o componente não recupera o PIN: ele existe apenas em memória.
     await act(async () => root.unmount());
     root = createRoot(container);
     await act(async () => root.render(<CrmKanban />));
     await flush();
     const reloadedCard = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]')!;
-    expect(reloadedCard.querySelector('[data-proposal-pin="proposal-1"]')?.textContent).toBe("H7J2K9");
+    expect(reloadedCard.querySelector('[data-proposal-pin="proposal-1"]')?.textContent).toBe("—");
   });
 });

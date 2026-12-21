@@ -190,6 +190,11 @@ describe("CrmKanban — transição estrita para Proposta Enviada", () => {
     const urls = fetchMock.mock.calls.map(([path]) => path);
     expect(urls).not.toContain("/api/admin/proposals/send");
     expect(urls).not.toContain("/api/admin/quotes/status");
+
+    await act(async () => buttonByText(container, "Fechar").click());
+    await flush();
+    expect(section(container, "Novo Orçamento").querySelector('[data-proposal-pin="proposal-1"]')?.textContent).toBe("—");
+    expect(JSON.stringify(window.sessionStorage)).not.toContain("K7M2Q9");
   });
 
   it("exige confirmação e mantém o lead em análise quando o envio falha", async () => {

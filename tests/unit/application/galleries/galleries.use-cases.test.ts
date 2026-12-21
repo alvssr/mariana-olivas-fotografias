@@ -165,11 +165,11 @@ describe("UnlockGalleryByPinUseCase", () => {
 
 describe("GetGalleryDetailsUseCase", () => {
   it.each([
-    { state: "pendente", orderId: "pending-order", canPreview: false },
-    { state: "incluso", includedInPackage: true, canPreview: true },
-    { state: "pago", paid: true, orderId: "paid-order", canPreview: true },
-  ])("aplica a regra de acesso ao original do vídeo $state", async ({
-    state, orderId, includedInPackage, paid, canPreview,
+    { state: "pendente", orderId: "pending-order" },
+    { state: "incluso", includedInPackage: true },
+    { state: "pago", paid: true, orderId: "paid-order" },
+  ])("nunca assina o original de vídeo na rota de detalhes ($state)", async ({
+    state, orderId, includedInPackage, paid,
   }) => {
     const harness = createHarness();
     const galleries = harness.repositories.galleries;
@@ -192,12 +192,34 @@ describe("GetGalleryDetailsUseCase", () => {
     expect(details.items).toHaveLength(1);
     expect(details.items[0]).toMatchObject({
       photoId: state,
-      previewUrl: canPreview ? expect.stringContaining(originalKey) : null,
-      previewExpiresAt: canPreview ? expect.any(String) : null,
+      previewUrl: null,
+      previewExpiresAt: null,
     });
-    expect(harness.storage.downloads.map(({ key }) => key)).toEqual(
-      canPreview ? [originalKey] : [],
-    );
+    expect(harness.storage.downloads).toEqual([]);
+  });
+
+  it("serve apenas a prévia do vídeo mesmo quando há direito ao original", async () => {
+    const harness = createHarness();
+    const galleries = harness.repositories.galleries;
+    const originalKey = "galleries/gallery-1/originals/VIDEO.mp4";
+    const previewKey = "galleries/gallery-1/previews/VIDEO.mp4";
+    galleries.seedGallery(aDeliveredGallery());
+    galleries.seedPhotos(aPhoto({
+      id: "video-1",
+      mediaType: GalleryMediaType.VIDEO,
+      fileName: "VIDEO.mp4",
+      originalKey,
+      previewKey,
+      orderId: "paid-order",
+      includedInPackage: true,
+      paid: true,
+    }));
+
+    const details = await new GetGalleryDetailsUseCase({ ...harness, galleries })
+      .execute({ galleryId: "gallery-1", pin: "123456" });
+
+    expect(details.items[0]?.previewUrl).toContain(previewKey);
+    expect(harness.storage.downloads.map(({ key }) => key)).toEqual([previewKey]);
   });
 });
 
