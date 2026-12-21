@@ -68,10 +68,9 @@ export function PublicStore() {
   const [albumsError, setAlbumsError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
-  const [privateAlbum, setPrivateAlbum] = useState<{
-    phase: "locked" | "open";
-    galleryId?: string;
-  } | null>(null);
+  const [privateAlbumPhase, setPrivateAlbumPhase] = useState<
+    "locked" | "open" | null
+  >(null);
 
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PublicGalleryPhoto[]>([]);
@@ -270,9 +269,8 @@ export function PublicStore() {
     setPhotosPage(1);
   }
 
-  const selectedAlbum = albums.find(
-    (album): album is PublicGallerySummary => !album.isPrivate && album.galleryId === selectedAlbumId,
-  ) ?? null;
+  const selectedAlbum =
+    albums.find((album) => album.galleryId === selectedAlbumId) ?? null;
   const paginatedPhotos = paginateItems(photos, photosPage, photosPageSize);
   const visiblePhotos = paginatedPhotos.items;
   const unitPriceCents = selectedAlbum?.extraPhotoUnitPriceCents ?? 0;
@@ -385,7 +383,7 @@ export function PublicStore() {
   }
 
   const discovery = (
-    <section className="bg-surface" hidden={privateAlbum?.phase === "open"}>
+    <section className="bg-surface" hidden={privateAlbumPhase === "open"}>
       <div className="border-b border-border py-6">
         <div className="mx-auto flex max-w-[1320px] flex-col gap-5 px-5 md:px-8 lg:px-12">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -445,9 +443,7 @@ export function PublicStore() {
 
         {!selectedAlbumId ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredAlbums.some((album) => album.isPrivate) ? null : (
-              <GalleryLookup onOpen={() => setPrivateAlbum({ phase: "locked" })} />
-            )}
+            <GalleryLookup onOpen={() => setPrivateAlbumPhase("locked")} />
             {phase === "ready" && filteredAlbums.length === 0 ? (
               <Card className="flex flex-col items-start gap-3 p-6">
                 <p className="font-body text-body-md text-on-surface-muted">
@@ -466,47 +462,7 @@ export function PublicStore() {
                 ) : null}
               </Card>
             ) : null}
-            {filteredAlbums.map((album) => album.isPrivate ? (
-              <article
-                key={album.galleryId}
-                className="flex flex-col overflow-hidden rounded-sm border border-border bg-surface"
-              >
-                <div className="relative aspect-[4/3] overflow-hidden bg-surface-subtle">
-                  {album.coverUrl ? (
-                    <>
-                      <Image
-                        src={album.coverUrl}
-                        alt=""
-                        width={1200}
-                        height={900}
-                        unoptimized
-                        className="size-full scale-105 object-cover blur-md"
-                      />
-                      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-on-surface/15" />
-                    </>
-                  ) : (
-                    <div className="flex size-full items-center justify-center px-4 text-center font-body text-body-sm text-on-surface-muted">
-                      Capa indisponível
-                    </div>
-                  )}
-                  <Badge tone="muted" className="absolute left-2 top-2">
-                    Álbum privado
-                  </Badge>
-                </div>
-                <div className="flex flex-1 flex-col gap-3 p-5">
-                  <h2 className="font-headline text-headline-sm text-on-surface">{album.title}</h2>
-                  <div className="mt-auto flex justify-end border-t border-border pt-3">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setPrivateAlbum({ phase: "locked", galleryId: album.galleryId })}
-                    >
-                      Acessar com PIN
-                    </Button>
-                  </div>
-                </div>
-              </article>
-            ) : (
+            {filteredAlbums.map((album) => (
                 <article
                   key={album.galleryId}
                   className="flex flex-col overflow-hidden rounded-sm border border-border bg-surface transition-colors duration-200 hover:border-primary"
@@ -963,20 +919,19 @@ export function PublicStore() {
   return (
     <>
       {discovery}
-      {privateAlbum ? (
+      {privateAlbumPhase ? (
         <>
-          {privateAlbum.phase === "open" ? (
+          {privateAlbumPhase === "open" ? (
             <div className="mx-auto max-w-[1440px] px-5 py-4 md:px-8 lg:px-12">
-              <Button variant="secondary" onClick={() => setPrivateAlbum(null)}>
+              <Button variant="secondary" onClick={() => setPrivateAlbumPhase(null)}>
                 Voltar aos álbuns
               </Button>
             </div>
           ) : null}
           <PrivateGallery
-            galleryId={privateAlbum.galleryId}
             initialEventName={query}
-            onClose={() => setPrivateAlbum(null)}
-            onOpened={() => setPrivateAlbum({ ...privateAlbum, phase: "open" })}
+            onClose={() => setPrivateAlbumPhase(null)}
+            onOpened={() => setPrivateAlbumPhase("open")}
           />
         </>
       ) : null}

@@ -50,6 +50,36 @@ it("bloqueia detalhes, desbloqueio, seleção e original no instante de expiraç
   expect(h.payments.charges).toHaveLength(0);
 });
 
+it("não expõe álbum privado nem assina capa na vitrine pública antes do PIN", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(aDeliveredGallery({
+    title: "Ensaio Sigiloso",
+    coverPhotoId: "capa-privada",
+  }));
+  h.repositories.galleries.seedPhotos(
+    aPhoto({
+      id: "capa-privada",
+      previewKey: "previews/capa-privada.jpg",
+      originalKey: "originals/capa-privada.jpg",
+    }),
+  );
+
+  const response = await publicGalleries(new Request("https://studio.test/api/store/galleries"));
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body).toEqual({ items: [] });
+  expect(JSON.stringify(body)).not.toContain("Ensaio Sigiloso");
+  expect(JSON.stringify(body)).not.toContain("gallery-1");
+  expect(h.storage.downloads).toEqual([]);
+
+  const detailsResponse = await details(
+    new Request("https://studio.test/api/galleries/details?galleryId=gallery-1"),
+  );
+  expect(detailsResponse.status).toBe(403);
+  expect(await detailsResponse.text()).not.toContain("Ensaio Sigiloso");
+  expect(h.storage.downloads).toEqual([]);
+});
+
 it("omite álbum público expirado da vitrine e bloqueia prévias e compra", async () => {
   const h = getHarness();
   h.repositories.galleries.seedGallery(aGallery({

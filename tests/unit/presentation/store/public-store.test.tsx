@@ -7,26 +7,10 @@ import { PublicStore } from "@/presentation/components/store/public-store";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe("card de álbum privado na vitrine", () => {
+describe("entrada genérica de álbum privado na vitrine", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const coverUrl = "https://r2.test/preview-capa.jpg";
-  const fetchAlbums = vi.fn(async () => Response.json({
-    items: [
-      {
-        galleryId: "album-com-capa",
-        isPrivate: true,
-        title: "Ensaio ao entardecer",
-        coverUrl,
-      },
-      {
-        galleryId: "album-sem-capa",
-        isPrivate: true,
-        title: "Ensaio no estúdio",
-        coverUrl: null,
-      },
-    ],
-  }));
+  const fetchAlbums = vi.fn(async () => Response.json({ items: [] }));
 
   beforeEach(async () => {
     container = document.createElement("div");
@@ -46,32 +30,18 @@ describe("card de álbum privado na vitrine", () => {
     vi.unstubAllGlobals();
   });
 
-  it("mostra o título real, a capa desfocada e apenas o acesso por PIN", async () => {
-    const card = container.querySelector("article")!;
-    const cover = card.querySelector("img")!;
-    expect(card.querySelector("h2")?.textContent).toBe("Ensaio ao entardecer");
-    expect(card.textContent).toContain("Álbum privado");
-    expect(cover.getAttribute("src")).toBe(coverUrl);
-    expect(Array.from(cover.classList)).toEqual(expect.arrayContaining(["blur-md", "scale-105"]));
-    expect(cover.parentElement?.classList.contains("overflow-hidden")).toBe(true);
-    expect(cover.nextElementSibling?.classList.contains("bg-on-surface/15")).toBe(true);
-    expect(container.querySelectorAll("img, video")).toHaveLength(1);
-    expect(card.querySelector("a")).toBeNull();
+  it("abre o PIN por nome/código sem expor metadados nem capas privadas", async () => {
+    expect(container.textContent).toContain("Álbum privado");
+    expect(container.querySelectorAll("img, video")).toHaveLength(0);
 
-    const access = card.querySelector("button")!;
-    expect(access.textContent).toBe("Acessar com PIN");
+    const access = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Acessar com PIN",
+    )!;
     await act(async () => access.click());
-    expect(container.querySelector('dialog input[name="pin"]')).not.toBeNull();
-    expect(container.querySelector('dialog input[name="eventName"]')).toBeNull();
-    expect(fetchAlbums).toHaveBeenCalledExactlyOnceWith("/api/store/galleries", expect.anything());
-  });
 
-  it("mantém título e acesso por PIN no card sem capa", () => {
-    const card = container.querySelectorAll("article")[1]!;
-    expect(card.querySelector("h2")?.textContent).toBe("Ensaio no estúdio");
-    expect(card.textContent).toContain("Capa indisponível");
-    expect(card.querySelector("img")).toBeNull();
-    expect(card.querySelector("button")?.textContent).toBe("Acessar com PIN");
+    expect(container.querySelector('dialog input[name="eventName"]')).not.toBeNull();
+    expect(container.querySelector('dialog input[name="pin"]')).not.toBeNull();
+    expect(fetchAlbums).toHaveBeenCalledExactlyOnceWith("/api/store/galleries", expect.anything());
   });
 });
 
@@ -93,7 +63,6 @@ describe("paginação de fotos do álbum público", () => {
         return Response.json({
           items: [
             {
-              isPrivate: false,
               galleryId: "pub-1",
               title: "Festa pública",
               status: "READY",

@@ -22,7 +22,7 @@ function publicGallery() {
 }
 
 describe("ListPublicGalleriesUseCase", () => {
-  it("expõe apenas o título real e a prévia da capa selecionada no card privado", async () => {
+  it("não expõe nem consulta capas de álbuns privados na listagem pública", async () => {
     const harness = createHarness();
     const galleries = harness.repositories.galleries;
     const cover = aPhoto({
@@ -31,12 +31,16 @@ describe("ListPublicGalleriesUseCase", () => {
       originalKey: "originals/capa.jpg",
       displayOrder: 1,
     });
-    galleries.seedGallery(aDeliveredGallery({ title: "Ensaio ao entardecer", coverPhotoId: cover.id }));
+    galleries.seedGallery(
+      aDeliveredGallery({ title: "Ensaio ao entardecer", coverPhotoId: cover.id }),
+    );
     galleries.seedPhotos(
       aPhoto({ id: "outra-foto", previewKey: "previews/outra-foto.jpg" }),
       cover,
     );
+    const findPhotoById = vi.spyOn(galleries, "findPhotoById");
     const listPhotos = vi.spyOn(galleries, "listPhotos");
+    const createDownloadUrl = vi.spyOn(harness.storage, "createDownloadUrl");
 
     const output = await new ListPublicGalleriesUseCase({
       galleries,
@@ -44,21 +48,19 @@ describe("ListPublicGalleriesUseCase", () => {
       now: harness.now,
     }).execute();
 
-    expect(output.items).toEqual([{
-      galleryId: "gallery-1",
-      isPrivate: true,
-      title: "Ensaio ao entardecer",
-      coverUrl: "https://r2.test/previews/capa.jpg?sig=test&ttl=300",
-    }]);
+    expect(output).toEqual({ items: [] });
+    expect(JSON.stringify(output)).not.toContain("Ensaio ao entardecer");
+    expect(findPhotoById).not.toHaveBeenCalled();
     expect(listPhotos).not.toHaveBeenCalled();
-    expect(harness.storage.downloads).toEqual([{ key: cover.previewKey, expiresInSeconds: 300 }]);
+    expect(createDownloadUrl).not.toHaveBeenCalled();
+    expect(harness.storage.downloads).toEqual([]);
   });
 
-  it("usa placeholder para capa privada ausente ou de outro álbum e oculta álbuns inativos", async () => {
+  it("oculta álbuns privados e inativos, assinando apenas a capa pública", async () => {
     const harness = createHarness();
     const galleries = harness.repositories.galleries;
     galleries.seedGallery(aDeliveredGallery());
-    galleries.seedGallery(aDeliveredGallery({ id: "capa-invalida", coverPhotoId: "foto-publica" }));
+    galleries.seedGallery(aDeliveredGallery({ id: "capa-privada", coverPhotoId: "foto-publica" }));
     galleries.seedGallery(aGallery({ id: "rascunho" }));
     galleries.seedGallery(aGallery({ id: "expirado", status: GalleryStatus.READY, expiresAt: new Date(harness.now().getTime() - 1000), createdAt: new Date(harness.now().getTime() - 2000) }));
     galleries.seedGallery(publicGallery());
@@ -74,8 +76,6 @@ describe("ListPublicGalleriesUseCase", () => {
     }).execute();
 
     expect(output.items).toEqual([
-      { galleryId: "capa-invalida", isPrivate: true, title: "Casamento Ana e João", coverUrl: null },
-      { galleryId: "gallery-1", isPrivate: true, title: "Casamento Ana e João", coverUrl: null },
       expect.objectContaining({
         galleryId: "gallery-public",
         title: "Evento público",
