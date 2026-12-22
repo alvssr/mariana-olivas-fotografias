@@ -59,7 +59,7 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface">
-      <div className="mx-auto flex h-20 max-w-[1320px] items-center justify-between gap-4 px-5 md:px-8 lg:px-12">
+      <div className="mx-auto flex h-20 max-w-[var(--page-container-width,1320px)] items-center justify-between gap-4 px-5 md:px-8 lg:px-12">
         <Link
           href="/"
           className="line-clamp-2 min-w-0 rounded-xs font-headline text-title-lg tracking-tight wrap-anywhere text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-headline-sm"
@@ -68,7 +68,7 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
         </Link>
 
         <nav
-          className="hidden items-center gap-5 lg:flex xl:gap-8"
+          className="hidden items-center gap-6 whitespace-nowrap xl:flex 2xl:gap-8"
           aria-label="Navegação principal"
         >
           {NAV_ITEMS.map((item) => (
@@ -79,7 +79,7 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
               className={cn(
                 "font-label text-label-lg transition-colors duration-200",
                 isActive(item.href)
-                  ? "border-b border-primary pb-0.5 text-primary"
+                  ? "text-primary underline underline-offset-4"
                   : "text-on-surface-muted hover:text-primary",
               )}
             >
@@ -88,10 +88,10 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
           ))}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <ButtonLink
             href="/orcamento"
-            className="max-sm:hidden"
+            className="whitespace-nowrap max-sm:hidden"
             size="md"
           >
             Solicitar orçamento
@@ -102,7 +102,7 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
             aria-expanded={mobileOpen}
             aria-controls="mobile-navigation"
             aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
-            className="inline-flex size-10 items-center justify-center rounded-sm border border-border bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
+            className="inline-flex size-10 items-center justify-center rounded-sm border border-border bg-surface text-on-surface transition-colors duration-200 hover:bg-soft-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary xl:hidden"
           >
             {mobileOpen ? <CloseIcon /> : <MenuIcon />}
           </button>
@@ -112,7 +112,7 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
       {mobileOpen ? (
         <div
           id="mobile-navigation"
-          className="border-t border-border bg-surface px-5 py-6 lg:hidden"
+          className="border-t border-border bg-surface px-5 py-6 md:px-8 lg:px-12 xl:hidden"
         >
           <nav className="flex flex-col gap-4" aria-label="Navegação mobile">
             {NAV_ITEMS.map((item) => (

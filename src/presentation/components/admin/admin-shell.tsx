@@ -29,7 +29,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
 
   return (
-    <nav className="flex flex-col gap-1.5" aria-label="Menu administrativo">
+    <nav className="flex flex-col gap-2" aria-label="Menu administrativo">
       {NAV_ITEMS.map((item) => {
         const active =
           item.href === "/admin"
@@ -42,9 +42,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex min-h-11 items-center gap-3 rounded-sm border px-3 py-2.5 font-label text-label-md transition-colors duration-state-change",
+              "flex min-h-11 items-center gap-3 rounded-sm border px-3.5 py-2.5 font-label text-label-md transition-colors duration-state-change",
               active
-                ? "border-primary bg-soft-highlight text-on-soft-highlight"
+                ? "border-finance-pine-border bg-finance-pine-soft text-on-soft-highlight"
                 : "border-transparent text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight",
             )}
           >
@@ -72,7 +72,7 @@ export function AdminShell({
 
   return (
     <div className="flex min-h-screen bg-background">
-      <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-border bg-surface p-gutter-lg lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-border bg-surface px-4 py-8 lg:flex">
         <div className="flex flex-col gap-gutter-xl">
           <div className="flex flex-col gap-1 border-b border-border pb-gutter-md">
             <Link
@@ -88,7 +88,7 @@ export function AdminShell({
           <NavLinks />
         </div>
 
-        <div className="mt-gutter-xl flex items-center gap-3 border-t border-border pt-gutter-md">
+        <div className="mt-gutter-xl flex items-center gap-3 border-t border-border pt-5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-label text-label-md text-on-primary">
             MO
           </div>

@@ -29,7 +29,7 @@ function HomeFallback() {
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-screen flex-col bg-background [--page-container-width:1640px]">
       <Header />
 
       <main className="flex-1">
