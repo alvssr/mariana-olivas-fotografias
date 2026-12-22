@@ -52,7 +52,7 @@ export function PortfolioPreview() {
 
   return (
     <section className="border-y border-border bg-surface py-section-sm lg:py-section-lg">
-      <div className="mx-auto max-w-[1320px] px-5 md:px-8 lg:px-12">
+      <div className="mx-auto max-w-[var(--page-container-width)] px-5 md:px-8 lg:px-12">
         <div className="mb-8 flex flex-col justify-between gap-4 border-b border-border pb-6 md:flex-row md:items-end">
           <div className="flex flex-col gap-1">
             <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">

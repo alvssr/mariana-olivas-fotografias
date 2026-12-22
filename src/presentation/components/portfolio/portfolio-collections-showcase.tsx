@@ -38,7 +38,7 @@ export function PortfolioCollectionsShowcase() {
   }, []);
 
   return (
-    <section className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg">
+    <section className="mx-auto max-w-[var(--page-container-width)] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg">
       <div className="mb-8 flex flex-col justify-between gap-4 border-b border-border pb-6 md:flex-row md:items-end">
         <div className="flex flex-col gap-1">
           <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">

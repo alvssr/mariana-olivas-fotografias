@@ -28,7 +28,7 @@ async function PublicFooterContent() {
 function FooterContent({ studio }: { studio: SiteContentOutput["studio"] }) {
   return (
     <footer className="border-t border-border bg-surface py-8">
-      <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-6 px-5 md:flex-row md:items-center md:px-8 lg:px-12">
+      <div className="mx-auto flex max-w-[var(--page-container-width,1320px)] flex-col items-start justify-between gap-6 px-5 md:flex-row md:items-center md:px-8 lg:px-12">
         <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
           <span className="font-headline text-headline-sm text-on-surface">
             {studio.name}

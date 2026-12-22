@@ -51,7 +51,7 @@ async function HomeMain() {
   return (
     <>
       <section className="border-b border-border bg-surface">
-        <div className="mx-auto grid max-w-[1640px] grid-cols-1 items-stretch lg:min-h-[calc(80svh-5rem)] lg:grid-cols-12">
+        <div className="mx-auto grid max-w-[var(--page-container-width)] grid-cols-1 items-stretch lg:min-h-[calc(80svh-5rem)] lg:grid-cols-12">
           <div className="flex flex-col justify-center gap-8 px-5 py-section-sm md:px-8 lg:col-span-5 lg:px-12 lg:py-section-lg">
             <div className="flex flex-col gap-6">
               <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
@@ -100,7 +100,7 @@ async function HomeMain() {
         id="sobre"
         className="scroll-mt-24 border-b border-border bg-background py-section-sm lg:py-section-lg"
       >
-        <div className="mx-auto grid max-w-[1320px] grid-cols-1 items-center gap-8 px-5 md:px-8 lg:grid-cols-12 lg:px-12">
+        <div className="mx-auto grid max-w-[var(--page-container-width)] grid-cols-1 items-center gap-8 px-5 md:px-8 lg:grid-cols-12 lg:px-12">
           <div className={`relative overflow-hidden rounded-sm bg-surface-subtle outline outline-border lg:col-span-5 ${SITE_IMAGE_ASPECT.about}`}>
             <Image
               src={content.about.imageUrl}
@@ -165,7 +165,7 @@ function HomeDetails() {
     <>
       <section
         id="como-funciona"
-        className="mx-auto max-w-[1320px] scroll-mt-24 px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg"
+        className="mx-auto max-w-[var(--page-container-width)] scroll-mt-24 px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg"
       >
         <div className="mb-10">
           <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
@@ -205,7 +205,7 @@ function HomeDetails() {
       </section>
 
       <section id="agenda" className="scroll-mt-24 border-t border-border bg-soft-highlight py-section-sm lg:py-section-lg">
-        <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-6 px-5 md:px-8 lg:flex-row lg:items-center lg:px-12">
+        <div className="mx-auto flex max-w-[var(--page-container-width)] flex-col items-start justify-between gap-6 px-5 md:px-8 lg:flex-row lg:items-center lg:px-12">
           <div className="flex max-w-2xl flex-col items-start gap-4">
             <h2 className="text-balance font-headline text-headline-lg-mobile text-on-soft-highlight md:text-headline-lg">
               Agenda de ensaios e eventos
