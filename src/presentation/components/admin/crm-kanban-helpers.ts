@@ -85,7 +85,10 @@ export function groupQuotesByStatus(
   const map = new Map<QuoteRequestStatus, AdminQuoteRequest[]>();
   for (const column of columns) map.set(column.status, []);
   for (const quote of quotes) {
-    map.get(quote.status)?.push(quote);
+    const status = quote.status === QuoteRequestStatus.EVENT_SCHEDULED
+      ? QuoteRequestStatus.WON
+      : quote.status;
+    map.get(status)?.push(quote);
   }
   for (const column of columns) {
     map

@@ -320,14 +320,19 @@ export function PrivateGalleryAccess({
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-border pt-gutter-lg">
-          <a
-            href={studioContact}
-            target={whatsappDigits ? "_blank" : undefined}
-            rel={whatsappDigits ? "noopener noreferrer" : undefined}
-            className="inline-flex min-h-11 items-center rounded-xs font-label text-label-md text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            Precisa recuperar seu PIN? Falar com o estúdio
-          </a>
+          <div className="flex flex-wrap items-center gap-x-gutter-xs">
+            <span className="font-body text-body-sm text-on-surface-muted">
+              Precisa recuperar seu PIN?
+            </span>
+            <a
+              href={studioContact}
+              target={whatsappDigits ? "_blank" : undefined}
+              rel={whatsappDigits ? "noopener noreferrer" : undefined}
+              className="inline-flex min-h-11 items-center rounded-xs font-label text-label-md text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Falar com o estúdio
+            </a>
+          </div>
           <Link
             href="/admin/login"
             className="font-label text-label-sm text-on-surface-muted transition-colors duration-200 hover:text-primary"

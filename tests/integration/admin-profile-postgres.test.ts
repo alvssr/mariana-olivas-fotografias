@@ -21,7 +21,7 @@ const connectionString = process.env.TEST_DATABASE_URL;
 
 describe.runIf(Boolean(connectionString))("troca de senha administrativa em PostgreSQL", () => {
   const password = "original password for tests";
-  const newPassword = "new password for tests";
+  const newPassword = "T3ste!ab";
   const email = "admin@example.com";
   let client: Client;
   let auth: JwtAdminAuthorization;
@@ -63,7 +63,7 @@ describe.runIf(Boolean(connectionString))("troca de senha administrativa em Post
     const rotate = (currentPassword: string, token?: string) => changePassword(new Request(
       "https://studio.test/api/admin/profile/password", {
         method: "PATCH", headers: token ? { authorization: `Bearer ${token}` } : undefined,
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({ currentPassword, newPassword, confirmNewPassword: newPassword }),
       },
     ));
     const before = await credentials.get();

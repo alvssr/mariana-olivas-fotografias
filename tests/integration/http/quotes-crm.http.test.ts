@@ -34,9 +34,7 @@ it("mantém o álbum privado vinculado nas etapas pós-fechamento, sem devolver 
   const move = (status: QuoteRequestStatus) =>
     quoteStatus(patch({ quoteRequestId: album.quoteRequestId, status }, headers));
   expect((await move(QuoteRequestStatus.ALBUM_DELIVERED)).status).toBe(409);
-  for (const status of [
-    QuoteRequestStatus.EVENT_SCHEDULED, QuoteRequestStatus.EDITING_AND_ALBUM, QuoteRequestStatus.ALBUM_DELIVERED,
-  ]) {
+  for (const status of [QuoteRequestStatus.EDITING_AND_ALBUM, QuoteRequestStatus.ALBUM_DELIVERED]) {
     expect((await move(status)).status).toBe(200);
     const response = await listQuotes(new Request("https://studio.test", { headers }));
     const body = await response.text();

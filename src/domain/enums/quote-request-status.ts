@@ -3,6 +3,7 @@ export enum QuoteRequestStatus {
   IN_REVIEW = "IN_REVIEW",
   PROPOSAL_SENT = "PROPOSAL_SENT",
   WON = "WON",
+  /** Status legado exibido na mesma coluna de WON. */
   EVENT_SCHEDULED = "EVENT_SCHEDULED",
   EDITING_AND_ALBUM = "EDITING_AND_ALBUM",
   ALBUM_DELIVERED = "ALBUM_DELIVERED",
@@ -14,7 +15,7 @@ export const QUOTE_STATUS_TRANSITIONS: Readonly<Record<QuoteRequestStatus, reado
   NEW: [QuoteRequestStatus.IN_REVIEW, QuoteRequestStatus.LOST],
   IN_REVIEW: [QuoteRequestStatus.PROPOSAL_SENT, QuoteRequestStatus.LOST],
   PROPOSAL_SENT: [QuoteRequestStatus.IN_REVIEW, QuoteRequestStatus.WON, QuoteRequestStatus.LOST],
-  WON: [QuoteRequestStatus.EVENT_SCHEDULED],
+  WON: [QuoteRequestStatus.EDITING_AND_ALBUM],
   EVENT_SCHEDULED: [QuoteRequestStatus.EDITING_AND_ALBUM],
   EDITING_AND_ALBUM: [QuoteRequestStatus.ALBUM_DELIVERED],
   ALBUM_DELIVERED: [],

@@ -112,6 +112,29 @@ describe("CrmKanban — busca por protocolo", () => {
     vi.clearAllMocks();
   });
 
+  it("agrupa Ganho e Evento agendado legado na mesma coluna, com avanço direto para edição", async () => {
+    vi.mocked(fetch).mockImplementation(async (path) =>
+      Response.json(path === "/api/admin/quotes"
+        ? { items: [
+          { ...quotes[0], status: QuoteRequestStatus.WON },
+          { ...quotes[1], status: QuoteRequestStatus.EVENT_SCHEDULED },
+        ] }
+        : proposalsPayload()),
+    );
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const headings = Array.from(container.querySelectorAll("h2"));
+    const merged = headings.filter((heading) => heading.textContent === "Ganho / Evento agendado");
+    expect(merged).toHaveLength(1);
+    expect(headings.some((heading) => heading.textContent === "Evento agendado")).toBe(false);
+    const cards = merged[0].closest("section")?.querySelectorAll("article");
+    expect(cards).toHaveLength(2);
+    for (const card of cards ?? []) {
+      expect(buttonByText(card, "Edição e álbum")).toBeDefined();
+    }
+  });
+
   it("exibe o protocolo no card de forma visível, copiável e com data-protocol", async () => {
     await act(async () => root.render(<CrmKanban />));
     await flush();

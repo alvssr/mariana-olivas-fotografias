@@ -81,7 +81,8 @@ describe("acesso à galeria privada em /galeria-privada", () => {
     expect(hrefs).toContain("/admin/login");
     const contactLink = container.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
     expect(contactLink?.getAttribute("href")).toBe("mailto:contato@marianaolivas.com.br");
-    expect(contactLink?.textContent?.trim()).toBe("Precisa recuperar seu PIN? Falar com o estúdio");
+    expect(contactLink?.textContent?.trim()).toBe("Falar com o estúdio");
+    expect(contactLink?.previousElementSibling?.textContent?.trim()).toBe("Precisa recuperar seu PIN?");
     expect(container.querySelector('input[name="eventName"]')).not.toBeNull();
     expect(container.querySelector('input[name="pin"]')).not.toBeNull();
     expect(container.textContent).toContain("Acesse sua Galeria Privada");
@@ -93,7 +94,7 @@ describe("acesso à galeria privada em /galeria-privada", () => {
         studioName="Estúdio" studioEmail="contato@example.com" studioWhatsApp="+55 (11) 91234-5678" />,
     ));
     const link = container.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!;
-    expect(link.textContent?.trim()).toBe("Precisa recuperar seu PIN? Falar com o estúdio");
+    expect(link.textContent?.trim()).toBe("Falar com o estúdio");
     expect(link.target).toBe("_blank");
     expect(link.rel).toBe("noopener noreferrer");
     expect(new URL(link.href).searchParams.get("text")).toBe(

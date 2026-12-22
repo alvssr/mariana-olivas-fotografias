@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { changeAdminPasswordInputSchema } from "@/application/dtos/admin-profile";
 import type { SiteContentOutput } from "@/application/dtos/site-content";
 import { SITE_CONTENT_LIMITS } from "@/domain/entities/site-content";
+import { formatPhoneBr } from "@/domain/value-objects/phone";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -18,9 +19,21 @@ const ENDPOINTS: Record<FormKind, string> = {
   password: "/api/admin/profile/password",
 };
 
+/** Formata o WhatsApp sem remover o DDI exigido pelo cadastro. */
+function formatStudioWhatsApp(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("55") && digits.length > 2 && digits.length <= 13) {
+    return `+55 ${formatPhoneBr(digits.slice(2))}`;
+  }
+  // shortcut: demais DDIs usam apenas o prefixo +; adote máscaras por país se necessário.
+  return `+${digits}`;
+}
+
 /** Mantém as edições de contato e a troca de senha em ações independentes. */
 export function AdminProfileForm({ studio }: { studio: SiteContentOutput["studio"] }) {
   const router = useRouter();
+  const [whatsapp, setWhatsApp] = useState(() => formatStudioWhatsApp(studio.whatsapp ?? ""));
   const [saving, setSaving] = useState<FormKind | null>(null);
   const [feedback, setFeedback] = useState<{ form: FormKind; error: boolean; message: string } | null>(null);
 
@@ -71,8 +84,9 @@ export function AdminProfileForm({ studio }: { studio: SiteContentOutput["studio
           <h2 className="font-headline text-headline-md">Contato do estúdio</h2>
           <Input label="Nome do estúdio" name="studioName" defaultValue={studio.name} required maxLength={SITE_CONTENT_LIMITS.studioName} />
           <Input label="E-mail público" name="studioEmail" type="email" defaultValue={studio.email} required maxLength={SITE_CONTENT_LIMITS.studioEmail} />
-          <Input label="WhatsApp" name="studioWhatsApp" type="tel" defaultValue={studio.whatsapp ? `+${studio.whatsapp}` : ""}
-            maxLength={30} hint="Inclua o código do país e o DDD, por exemplo +55 11 …" />
+          <Input label="WhatsApp" name="studioWhatsApp" type="tel" autoComplete="tel"
+            value={whatsapp} onChange={(event) => setWhatsApp(formatStudioWhatsApp(event.target.value))}
+            maxLength={30} hint="Inclua o código do país e o DDD. Ex.: +55 (11) 91234-5678." />
           {feedback?.form === "contact" && <Alert tone={feedback.error ? "error" : "info"}>{feedback.message}</Alert>}
           <Button type="submit" disabled={saving !== null} loading={saving === "contact"} className="self-start">Salvar contato</Button>
         </form>
@@ -81,8 +95,9 @@ export function AdminProfileForm({ studio }: { studio: SiteContentOutput["studio
         <form method="post" onSubmit={(event) => void save(event, "password")} className="flex flex-col gap-4">
           <h2 className="font-headline text-headline-md">Senha de acesso</h2>
           <Input label="Senha atual" name="currentPassword" type="password" autoComplete="current-password" required maxLength={1024} />
-          <Input label="Nova senha" name="newPassword" type="password" autoComplete="new-password" required minLength={15} maxLength={1024}
-            hint="Use ao menos 15 caracteres. Após a troca, entre novamente com a nova senha." />
+          <Input label="Nova senha" name="newPassword" type="password" autoComplete="new-password" required minLength={8} maxLength={1024}
+            hint="Use ao menos 8 caracteres, incluindo um número, uma letra e um símbolo. Após a troca, entre novamente com a nova senha." />
+          <Input label="Confirme a nova senha" name="confirmNewPassword" type="password" autoComplete="new-password" required maxLength={1024} />
           {feedback?.form === "password" && <Alert tone="error">{feedback.message}</Alert>}
           <Button type="submit" disabled={saving !== null} loading={saving === "password"} className="self-start">Trocar senha</Button>
         </form>
