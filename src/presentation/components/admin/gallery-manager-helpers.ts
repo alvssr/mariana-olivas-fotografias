@@ -11,11 +11,8 @@ export type GalleryFormState = {
   photoPrice: string;
   videoPrice: string;
   pin: string;
-  watermarkText: string;
   expiresAt: string;
 };
-
-export const DEFAULT_GALLERY_WATERMARK = "Mariana Olivas Fotografias";
 
 export const emptyGalleryForm: GalleryFormState = {
   title: "",
@@ -27,7 +24,6 @@ export const emptyGalleryForm: GalleryFormState = {
   photoPrice: "30,00",
   videoPrice: "0,00",
   pin: "",
-  watermarkText: DEFAULT_GALLERY_WATERMARK,
   expiresAt: "",
 };
 
@@ -111,13 +107,9 @@ export function validateGalleryForm(
   if (privateAlbum && (options.privatePinRequired || pin) && !isValidGalleryPin(pin)) {
     return { error: "Use um PIN de pelo menos 6 caracteres alfanuméricos, sem sequências ou repetições." } as const;
   }
-  const watermarkText = values.watermarkText.trim();
   const expiration = values.expiresAt ? new Date(values.expiresAt) : null;
   if (expiration && Number.isNaN(expiration.getTime())) {
     return { error: "Informe uma data de expiração válida." } as const;
-  }
-  if (watermarkText.length > 120) {
-    return { error: "A marca d'água deve ter no máximo 120 caracteres." } as const;
   }
   return { payload: {
     title: values.title.trim(),
@@ -130,7 +122,7 @@ export function validateGalleryForm(
     videoPriceCents,
     pin: pin || undefined,
     expiresAt: expiration?.toISOString() ?? null,
-  }, watermarkText: watermarkText || undefined } as const;
+  } } as const;
 }
 
 export const MAX_MEDIA_SELECTION = 500;

@@ -7,8 +7,9 @@ import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { assertAdminResponse } from "./admin-http";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
+import { FinancialBadge } from "./financial-badge";
 import { OrderStatusDialog } from "./order-status-dialog";
-import { METHOD_LABELS, ORDER_STATUS_LABELS, TRANSACTION_STATUS_LABELS, statementCurrency } from "./statement-format";
+import { DISPUTE_STYLE, METHOD_LABELS, ORDER_STATUS_LABELS, ORIGIN_STYLES, STATUS_STYLES, TRANSACTION_STATUS_LABELS, statementCurrency } from "./statement-format";
 
 const ENDPOINT = "/api/admin/orders/details";
 const dateTime = new Intl.DateTimeFormat("pt-BR", {
@@ -158,10 +159,16 @@ function OrderDetailsContent({ details }: { details: AdminOrderDetails }) {
       <dl className="grid gap-x-gutter-md gap-y-2 tabular-nums sm:grid-cols-[auto_1fr]">
         <dt className="font-semibold">ID do pedido</dt><dd>{details.orderId}</dd>
         <dt className="font-semibold">Data do pedido</dt><dd>{formatDate(details.createdAt)}</dd>
-        <dt className="font-semibold">Origem</dt><dd>{ORIGIN_LABELS[details.origin]}</dd>
+        <dt className="font-semibold">Origem</dt>
+        <dd><FinancialBadge label={ORIGIN_LABELS[details.origin]} style={ORIGIN_STYLES[details.origin]} /></dd>
         <dt className="font-semibold">Método</dt><dd>{METHOD_LABELS[details.method]}</dd>
-        <dt className="font-semibold">Status do pedido</dt><dd>{ORDER_STATUS_LABELS[details.orderStatus]}</dd>
-        <dt className="font-semibold">Status da cobrança</dt><dd>{TRANSACTION_STATUS_LABELS[details.transactionStatus]}</dd>
+        <dt className="font-semibold">Status do pedido</dt>
+        <dd className="flex flex-wrap gap-1">
+          <FinancialBadge label={ORDER_STATUS_LABELS[details.orderStatus]} style={STATUS_STYLES[details.orderStatus]} />
+          {details.disputedAt && <FinancialBadge label="Em disputa" style={DISPUTE_STYLE} />}
+        </dd>
+        <dt className="font-semibold">Status da cobrança</dt>
+        <dd><FinancialBadge label={TRANSACTION_STATUS_LABELS[details.transactionStatus]} style={STATUS_STYLES[details.transactionStatus]} /></dd>
         <dt className="font-semibold">Valor bruto</dt><dd>{formatAmount(details.grossCents)}</dd>
         <dt className="font-semibold">Desconto</dt><dd>{formatAmount(details.discountCents)}</dd>
         <dt className="font-semibold">Valor líquido da compra</dt><dd>{formatAmount(details.netCents)}</dd>

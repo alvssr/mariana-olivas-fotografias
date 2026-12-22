@@ -664,6 +664,7 @@ export class InMemoryTransactionRepository
         transaction,
         origin: orderById.get(transaction.orderId)?.type ?? null,
         orderStatus: orderById.get(transaction.orderId)?.status ?? null,
+        disputedAt: orderById.get(transaction.orderId)?.disputedAt ?? null,
       }))
       .filter((row) => !filter?.origin || row.origin === filter.origin)
       .sort(

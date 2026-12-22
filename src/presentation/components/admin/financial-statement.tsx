@@ -4,18 +4,18 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FinancialDashboard, StatementEntry } from "@/application/dtos/admin";
 import { OrderType } from "@/domain/enums/order-type";
-import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Alert } from "../ui/alert";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
+import { FinancialBadge } from "./financial-badge";
 import { OrderDetailsDialog } from "./order-details-dialog";
-import { METHOD_LABELS, TRANSACTION_STATUS_LABELS, statementCurrency } from "./statement-format";
+import { DISPUTE_STYLE, METHOD_LABELS, ORIGIN_STYLES, STATUS_STYLES, TRANSACTION_STATUS_LABELS, statementCurrency } from "./statement-format";
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 
 const ORIGIN_OPTIONS: Array<{ value: OrderType; label: string }> = [
-  { value: OrderType.PACKAGE, label: ORIGIN_LABELS.PACKAGE! },
-  { value: OrderType.EXTRA_PHOTOS, label: ORIGIN_LABELS.EXTRA_PHOTOS! },
-  { value: OrderType.ALBUM, label: ORIGIN_LABELS.ALBUM! },
+  { value: OrderType.PACKAGE, label: ORIGIN_LABELS.PACKAGE },
+  { value: OrderType.EXTRA_PHOTOS, label: ORIGIN_LABELS.EXTRA_PHOTOS },
+  { value: OrderType.ALBUM, label: ORIGIN_LABELS.ALBUM },
 ];
 
 function buildCsvHref(status: string, method: string, origin: string): string {
@@ -213,22 +213,17 @@ export function FinancialStatement({
                   </td>
                   <td className="px-gutter-lg py-3.5 text-on-surface-muted">
                     {entry.origin
-                      ? (ORIGIN_LABELS[entry.origin] ?? entry.origin)
+                      ? <FinancialBadge label={ORIGIN_LABELS[entry.origin]} style={ORIGIN_STYLES[entry.origin]} />
                       : "—"}
                   </td>
                   <td className="px-gutter-lg py-3.5 text-on-surface-muted">
                     {METHOD_LABELS[entry.method] ?? entry.method}
                   </td>
                   <td className="px-gutter-lg py-3.5">
-                    <span
-                      className={
-                        entry.status === TransactionStatus.PAID
-                          ? "rounded-xs bg-soft-highlight px-2.5 py-1 font-label text-label-sm text-on-soft-highlight"
-                          : "rounded-xs border border-border bg-surface-subtle px-2.5 py-1 font-label text-label-sm text-on-surface-muted"
-                      }
-                    >
-                      {TRANSACTION_STATUS_LABELS[entry.status] ?? entry.status}
-                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      <FinancialBadge label={TRANSACTION_STATUS_LABELS[entry.status]} style={STATUS_STYLES[entry.status]} />
+                      {entry.disputed && <FinancialBadge label="Em disputa" style={DISPUTE_STYLE} />}
+                    </div>
                   </td>
                   <td className="px-gutter-lg py-3.5 text-right font-title text-title-md text-on-surface tabular-nums">
                     {statementCurrency.format(entry.amountCents / 100)}

@@ -336,7 +336,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     }
 
     let query = this.db
-      .select({ transaction: transactions, origin: orders.type, orderStatus: orders.status })
+      .select({ transaction: transactions, origin: orders.type, orderStatus: orders.status, disputedAt: orders.disputedAt })
       .from(transactions)
       .leftJoin(orders, eq(orders.id, transactions.orderId))
       .where(conditions.length ? and(...conditions) : undefined)
@@ -355,6 +355,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
       transaction: transactionFromRow(row.transaction),
       origin: (row.origin as OrderType | null) ?? null,
       orderStatus: row.orderStatus as OrderStatus | null,
+      disputedAt: row.disputedAt,
     }));
   }
 

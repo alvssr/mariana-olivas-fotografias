@@ -13,8 +13,6 @@ import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { WatermarkPort } from "@/application/ports/watermark.port";
 
-const DEFAULT_WATERMARK = "Mariana Olivas Fotografias";
-
 export interface ProcessPhotoDerivativesDeps {
   unitOfWork: UnitOfWorkPort;
   watermark: WatermarkPort;
@@ -64,7 +62,6 @@ export class ProcessPhotoDerivativesUseCase {
         await this.deps.watermark.applyWatermark({
           sourceKey: photo.originalKey,
           outputKey,
-          text: input.watermarkText ?? DEFAULT_WATERMARK,
         });
         photo.attachPreview(outputKey);
         updated.push(photo);

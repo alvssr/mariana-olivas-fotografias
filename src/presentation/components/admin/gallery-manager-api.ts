@@ -179,7 +179,6 @@ export async function uploadFileToPresignedUrl(
 export async function processPhotoDerivatives(input: {
   galleryId: string;
   photoIds: string[];
-  watermarkText?: string;
 }): Promise<ProcessPhotoDerivativesOutput> {
   const response = await fetch(DERIVATIVES_ENDPOINT, {
     method: "POST",

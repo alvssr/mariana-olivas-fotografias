@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark";
 
-const input = { sourceKey: "originals/test.jpg", outputKey: "previews/test.jpg", text: "Estúdio" };
+const input = { sourceKey: "originals/test.jpg", outputKey: "previews/test.jpg" };
 const etag = '"original-version"';
 
 function setup() {
@@ -141,10 +141,12 @@ describe("SharpWatermarkAdapter", () => {
     expect((await sharp(preview).metadata()).exif).toBeUndefined();
   });
 
-  it("altera os pixels em todos os quadrantes com a marca d'água", async () => {
+  it("adapta o halo aos dois lados da mesma foto e repete a marca nos quadrantes", async () => {
     const width = 640;
     const height = 480;
-    const original = await image(width, height).jpeg().toBuffer();
+    const lightHalf = await sharp({ create: { width: width / 2, height, channels: 3, background: "#fff" } }).png().toBuffer();
+    const original = await image(width, height)
+      .composite([{ input: lightHalf, left: width / 2, top: 0 }]).jpeg().toBuffer();
     const preview = await renderPreview(original);
     const [plain, marked] = await Promise.all(
       [original, preview].map((buffer) => sharp(buffer).greyscale().raw().toBuffer()),
@@ -155,7 +157,8 @@ describe("SharpWatermarkAdapter", () => {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const index = y * width + x;
-        if (marked[index]! - plain[index]! > 12) {
+        const direction = x < width / 2 ? 1 : -1;
+        if ((marked[index]! - plain[index]!) * direction > 12) {
           const quadrant = (y < height / 2 ? 0 : 2) + (x < width / 2 ? 0 : 1);
           changed[quadrant]!++;
         }

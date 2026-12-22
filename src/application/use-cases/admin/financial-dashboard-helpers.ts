@@ -89,13 +89,14 @@ export function buildStatement(rows: readonly StatementRow[]): StatementEntry[] 
           a.transaction.createdAt.getTime() ||
         a.transaction.id.localeCompare(b.transaction.id),
     )
-    .map(({ transaction, origin, orderStatus }) => ({
+    .map(({ transaction, origin, orderStatus, disputedAt }) => ({
       id: transaction.id,
       orderId: transaction.orderId,
       createdAt: transaction.createdAt.toISOString(),
       origin,
       method: transaction.method,
       status: transaction.status,
+      disputed: disputedAt !== null,
       canOverrideStatus: canOverrideOrderStatus(orderStatus, transaction.status),
       amountCents: transaction.amount.toCents(),
       amountFormatted: transaction.amount.format(),

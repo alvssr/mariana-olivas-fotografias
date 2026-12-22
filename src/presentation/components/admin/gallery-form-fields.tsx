@@ -3,7 +3,6 @@
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Input } from "../ui/input";
 import {
-  DEFAULT_GALLERY_WATERMARK,
   sanitizePinInput,
   type GalleryFormState,
 } from "./gallery-manager-helpers";
@@ -193,17 +192,6 @@ export function GalleryFormFields({
         />
       ) : null}
 
-      <Input
-        label="Marca d'água da prévia"
-        name="watermark-text"
-        value={values.watermarkText}
-        onChange={(event) =>
-          onChange({ ...values, watermarkText: event.target.value })
-        }
-        maxLength={120}
-        placeholder={DEFAULT_GALLERY_WATERMARK}
-        hint="Aplicada nas prévias geradas no upload em lote."
-      />
     </>
   );
 }

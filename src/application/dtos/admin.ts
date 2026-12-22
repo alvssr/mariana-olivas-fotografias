@@ -54,6 +54,7 @@ export const statementEntrySchema = z.object({
   origin: z.enum(OrderType).nullable(),
   method: z.enum(PaymentMethod),
   status: z.enum(TransactionStatus),
+  disputed: z.boolean(),
   canOverrideStatus: z.boolean(),
   amountCents: z.number().int(),
   amountFormatted: z.string(),
@@ -148,7 +149,6 @@ export type RequestPhotoUploadBatchOutput = z.infer<
 export const processPhotoDerivativesInputSchema = z.object({
   galleryId: idSchema,
   photoIds: z.array(idSchema).max(MAX_PHOTOS_PER_UPLOAD_BATCH).optional(),
-  watermarkText: z.string().trim().min(1).max(120).optional(),
 });
 
 export type ProcessPhotoDerivativesInput = z.infer<

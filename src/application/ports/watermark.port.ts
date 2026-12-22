@@ -1,8 +1,6 @@
 export interface WatermarkInput {
   sourceKey: string;
   outputKey: string;
-  text: string;
-  opacity?: number;
 }
 
 export interface WatermarkResult {

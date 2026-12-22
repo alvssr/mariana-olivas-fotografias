@@ -127,9 +127,6 @@ it("persiste a capa após criar o álbum, limpa a fila e mantém um único formu
   try {
     expect(view.container.querySelector("#gallery-config-form")).toBeNull();
     await act(async () => findButton(view.container, "+ Nova galeria")!.click());
-    const watermark = view.container.querySelector<HTMLInputElement>('input[name="watermark-text"]')!;
-    expect(watermark).not.toBeNull();
-    await act(async () => setInputValue(watermark, "Estúdio MO"));
     const select = view.container.querySelector("select")!;
     await act(async () => {
       select.value = "PUBLIC_EVENT";
@@ -152,10 +149,9 @@ it("persiste a capa após criar o álbum, limpa a fila e mantém um único formu
     await flush();
 
     expect(postBodies).toHaveLength(1);
-    expect(derivativeBodies[0]).toMatchObject({
+    expect(derivativeBodies[0]).toEqual({
       galleryId: "album",
       photoIds: ["photo"],
-      watermarkText: "Estúdio MO",
     });
     expect(patch).toHaveBeenCalledWith({ coverPhotoId: "photo" });
     expect(revoke).toHaveBeenCalledWith("blob:test");

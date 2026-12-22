@@ -106,6 +106,7 @@ describe("GetFinancialDashboardUseCase", () => {
         origin: OrderType.EXTRA_PHOTOS,
         method: PaymentMethod.PIX,
         status: TransactionStatus.REFUNDED,
+        disputed: false,
         canOverrideStatus: false,
         amountCents: 1000,
         amountFormatted: "R$ 10,00",

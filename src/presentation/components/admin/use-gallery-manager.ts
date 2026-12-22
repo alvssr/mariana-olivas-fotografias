@@ -29,7 +29,6 @@ import {
   updateAdminGalleryStatus,
 } from "./gallery-manager-api";
 import {
-  DEFAULT_GALLERY_WATERMARK,
   emptyGalleryForm,
   formatAlbumExpiration,
   formatCentsForInput,
@@ -245,7 +244,6 @@ export function useGalleryManager() {
       discountPercent: String(gallery.discountPercent),
       photoPrice: formatCentsForInput(gallery.photoPriceCents),
       videoPrice: formatCentsForInput(gallery.videoPriceCents),
-      watermarkText: DEFAULT_GALLERY_WATERMARK,
       expiresAt: formatAlbumExpiration(gallery.expiresAt),
     });
     setCover(gallery.coverPhotoId);
@@ -264,7 +262,6 @@ export function useGalleryManager() {
 
   async function performSaveGallery(
     payload: Record<string, unknown>,
-    watermarkText: string | undefined,
     targetEditingId: string | null,
   ) {
     setSavingGallery(true);
@@ -292,7 +289,7 @@ export function useGalleryManager() {
       setForm((current) => ({ ...current, pin: "" }));
       setRevision((value) => value + 1);
       setNotice(`Galeria "${saved.title}" salva.`);
-      await uploadPending(saved.id, watermarkText);
+      await uploadPending(saved.id);
     } catch (cause) {
       if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
         handleUnauthorized();
@@ -316,7 +313,6 @@ export function useGalleryManager() {
       setError(validated.error ?? "Dados do álbum inválidos.");
       return;
     }
-    const watermarkText = validated.watermarkText;
     if (!validated.payload) {
       setError("Dados do álbum inválidos.");
       return;
@@ -340,8 +336,7 @@ export function useGalleryManager() {
       description: `Tem certeza que deseja ${actionLabel}?`,
       tone: "primary",
       closeOnConfirm: queue.some((item) => item.status === "pending"),
-      action: () =>
-        performSaveGallery(payload, watermarkText, targetEditingId),
+      action: () => performSaveGallery(payload, targetEditingId),
     });
   }
 

@@ -29,6 +29,17 @@
   --color-success: #1b3b2b;
   --color-on-success: #ffffff;
 
+  --color-finance-pending-soft: #fff3db;
+  --color-finance-pending: #694810;
+  --color-finance-refunded-soft: #f2edf8;
+  --color-finance-refunded: #523262;
+  --color-finance-critical-soft: #faeceb;
+  --color-finance-critical: #812b35;
+  --color-finance-album-soft: #edf1f5;
+  --color-finance-album: #3f5368;
+  --color-finance-upsell-soft: #e7f2f0;
+  --color-finance-upsell: #21645c;
+
   --text-display-lg: 56px;
   --text-display-lg--line-height: 62px;
   --text-display-lg--letter-spacing: -0.5px;

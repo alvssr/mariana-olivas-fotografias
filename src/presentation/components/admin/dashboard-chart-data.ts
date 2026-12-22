@@ -1,15 +1,16 @@
 import type { FinancialDashboard } from "@/application/dtos/admin";
+import type { OrderType } from "@/domain/enums/order-type";
 
-export const ORIGIN_LABELS: Record<string, string> = {
+export const ORIGIN_LABELS: Record<OrderType, string> = {
   PACKAGE: "Pacotes e ensaios",
   EXTRA_PHOTOS: "Fotos extras (upsell)",
   ALBUM: "Álbuns e produtos",
 };
 
-export const ORIGIN_COLORS: Record<string, string> = {
-  PACKAGE: "#1B3B2B",
-  EXTRA_PHOTOS: "#5C6661",
-  ALBUM: "#9EA7AD",
+export const ORIGIN_COLORS: Record<OrderType, string> = {
+  PACKAGE: "var(--color-primary)",
+  EXTRA_PHOTOS: "var(--color-finance-upsell)",
+  ALBUM: "var(--color-finance-album)",
 };
 
 export const DONUT_RADIUS = 56;
@@ -41,7 +42,7 @@ export function buildOriginSegments(
     return {
       ...item,
       percentage: Math.round(ratio * 100),
-      color: ORIGIN_COLORS[item.origin] ?? "#9EA7AD",
+      color: ORIGIN_COLORS[item.origin],
       segmentLength,
       dashOffset,
     };

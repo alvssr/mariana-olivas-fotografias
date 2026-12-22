@@ -41,16 +41,19 @@ export class SharpWatermarkAdapter implements WatermarkPort {
     const width = Math.max(1, Math.round(sourceWidth * scale));
     const height = Math.max(1, Math.round(sourceHeight * scale));
 
-    const watermarkText =
-      (typeof input.text === "string" ? input.text.trim() : "") ||
-      "Mariana Olivas Fotografias";
-    const opacity = Math.min(1, Math.max(0.2, input.opacity ?? 0.3));
-    const overlay = watermarkOverlay(width, height, watermarkText, opacity);
-
     signal.throwIfAborted();
-    const preview = await image
+    const pixels = await image
       .autoOrient()
       .resize(width, height, { fit: "fill", withoutEnlargement: true })
+      .flatten()
+      .toColourspace("srgb")
+      .raw()
+      .timeout({ seconds: SHARP_TIMEOUT_SECONDS })
+      .toBuffer();
+    const overlay = watermarkOverlay(width, height, pixels);
+
+    signal.throwIfAborted();
+    const preview = await sharp(pixels, { raw: { width, height, channels: 3 } })
       .composite([{ input: overlay, blend: "over" }])
       .jpeg({ quality: 82, mozjpeg: true })
       .timeout({ seconds: SHARP_TIMEOUT_SECONDS })

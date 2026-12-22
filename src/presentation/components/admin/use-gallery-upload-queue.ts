@@ -65,7 +65,7 @@ export function useGalleryUploadQueue({
   const [uploading, setUploading] = useState(false);
   const [stage, setStage] = useState("");
   const [removedCompletedCount, setRemovedCompletedCount] = useState(0);
-  const uploadContext = useRef<{ galleryId: string; watermarkText?: string } | null>(null);
+  const uploadGalleryId = useRef<string | null>(null);
   const previewUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -81,7 +81,7 @@ export function useGalleryUploadQueue({
     }
     setQueue([]);
     setRemovedCompletedCount(0);
-    uploadContext.current = null;
+    uploadGalleryId.current = null;
     setLocalSelection([]);
     setCover(null);
     setError(null);
@@ -153,11 +153,11 @@ export function useGalleryUploadQueue({
   }
 
   async function retryQueueItem(id: string) {
-    const context = uploadContext.current;
+    const galleryId = uploadGalleryId.current;
     const item = queue.find((entry) => entry.id === id && entry.status === "error");
-    if (uploading || !context || !item) return;
+    if (uploading || !galleryId || !item) return;
     try {
-      await uploadPending(context.galleryId, context.watermarkText, [item]);
+      await uploadPending(galleryId, [item]);
     } catch (cause) {
       if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
         onUnauthorized();
@@ -169,12 +169,11 @@ export function useGalleryUploadQueue({
 
   async function uploadPending(
     targetGalleryId: string,
-    watermarkText?: string,
     pending = queue.filter((item) => item.status === "pending"),
   ) {
     if (pending.length === 0) return;
 
-    uploadContext.current = { galleryId: targetGalleryId, watermarkText };
+    uploadGalleryId.current = targetGalleryId;
     setUploading(true);
     onShowQueueTab();
     setError(null);
@@ -291,7 +290,6 @@ export function useGalleryUploadQueue({
           result = await processPhotoDerivatives({
             galleryId: targetGalleryId,
             photoIds: uploaded.map((entry) => entry.photoId),
-            ...(watermarkText ? { watermarkText } : {}),
           });
         } catch (cause) {
           if (cause instanceof AdminHttpError) {

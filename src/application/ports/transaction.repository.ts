@@ -27,6 +27,7 @@ export interface StatementRow {
   transaction: Transaction;
   origin: OrderType | null;
   orderStatus: OrderStatus | null;
+  disputedAt: Date | null;
 }
 
 export interface MonthlyRefundTotals {

@@ -7,11 +7,14 @@ import {
   DONUT_CIRCUMFERENCE,
   DONUT_RADIUS,
   EVOLUTION_CHART,
+  ORIGIN_COLORS,
   ORIGIN_LABELS,
   buildMonthlyRevenueBars,
   buildOriginSegments,
 } from "./dashboard-chart-data";
+import { FinancialBadge } from "./financial-badge";
 import { FinancialStatement } from "./financial-statement";
+import { ORIGIN_STYLES } from "./statement-format";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -303,22 +306,10 @@ export function FinancialDashboardView({
                 {(donutSegments.length > 0
                   ? donutSegments
                   : [
-                      {
-                        origin: "PACKAGE",
-                        percentage: 0,
-                        color: "#1B3B2B",
-                      },
-                      {
-                        origin: "EXTRA_PHOTOS",
-                        percentage: 0,
-                        color: "#5C6661",
-                      },
-                      {
-                        origin: "ALBUM",
-                        percentage: 0,
-                        color: "#9EA7AD",
-                      },
-                    ]
+                      { origin: "PACKAGE", percentage: 0, color: ORIGIN_COLORS.PACKAGE },
+                      { origin: "EXTRA_PHOTOS", percentage: 0, color: ORIGIN_COLORS.EXTRA_PHOTOS },
+                      { origin: "ALBUM", percentage: 0, color: ORIGIN_COLORS.ALBUM },
+                    ] as const
                 ).map((item) => (
                   <li
                     key={item.origin}
@@ -329,7 +320,7 @@ export function FinancialDashboardView({
                         className="h-2.5 w-2.5 rounded-xs"
                         style={{ backgroundColor: item.color }}
                       />
-                      {ORIGIN_LABELS[item.origin] ?? item.origin}
+                      {ORIGIN_LABELS[item.origin]}
                     </span>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
                       {item.percentage}%
@@ -385,13 +376,18 @@ export function FinancialDashboardView({
                   donutSegments.map((origin) => (
                     <tr key={origin.origin} className="hover:bg-background">
                       <td className="px-gutter-lg py-3.5 font-medium text-on-surface">
-                        {ORIGIN_LABELS[origin.origin] ?? origin.origin}
+                        <FinancialBadge label={ORIGIN_LABELS[origin.origin]} style={ORIGIN_STYLES[origin.origin]} />
                       </td>
                       <td className="px-gutter-lg py-3.5 text-on-surface-muted tabular-nums">
                         {origin.orders}
                       </td>
                       <td className="px-gutter-lg py-3.5 text-on-surface-muted tabular-nums">
-                        {origin.percentage}%
+                        <div className="flex items-center gap-2">
+                          <div aria-hidden="true" className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-soft-highlight sm:w-24">
+                            <div className="h-full rounded-full" style={{ width: `${origin.percentage}%`, backgroundColor: origin.color }} />
+                          </div>
+                          <span>{origin.percentage}%</span>
+                        </div>
                       </td>
                       <td className="px-gutter-lg py-3.5 text-right font-title text-title-md text-primary tabular-nums">
                         {formatCents(origin.grossCents)}

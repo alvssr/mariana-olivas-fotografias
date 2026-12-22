@@ -26,8 +26,10 @@ it("exige JWT administrativo válido", async () => {
 
 it("filtra extrato do dashboard e exporta CSV filtrado", async () => {
   const h = getHarness();
+  const disputedPackage = aPaidOrder({ id: "order-package", type: OrderType.PACKAGE });
+  disputedPackage.markDisputed(h.now());
   h.repositories.orders.seed(
-    aPaidOrder({ id: "order-package", type: OrderType.PACKAGE }),
+    disputedPackage,
     aPaidOrder({ id: "order-album", type: OrderType.ALBUM }),
   );
   const card = aTransaction({
@@ -67,6 +69,7 @@ it("filtra extrato do dashboard e exporta CSV filtrado", async () => {
     origin: OrderType.PACKAGE,
     method: PaymentMethod.CREDIT_CARD,
     status: TransactionStatus.PAID,
+    disputed: true,
   });
 });
 

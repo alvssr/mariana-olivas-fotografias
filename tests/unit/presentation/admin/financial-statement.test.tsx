@@ -19,6 +19,7 @@ const entry: StatementEntry = {
   origin: OrderType.ALBUM,
   method: PaymentMethod.PIX,
   status: TransactionStatus.REFUNDED,
+  disputed: true,
   canOverrideStatus: false,
   amountCents: 5000,
   amountFormatted: "R$ 50,00",
@@ -81,6 +82,12 @@ afterEach(async () => {
 });
 
 it("abre pelo botão focável do pedido e exibe itens, status e auditoria sob demanda", async () => {
+  const row = container.querySelector("tbody tr")!;
+  expect(row.querySelector(".text-finance-album")?.textContent).toBe("Álbuns e produtos");
+  expect(row.querySelector(".text-finance-refunded")?.textContent).toBe("Reembolsado");
+  const dispute = row.querySelector(".text-finance-critical");
+  expect(dispute?.textContent).toBe("Em disputa");
+  expect(dispute?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
   expect(trigger.tabIndex).toBe(0);
   expect(trigger.getAttribute("aria-label")).toBe("Ver detalhes do pedido order-1");
@@ -96,6 +103,7 @@ it("abre pelo botão focável do pedido e exibe itens, status e auditoria sob de
   expect(dialog.textContent).toContain("Comprovante conferido");
   expect(dialog.textContent).toContain("Estorno:");
   expect(dialog.textContent).toContain("Disputa registrada");
+  expect(dialog.querySelector(".text-finance-critical")?.textContent).toBe("Em disputa");
   expect(dialog.textContent).not.toContain("Reenviar e-mail de entrega");
   expect(fetchMock).toHaveBeenCalledWith("/api/admin/orders/details?orderId=order-1&transactionId=tx-1", expect.anything());
 });
