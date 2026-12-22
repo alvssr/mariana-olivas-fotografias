@@ -20,11 +20,12 @@ import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
 import { Money } from "@/domain/value-objects/money";
+import { albumDeliveryDeadline } from "@/domain/services/album-delivery";
 import { loadSelection, type FinalizeSelectionCheckoutDeps } from "../galleries/finalize-selection-checkout.use-case";
 import { UnlockGalleryByPinUseCase, type UnlockGalleryByPinDeps } from "../galleries/unlock-gallery-by-pin.use-case";
 import { isFinishedRecord, type StoredCheckout } from "./checkout-contracts";
 import { fingerprint } from "./checkout-fingerprint";
-import { findOrderByDeliveryLink } from "./order-delivery-link";
+import { canDeliverOrder, findOrderByDeliveryLink, issueOrderDeliveryLink } from "./order-delivery-link";
 import { runCheckout } from "./run-checkout";
 
 const SCOPE = "album-cart";
@@ -69,6 +70,9 @@ export class CartCheckoutUseCase {
       newTransactionId: () => idFactory("transaction"),
       replayLegacy: async () => { throw new IdempotencyConflictError(); },
       prepare: async (tx) => {
+        if (this.deps.sendOrderRecoveryMail && !clientEmail) {
+          throw new BusinessRuleError("Informe o e-mail para receber as mídias compradas.");
+        }
         const orderId = idFactory("order");
         const items: OrderItem[] = [];
         const purchasedIds: string[] = [];
@@ -157,11 +161,18 @@ export class CartCheckoutUseCase {
       const record = await tx.idempotency.get<StoredCheckout<CartCheckoutOutput>>(SCOPE, key);
       if (!isFinishedRecord(record)) {
         if (resend) throw new NotFoundError("Pedido");
-        return { delivery: await this.recoverDelivery(tx, downloadToken) };
+        const now = this.deps.now?.() ?? new Date();
+        const link = await findOrderByDeliveryLink(tx, downloadToken, now);
+        if (!link) throw new NotFoundError("Pedido");
+        return { delivery: deliveryReceiptSchema.parse({
+          orderId: link.order.id, deliveryOnly: true, status: "PAID", canResend: false,
+          groups: await this.deliveryGroups(tx, link.order, now),
+        }) };
       }
       const order = await tx.orders.findByDownloadToken(downloadToken);
       if (!order || order.id !== record.output.orderId) throw new NotFoundError("Pedido");
-      return { order, receipt: record.output };
+      const groups = canDeliverOrder(order) ? await this.deliveryGroups(tx, order, this.deps.now?.() ?? new Date()) : [];
+      return { order, receipt: record.output, groups };
     });
     if (result.delivery) return result.delivery;
     const { order, receipt } = result;
@@ -173,25 +184,36 @@ export class CartCheckoutUseCase {
         key: `cart-email:${order.id}`, limit: 3, windowSeconds: 3600,
       });
       if (!limit.allowed) throw new RateLimitExceededError(limit.retryAfterSeconds);
-      await sender({ email: email.value, downloadToken, orderId: order.id, resend: true });
+      const deliveryToken = await this.deps.unitOfWork.run(async (tx) => {
+        const current = await tx.orders.findByIdForUpdate(order.id);
+        if (!current?.clientEmail || current.clientEmail.value !== email.value) throw new NotFoundError("Pedido");
+        return canDeliverOrder(current) ? issueOrderDeliveryLink(tx, current, this.deps.now?.() ?? new Date()) : undefined;
+      });
+      await sender({ email: email.value, downloadToken: deliveryToken ?? downloadToken, orderId: order.id, resend: true, delivery: !!deliveryToken });
     }
     const pending = order.status === OrderStatus.PENDING || order.status === OrderStatus.AWAITING_PAYMENT;
     return cartOrderOutputSchema.parse({
       ...receipt,
+      groups: receipt.groups.map((group) => {
+        const available = result.groups.find(({ albumId }) => albumId === group.albumId);
+        return { ...group, publicPhotos: available?.publicPhotos ?? [], privateMedia: available?.privateMedia };
+      }),
       status: pending ? "PENDING" : order.isPaid && !order.isDisputed ? "PAID" : "UNAVAILABLE",
       canResend: !!sender && !!email,
     });
   }
 
-  private async recoverDelivery(tx: UnitOfWorkContext, token: string) {
-    const order = await findOrderByDeliveryLink(tx, token, this.deps.now?.() ?? new Date());
-    if (!order) throw new NotFoundError("Pedido");
-
+  /** Lista só os IDs comprados; nomes de arquivos privados ficam ocultos até o download com PIN. */
+  private async deliveryGroups(tx: UnitOfWorkContext, order: Order, now: Date) {
     const photos = await tx.galleries.findPhotosByIds(order.photoIds);
-    const groups = await Promise.all([...new Set(photos.map((photo) => photo.galleryId))].map(async (albumId) => {
+    const byAlbum = Map.groupBy(photos, ({ galleryId }) => galleryId);
+    const groups = await Promise.all([...byAlbum].map(async ([albumId, purchased]) => {
       const gallery = await tx.galleries.findById(albumId);
       if (!gallery) return [];
-      const media = photos.filter((photo) => photo.galleryId === albumId);
+      if (gallery.isExpired(now)) {
+        if (!gallery.expiresAt || albumDeliveryDeadline(order, gallery.expiresAt) <= now.getTime()) return [];
+      } else if (gallery.status !== GalleryStatus.DELIVERED) return [];
+      const media = gallery.isPrivate ? purchased.filter(({ orderId }) => orderId === order.id) : purchased;
       const stills = media.filter((photo) => photo.mediaType === GalleryMediaType.PHOTO);
       return [{
         albumId,
@@ -200,10 +222,9 @@ export class CartCheckoutUseCase {
         photoCount: stills.length,
         videoCount: media.length - stills.length,
         publicPhotos: gallery.isPrivate ? [] : stills.map(({ id, fileName }) => ({ photoId: id, fileName })),
+        privateMedia: gallery.isPrivate ? media.map(({ id }) => id) : undefined,
       }];
     }));
-    return deliveryReceiptSchema.parse({
-      orderId: order.id, deliveryOnly: true, status: "PAID", canResend: false, groups: groups.flat(),
-    });
+    return groups.flat();
   }
 }

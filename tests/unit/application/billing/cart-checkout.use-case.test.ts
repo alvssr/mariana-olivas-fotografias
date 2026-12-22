@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { CartCheckoutUseCase } from "@/application/use-cases/billing/cart-checkout.use-case";
+import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
 import { HandlePaymentWebhookUseCase } from "@/application/use-cases/billing/handle-payment-webhook.use-case";
+import { issueOrderDeliveryLink } from "@/application/use-cases/billing/order-delivery-link";
 import { RequestOriginalDownloadUseCase } from "@/application/use-cases/galleries/request-original-download.use-case";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Money } from "@/domain/value-objects/money";
@@ -9,7 +11,7 @@ import { aDeliveredGallery, aPhoto, createHarness } from "../../../support/in-me
 function setup() {
   const harness = createHarness();
   const { galleries } = harness.repositories;
-  const sendOrderRecoveryMail = vi.fn(async () => {});
+  const sendOrderRecoveryMail = vi.fn<SendOrderRecoveryMail>().mockResolvedValue(undefined);
   galleries.seedGallery(
     aDeliveredGallery({
       id: "public", type: GalleryType.PUBLIC_EVENT, photoPrice: Money.fromCents(101),
@@ -76,7 +78,11 @@ describe("checkout unificado", () => {
     const publicDownload = { ...credentials, galleryId: "public", photoId: "public-1" };
     const privateDownload = { galleryId: "private", photoId: "private-2", pin: "123456" };
     await expect(download.execute(publicDownload)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
-    const webhook = new HandlePaymentWebhookUseCase(harness);
+    const order = harness.repositories.orders.all()[0]!;
+    const pendingToken = await harness.unitOfWork.run((tx) => issueOrderDeliveryLink(tx, order, harness.now()));
+    await expect(checkout.recover({ downloadToken: pendingToken })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(download.execute({ ...publicDownload, downloadToken: pendingToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const webhook = new HandlePaymentWebhookUseCase({ ...harness, sendOrderRecoveryMail });
     const transaction = harness.repositories.transactions.all()[0]!;
     const payment = {
       gatewayEventId: "evt-cart",
@@ -86,6 +92,10 @@ describe("checkout unificado", () => {
       occurredAt: harness.now().toISOString(),
     };
     await webhook.execute(payment);
+    await webhook.execute(payment);
+    await webhook.execute({ ...payment, gatewayEventId: "another-confirmation" });
+    expect(sendOrderRecoveryMail).toHaveBeenCalledTimes(3);
+    expect(sendOrderRecoveryMail).toHaveBeenLastCalledWith(expect.objectContaining({ delivery: true, resend: false }));
     expect(await checkout.recover(credentials)).toMatchObject({ status: "PAID" });
     expect(await galleries.findPhotoById("private-2")).toMatchObject({ paid: true });
     expect(await galleries.findPhotoById("public-1")).toMatchObject({ orderId: null, paid: false });
@@ -95,6 +105,22 @@ describe("checkout unificado", () => {
       .rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(download.execute({ ...credentials, galleryId: "other", photoId: "other-2" }))
       .rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const { downloadToken } = sendOrderRecoveryMail.mock.lastCall![0]!;
+    expect(downloadToken).not.toBe(input.downloadToken);
+    expect(await checkout.recover({ downloadToken })).toMatchObject({
+      deliveryOnly: true,
+      groups: expect.arrayContaining([expect.objectContaining({ albumId: "private", privateMedia: ["private-2", "private-3"] })]),
+    });
+    await expect(download.execute({ ...privateDownload, downloadToken })).resolves.toMatchObject({ fileName: "IMG_0001.jpg" });
+    await expect(download.execute({ ...privateDownload, photoId: "private-1", downloadToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(download.execute({ ...privateDownload, pin: undefined, downloadToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+
+    const expiresAt = harness.now().getTime() + 7 * 24 * 60 * 60 * 1000;
+    harness.clock.date = new Date(expiresAt - 1_000);
+    await expect(download.execute({ ...publicDownload, downloadToken })).resolves.toMatchObject({ expiresInSeconds: 1 });
+    harness.clock.date = new Date(expiresAt);
+    await expect(checkout.recover({ downloadToken })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(download.execute({ ...publicDownload, downloadToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
 
     await webhook.execute({ ...payment, gatewayEventId: "evt-refund", eventType: "PAYMENT_REFUNDED" });
     expect(await checkout.recover(credentials)).toMatchObject({ status: "UNAVAILABLE" });

@@ -3,8 +3,6 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CartOrderOutput } from "@/application/dtos/cart";
-import { downloadTokenSchema } from "@/application/dtos/common";
-import { requestOriginalDownloadOutputSchema } from "@/application/dtos/galleries";
 import {
   listPublicGalleriesOutputSchema,
   listPublicGalleryPhotosOutputSchema,
@@ -18,7 +16,7 @@ import { GalleryLookup } from "../gallery/gallery-lookup";
 import { PrivateGallery } from "../gallery/private-gallery";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
-import { Button, ButtonLink } from "../ui/button";
+import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
 import { Input } from "../ui/input";
@@ -78,10 +76,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
   const [cart, setCart] = useState<CartAlbum[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [cartOrder, setCartOrder] = useState<CartOrderOutput | null>(null);
-  const [downloadTokens, setDownloadTokens] = useState<Record<string, string>>({});
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadLink, setDownloadLink] = useState<{ photoId: string; url: string } | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const photosRequestRef = useRef(0);
@@ -96,8 +90,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
     setPhotosError(null);
     setPhotosLoading(true);
     setLightboxIndex(null);
-    setDownloadLink(null);
-    setDownloadError(null);
 
     try {
       const params = new URLSearchParams({
@@ -118,15 +110,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
       if (!parsed.success) {
         throw new Error("Resposta inesperada ao carregar as fotos do álbum.");
       }
-      const tokens: Record<string, string> = {};
-      for (const photo of parsed.data.items) {
-        const key = "album-download:" + album.galleryId + ":" + photo.photoId;
-        let saved: string | null = null;
-        try { saved = sessionStorage.getItem(key); } catch { /* Armazenamento desativado no navegador. */ }
-        const token = downloadTokenSchema.safeParse(saved);
-        if (token.success) tokens[photo.photoId] = token.data;
-      }
-      setDownloadTokens(tokens);
       setPhotos(parsed.data.items);
       setPhotosTitle(parsed.data.galleryTitle);
     } catch (error) {
@@ -194,8 +177,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
     setPhotosError(null);
     setPhotosLoading(false);
     setLightboxIndex(null);
-    setDownloadLink(null);
-    setDownloadError(null);
   }
 
   function toggleCart(photo: PublicGalleryPhoto) {
@@ -275,37 +256,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
   const cartSize = cart.reduce((size, group) => size + group.items.length, 0);
   const albumCartIds = new Set(cart.find((group) => group.albumId === selectedAlbumId)?.items.map(({ photoId }) => photoId));
   const filteredAlbums = searchAlbumsByEventName(albums, query);
-
-  async function prepareDownload(photoId: string) {
-    if (!selectedAlbum) return;
-    const token = downloadTokenSchema.safeParse(downloadTokens[photoId]);
-    if (!token.success) return;
-    setDownloading(true);
-    setDownloadError(null);
-    setDownloadLink(null);
-    try {
-      const response = await fetch("/api/galleries/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ galleryId: selectedAlbum.galleryId, photoId, downloadToken: token.data }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setDownloadError(toErrorMessage(body, "Não foi possível baixar o original."));
-        return;
-      }
-      const result = requestOriginalDownloadOutputSchema.safeParse(body);
-      if (!result.success) {
-        setDownloadError("Resposta inesperada ao solicitar o original.");
-        return;
-      }
-      setDownloadLink({ photoId, url: result.data.url });
-    } catch {
-      setDownloadError("Falha de conexão ao solicitar o original.");
-    } finally {
-      setDownloading(false);
-    }
-  }
 
   const discovery = (
     <section className="bg-surface" hidden={privateAlbumPhase === "open"}>
@@ -504,7 +454,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
 
                 {!photosLoading && !photosError && photos.length > 0 ? (
                   <div className="mb-4">
-                    {downloadError ? <Alert tone="error">{downloadError}</Alert> : null}
                   </div>
                 ) : null}
                 {!photosLoading && !photosError && photos.length > 0 ? (
@@ -589,15 +538,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
                               {inCart ? "No carrinho" : "Adicionar"}
                             </button>
                           </div>
-                          {downloadLink?.photoId === photo.photoId ? (
-                            <ButtonLink href={downloadLink.url} target="_blank" rel="noopener noreferrer" size="sm">
-                              Baixar original
-                            </ButtonLink>
-                          ) : downloadTokens[photo.photoId] ? (
-                            <Button size="sm" variant="secondary" disabled={downloading} onClick={() => void prepareDownload(photo.photoId)}>
-                              Solicitar original
-                            </Button>
-                          ) : null}
                         </article>
                       );
                     })}

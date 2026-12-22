@@ -10,11 +10,14 @@ import {
 } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
-import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
+import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
+import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
+import type { Order } from "@/domain/entities/order";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
+import { canDeliverOrder, issueOrderDeliveryLink } from "./order-delivery-link";
 import { resolveProcessedWebhookEvent } from "./payment-webhook-duplicate";
 import { applyPaymentWebhookEvent, canOverrideOrderStatus } from "./payment-webhook-transitions";
 
@@ -23,6 +26,7 @@ const WEBHOOK_PROVIDER = "asaas";
 export interface HandlePaymentWebhookDeps {
   unitOfWork: UnitOfWorkPort;
   logger: LoggerPort;
+  sendOrderRecoveryMail?: SendOrderRecoveryMail;
   idFactory?: () => string;
   now?: () => Date;
 }
@@ -40,7 +44,7 @@ export class HandlePaymentWebhookUseCase {
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
 
-    const result = await this.deps.unitOfWork.run(async (tx) => {
+    const { result, delivery } = await this.deps.unitOfWork.run(async (tx) => {
       const claimed = await tx.webhookEvents.claim({
         id: idFactory("webhook"),
         gatewayEventId: input.gatewayEventId,
@@ -50,7 +54,7 @@ export class HandlePaymentWebhookUseCase {
         processedAt: now,
       });
       if (!claimed) {
-        return resolveProcessedWebhookEvent(tx, input);
+        return { result: await resolveProcessedWebhookEvent(tx, input) };
       }
 
       const matched = await tx.transactions.findByExternalId(
@@ -70,21 +74,26 @@ export class HandlePaymentWebhookUseCase {
         throw new PaymentAmountMismatchError();
       }
 
+      const wasPaid = order.isPaid;
       if (await applyPaymentWebhookEvent(tx, transaction, order, input, now)) {
         await tx.transactions.save(transaction);
         await tx.orders.save(order);
       }
 
-      return paymentWebhookOutputSchema.parse({
-        processed: true,
-        duplicate: false,
-        orderId: order.id,
-        transactionId: transaction.id,
-        orderStatus: order.status,
-        transactionStatus: transaction.status,
-      });
+      return {
+        result: paymentWebhookOutputSchema.parse({
+          processed: true,
+          duplicate: false,
+          orderId: order.id,
+          transactionId: transaction.id,
+          orderStatus: order.status,
+          transactionStatus: transaction.status,
+        }),
+        delivery: wasPaid ? undefined : await this.prepareDelivery(tx, order, now),
+      };
     });
 
+    await this.sendDelivery(delivery);
     this.deps.logger.info(
       "payment.webhook.handled",
       sanitizeLogContext({
@@ -102,7 +111,7 @@ export class HandlePaymentWebhookUseCase {
   async executeManual(rawInput: unknown, updatedBy: string): Promise<void> {
     const input = orderStatusOverrideInputSchema.parse(rawInput);
 
-    await this.deps.unitOfWork.run(async (tx) => {
+    const delivery = await this.deps.unitOfWork.run(async (tx) => {
       const order = await tx.orders.findByIdForUpdate(input.orderId);
       if (!order) throw new NotFoundError("Pedido");
       const transaction = await tx.transactions.findById(input.transactionId);
@@ -139,6 +148,25 @@ export class HandlePaymentWebhookUseCase {
       });
       await tx.transactions.save(transaction);
       await tx.orders.save(order);
+      return this.prepareDelivery(tx, order, now);
     });
+    await this.sendDelivery(delivery);
+  }
+
+  /** Registra o comprovante junto com a liquidação, antes de contatar o provedor de e-mail. */
+  private async prepareDelivery(tx: UnitOfWorkContext, order: Order, now: Date) {
+    if (!this.deps.sendOrderRecoveryMail || !order.clientEmail || !canDeliverOrder(order)) return;
+    const downloadToken = await issueOrderDeliveryLink(tx, order, now);
+    return { email: order.clientEmail.value, downloadToken, orderId: order.id, resend: false, delivery: true };
+  }
+
+  private async sendDelivery(delivery: Parameters<SendOrderRecoveryMail>[0] | undefined): Promise<void> {
+    if (!delivery) return;
+    try {
+      await this.deps.sendOrderRecoveryMail?.(delivery);
+    } catch {
+      // shortcut: reenvio pelo carrinho ou Admin; adotar outbox se for necessário retry automático.
+      this.deps.logger.warn("order.delivery_mail.failed", { orderId: delivery.orderId });
+    }
   }
 }

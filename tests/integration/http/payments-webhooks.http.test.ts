@@ -7,6 +7,9 @@ import { POST as checkout } from "@/app/api/galleries/checkout/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
 import { GET as dashboard } from "@/app/api/admin/dashboard/route";
 import { PATCH as overrideStatus } from "@/app/api/admin/orders/status/route";
+import { POST as cartStatus } from "@/app/api/store/cart/status/route";
+import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
+import { getContainer } from "@/infrastructure/composition/container";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "@/presentation/http/payments-handlers";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
@@ -14,6 +17,47 @@ import { GalleryType } from "@/domain/enums/gallery-type";
 import { aDeliveredGallery, aPhoto, aProposal, aQuoteRequest } from "../../support/in-memory";
 
 const getHarness = setupHttpHarness();
+
+it.each(["webhook", "admin"])("envia o link de entrega uma única vez ao confirmar pelo %s", async (channel) => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const sendOrderRecoveryMail = vi.fn<SendOrderRecoveryMail>().mockResolvedValue(undefined);
+  vi.mocked(getContainer).mockReturnValue({ ...getContainer(), sendOrderRecoveryMail });
+  const selection = { galleryId: "gallery-1", photoId: "photo-1" };
+  const checkoutToken = "a".repeat(64);
+  const response = await purchase(post({
+    galleryId: selection.galleryId, photoIds: [selection.photoId],
+    phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX",
+    clientEmail: "comprador@example.com", idempotencyKey: "confirm-delivery", downloadToken: checkoutToken,
+  }));
+  expect(response.status).toBe(200);
+  const [transaction] = h.repositories.transactions.all();
+  const headers = await adminHeaders();
+  const confirm = () => channel === "admin"
+    ? overrideStatus(new Request("https://studio.test/api/admin/orders/status", {
+      method: "PATCH",
+      body: JSON.stringify({ orderId: transaction!.orderId, transactionId: transaction!.id, status: "PAID", reason: "Comprovante conferido" }),
+      headers,
+    }))
+    : webhook(post({
+      id: "confirmed-delivery", event: "PAYMENT_RECEIVED",
+      payment: { id: transaction!.externalId, value: transaction!.amount.toCents() / 100 },
+    }, asaasWebhookHeaders));
+
+  expect(sendOrderRecoveryMail).not.toHaveBeenCalled();
+  expect((await download(post({ ...selection, downloadToken: checkoutToken }))).status).toBe(403);
+  const expectedStatus = channel === "admin" ? 204 : 200;
+  expect((await confirm()).status).toBe(expectedStatus);
+  expect((await confirm()).status).toBe(expectedStatus);
+  expect(sendOrderRecoveryMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    email: "comprador@example.com", delivery: true, resend: false,
+  }));
+  const { downloadToken } = sendOrderRecoveryMail.mock.calls[0]![0];
+  expect(downloadToken).not.toBe(checkoutToken);
+  expect(await (await cartStatus(post({ downloadToken }))).json()).toMatchObject({ status: "PAID", deliveryOnly: true });
+  expect((await download(post({ ...selection, downloadToken }))).status).toBe(200);
+});
 
 it("concilia o sinal pelo painel e mantém uma única receita quando o webhook chega depois", async () => {
   const h = getHarness();

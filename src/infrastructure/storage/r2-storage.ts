@@ -81,6 +81,7 @@ export class R2StorageAdapter implements StoragePort {
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: input.key,
+        ...(input.noStore && { ResponseCacheControl: "private, no-store" }),
       }),
       { expiresIn: ttl },
     );

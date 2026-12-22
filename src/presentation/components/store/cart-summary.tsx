@@ -35,7 +35,7 @@ export function CartTrust({ emailAvailable }: { emailAvailable: boolean }) {
     <div className="rounded-sm border border-border bg-background p-3 text-body-sm text-on-surface-muted">
       <p className="font-semibold text-on-surface">Mariana Olivas Fotografias</p>
       <p>Pagamento via Asaas. Os arquivos sem marca d&apos;água são liberados automaticamente após a confirmação.</p>
-      <p>Seu pedido fica salvo neste navegador.{emailAvailable ? " Informe seu e-mail para receber e poder reenviar o link de recuperação." : ""}</p>
+      <p>Acompanhe o pagamento nesta aba.{emailAvailable ? " Você receberá o link de entrega no e-mail informado." : ""}</p>
     </div>
   );
 }

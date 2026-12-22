@@ -122,13 +122,21 @@ it("reenvia o acesso somente ao comprador de um pedido liquidado e bloqueia o li
   h.repositories.transactions.seed(transaction);
 
   const payload = { orderId: order.id, transactionId: transaction.id, email: "outro@example.com" };
+  const share = { ...payload, action: "share" };
   const headers = await adminHeaders();
   expect((await resend(post(payload))).status).toBe(401);
+  expect((await resend(post(share))).status).toBe(401);
   expect((await resend(post(payload, headers))).status).toBe(409);
+  expect((await resend(post(share, headers))).status).toBe(409);
   expect(sendOrderRecoveryMail).not.toHaveBeenCalled();
   transaction.markPaid(h.now());
   await h.repositories.transactions.save(transaction);
   expect((await resend(post(payload, headers))).status).toBe(204);
+  const shared = await resend(post(share, headers));
+  expect(shared.status).toBe(200);
+  expect(shared.headers.get("cache-control")).toBe("no-store");
+  expect(await shared.json()).toMatchObject({ path: expect.stringMatching(/^\/entrega#pedido=[a-f0-9]{64}$/) });
+  expect(sendOrderRecoveryMail).toHaveBeenCalledTimes(1);
   const [mail] = sendOrderRecoveryMail.mock.calls[0]!;
   expect(mail).toMatchObject({ email: "ana@example.com", delivery: true, resend: true });
   const { downloadToken } = mail;

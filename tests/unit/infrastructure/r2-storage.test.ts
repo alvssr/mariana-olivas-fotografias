@@ -35,7 +35,7 @@ describe("R2StorageAdapter", () => {
   it("assina PUT de upload e GET de original e prévia para operações e objetos distintos", async () => {
     const adapter = setup();
     const upload = await adapter.createUploadUrl({ key: originals, contentType: "image/jpeg", expiresInSeconds: 120 });
-    const original = await adapter.createDownloadUrl({ key: originals, expiresInSeconds: 120 });
+    const original = await adapter.createDownloadUrl({ key: originals, expiresInSeconds: 120, noStore: true });
     const preview = await adapter.createDownloadUrl({ key: previews, expiresInSeconds: 120 });
 
     const calls = vi.mocked(getSignedUrl).mock.calls;
@@ -46,8 +46,9 @@ describe("R2StorageAdapter", () => {
     expect(downloadCommand).toBeInstanceOf(GetObjectCommand);
     expect(previewCommand).toBeInstanceOf(GetObjectCommand);
     expect(uploadCommand.input).toEqual({ Bucket: "test-bucket", Key: originals, ContentType: "image/jpeg" });
-    expect(downloadCommand.input).toEqual({ Bucket: "test-bucket", Key: originals });
+    expect(downloadCommand.input).toEqual({ Bucket: "test-bucket", Key: originals, ResponseCacheControl: "private, no-store" });
     expect(previewCommand.input).toEqual({ Bucket: "test-bucket", Key: previews });
+    expect(new URL(original.url).searchParams.get("response-cache-control")).toBe("private, no-store");
 
     const signatures = new Set<string>();
     for (const [result, key] of [[upload, originals], [original, originals], [preview, previews]] as const) {

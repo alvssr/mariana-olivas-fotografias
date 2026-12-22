@@ -1,4 +1,5 @@
 import * as cases from "@/application/use-cases";
+import { orderDeliveryPath } from "@/application/dtos/cart";
 import { AdminOrderDetailsUseCase } from "@/application/use-cases/admin/admin-order-details.use-case";
 import { UnauthorizedError } from "./http-error";
 import { adminCredential, query, route } from "./http-utils";
@@ -39,8 +40,8 @@ export const orderDetails = route(async (deps, request) =>
   json(await new AdminOrderDetailsUseCase(deps).execute(query(request))),
 true);
 
-/** Reenvia o acesso da compra liquidada pelo painel administrativo. */
+/** Emite o acesso da compra liquidada para e-mail ou compartilhamento pelo Admin. */
 export const resendOrderDelivery = route(async (deps, request) => {
-  await new AdminOrderDetailsUseCase(deps).resend(await readJson(request));
-  return empty();
+  const token = await new AdminOrderDetailsUseCase(deps).deliver(await readJson(request));
+  return token ? json({ path: orderDeliveryPath(token) }) : empty();
 }, true);

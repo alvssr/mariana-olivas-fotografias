@@ -143,6 +143,7 @@ export type RequestOriginalDownloadInput = z.infer<
 
 export const requestOriginalDownloadOutputSchema = z.object({
   url: z.url(),
+  fileName: z.string().optional(),
   expiresAt: z.iso.datetime(),
   expiresInSeconds: z.number().int().positive(),
 });

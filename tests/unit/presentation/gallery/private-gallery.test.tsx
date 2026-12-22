@@ -139,7 +139,7 @@ describe("seleção e download do álbum privado", () => {
     await open();
   }
 
-  it("libera só as mídias adquiridas no servidor, mesmo com histórico local", async () => {
+  it("ignora o histórico legado e libera só as mídias adquiridas no servidor", async () => {
     items = [
       media("inclusa", "PHOTO", { selected: true, includedInPackage: true }),
       media("paga", "VIDEO", { paid: true }),
@@ -153,7 +153,7 @@ describe("seleção e download do álbum privado", () => {
     expect(button("Download em lote (2)").disabled).toBe(false);
     expect(article("inclusa").textContent).toContain("Baixar");
     expect(article("paga").textContent).toContain("Baixar");
-    expect(article("pendente").textContent).toContain("Baixada");
+    expect(article("pendente").textContent).not.toContain("Baixada");
     expect(article("pendente").textContent).not.toContain("Baixar");
     expect(article("nova").textContent).not.toContain("Baixar");
   });
@@ -220,7 +220,7 @@ describe("seleção e download do álbum privado", () => {
     expect(article("foto-1").textContent).toContain("Baixar");
   });
 
-  it("só registra o download individual após a transferência do storage", async () => {
+  it("marca o download concluído somente em memória após a transferência do storage", async () => {
     items = [media("original", "PHOTO", { includedInPackage: true }), media("nova")];
     await open();
 
@@ -234,11 +234,12 @@ describe("seleção e download do álbum privado", () => {
     await act(async () => button("Baixar").click());
     expect(requests).toEqual(["original", "original"]);
     expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(window.localStorage.getItem(DOWNLOADED_KEY)!)).toEqual(["original"]);
+    expect(window.localStorage.getItem(DOWNLOADED_KEY)).toBeNull();
+    expect(article("original").textContent).toContain("Baixada");
 
     await reopen();
 
-    expect(article("original").textContent).toContain("Baixada");
+    expect(article("original").textContent).not.toContain("Baixada");
     expect(button("Selecionadas (0)")).toBeTruthy();
     expect(button("Download em lote (1)").disabled).toBe(false);
     expect(article("nova").querySelector("button[aria-pressed]")?.getAttribute("aria-pressed")).toBe("false");

@@ -54,7 +54,7 @@ const details: AdminOrderDetails = {
     transactionId: entry.id,
   },
   canOverrideStatus: false,
-  canResendDelivery: false,
+  canResendDelivery: false, canShareDelivery: false,
 };
 
 let container: HTMLDivElement;

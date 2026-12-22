@@ -63,21 +63,25 @@ export class RequestOriginalDownloadUseCase {
       const photo = await tx.galleries.findPhotoById(input.photoId);
       if (!photo || photo.galleryId !== current.id) throw new AccessDeniedError("Recurso de mídia indisponível.");
 
-      const includedInPackage = !expired && current.isPrivate && photo.includedInPackage;
+      const includedInPackage = !input.downloadToken && !expired && current.isPrivate && photo.includedInPackage;
       let order: Order | null = null;
+      let tokenDeadline = Infinity;
       if (!includedInPackage) {
-        if (current.isPrivate) {
+        if (input.downloadToken) {
+          order = await tx.orders.findByDownloadTokenForUpdate(input.downloadToken);
+          if (!order) {
+            const delivery = await findOrderByDeliveryLink(tx, input.downloadToken, now, true);
+            order = delivery?.order ?? null;
+            tokenDeadline = delivery?.expiresAt ?? Infinity;
+          }
+          if (!order?.photoIds.includes(photo.id) ||
+              (current.isPrivate ? photo.orderId !== order.id : order.type !== OrderType.ALBUM)) {
+            throw new AccessDeniedError("Recurso de mídia indisponível.");
+          }
+        } else if (current.isPrivate) {
           const orderId = input.orderId ?? photo.orderId;
           if (!orderId || orderId !== photo.orderId) throw new AccessDeniedError("Recurso de mídia indisponível.");
           order = await tx.orders.findByIdForUpdate(orderId);
-        } else {
-          order = input.downloadToken
-            ? await tx.orders.findByDownloadTokenForUpdate(input.downloadToken) ??
-              await findOrderByDeliveryLink(tx, input.downloadToken, now, true)
-            : null;
-          if (!order || order.type !== OrderType.ALBUM || !order.photoIds.includes(photo.id)) {
-            throw new AccessDeniedError("Recurso de mídia indisponível.");
-          }
         }
         if (!order || (order.isAlbumCart ? !order.photoIds.includes(photo.id) : order.galleryId !== current.id)) {
           throw new AccessDeniedError("Recurso de mídia indisponível.");
@@ -85,7 +89,7 @@ export class RequestOriginalDownloadUseCase {
       }
       const deadline = expired && closedAt && order ? albumDeliveryDeadline(order, closedAt)
         : closedAt?.getTime() ?? Infinity;
-      const expiresInSeconds = Math.min(DOWNLOAD_TTL_SECONDS, Math.floor((deadline - now.getTime()) / 1000));
+      const expiresInSeconds = Math.min(DOWNLOAD_TTL_SECONDS, Math.floor((Math.min(deadline, tokenDeadline) - now.getTime()) / 1000));
       if (expiresInSeconds < 1) throw new GalleryExpiredError();
       MediaAccessPolicy.assertCanAccess({
         galleryType: current.type,
@@ -100,8 +104,9 @@ export class RequestOriginalDownloadUseCase {
       const url = await this.deps.storage.createDownloadUrl({
         key: photo.originalKey,
         expiresInSeconds,
+        noStore: true,
       });
-      return { ...url, expiresInSeconds };
+      return { ...url, expiresInSeconds, fileName: photo.fileName };
     });
 
     this.deps.logger.info(
@@ -116,6 +121,7 @@ export class RequestOriginalDownloadUseCase {
       url: signed.url,
       expiresAt: signed.expiresAt.toISOString(),
       expiresInSeconds: signed.expiresInSeconds,
+      fileName: signed.fileName,
     });
   }
 }

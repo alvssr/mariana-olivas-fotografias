@@ -2,8 +2,9 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cartCheckoutInputSchema } from "@/application/dtos/cart";
+import { cartCheckoutInputSchema, orderDeliveryPath } from "@/application/dtos/cart";
 import { CartCheckout } from "@/presentation/components/store/cart-checkout";
+import { OrderDelivery } from "@/presentation/components/store/order-delivery";
 import { estimateAlbum, type CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +35,9 @@ const receipt = {
   })),
 };
 const savedOrders = "mo-album-orders";
+const trackedOrder = "mo-current-order";
+const signedUrl = "https://storage.example/original.jpg?signature=temporary";
+const signedDownload = { url: signedUrl, expiresAt: "2026-05-01T12:00:00.000Z", expiresInSeconds: 120 };
 
 function Checkout({ initialGroups = groups, initialOpen = true }: {
   initialGroups?: CartAlbum[]; initialOpen?: boolean;
@@ -52,6 +56,7 @@ describe("carrinho de álbuns", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
+    sessionStorage.clear();
     history.replaceState(null, "", "/galeria");
     vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     HTMLDialogElement.prototype.showModal = vi.fn();
@@ -79,10 +84,16 @@ describe("carrinho de álbuns", () => {
 
   it("exibe o desconto por álbum, gera uma cobrança e atualiza automaticamente", async () => {
     let status = "PENDING";
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const createObjectURL = vi.fn(() => "blob:temporary");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
     const fetchMock = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async (path) => {
       if (path === "/api/store/cart") return Response.json(receipt);
       if (path === "/api/store/cart/status") return Response.json({ ...receipt, status, canResend: true });
       if (path === "/api/store/cart/resend") return Response.json({ ...receipt, status, canResend: true });
+      if (path === "/api/galleries/download") return Response.json(signedDownload);
+      if (path === signedUrl) return new Response("original de teste");
       throw new Error(path);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -106,16 +117,36 @@ describe("carrinho de álbuns", () => {
         { kind: "PRIVATE_EXTRA", albumId: "private", expectedPrice: { totalCents: 600 } },
       ],
     });
-    expect(JSON.parse(localStorage.getItem(savedOrders)!)).toEqual([request.downloadToken]);
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(1);
+    expect(sessionStorage.getItem(trackedOrder)).toBe(request.downloadToken);
     expect(container.textContent).toContain("Aguardando confirmação automática");
-    expect(container.textContent).not.toContain("Solicitar original");
+    expect(container.textContent).not.toContain("Baixar original");
     status = "PAID";
     await act(async () => vi.advanceTimersByTimeAsync(5000));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(container.textContent).toContain("Pagamento confirmado");
-    expect(container.textContent).toContain("Solicitar original");
+    expect(container.textContent).toContain("publica-1.jpg");
+    expect(container.textContent).toContain("Baixar todos os disponíveis");
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledWith(signedUrl, expect.objectContaining({ cache: "no-store", credentials: "omit" }));
+    expect(container.innerHTML).not.toContain(signedUrl);
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(0);
     const calls = fetchMock.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(fetchMock).toHaveBeenCalledTimes(calls);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    const manual = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Baixar original")!;
+    await act(async () => manual.click());
+    const save = container.querySelector<HTMLAnchorElement>("a[download]")!;
+    expect(save.download).toBe("publica-1.jpg");
+    expect(save.href).toBe("blob:temporary");
+    save.click();
+    expect(click).toHaveBeenCalledTimes(3);
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(0);
 
     const resend = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "Reenviar link por e-mail",
@@ -127,27 +158,71 @@ describe("carrinho de álbuns", () => {
     expect(container.textContent).toContain("Link reenviado");
   });
 
-  it("recupera pelo link de e-mail e permite abrir o mesmo pedido salvo após recarregar", async () => {
+  it("recupera pelo link de e-mail sem persistir o comprovante e limpa o armazenamento legado", async () => {
     const token = "a".repeat(64);
+    localStorage.setItem(savedOrders, JSON.stringify([token]));
+    localStorage.setItem("mo-gallery-downloaded:private", JSON.stringify(["private-2"]));
+    sessionStorage.setItem("album-download:public:public-1", token);
     history.replaceState(null, "", `/galeria#pedido=${token}`);
-    const fetchMock = vi.fn(async () => Response.json({ ...receipt, status: "PAID", canResend: true }));
+    const fetchMock = vi.fn(async () => Response.json({ ...receipt, groups: [], status: "PAID", canResend: true }));
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(<Checkout initialGroups={[]} initialOpen={false} />));
     await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(location.hash).toBe("");
     expect(container.textContent).toContain("Pagamento confirmado");
-    expect(localStorage.getItem(savedOrders)).toBe(JSON.stringify([token]));
-
-    await act(async () => root.render(<Checkout key="restaurado" initialGroups={[]} />));
-    await act(async () => vi.advanceTimersByTimeAsync(0));
-    const select = container.querySelector("select")!;
-    await act(async () => {
-      select.value = token;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(container.textContent).toContain("Pagamento confirmado");
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(0);
     expect(fetchMock).toHaveBeenLastCalledWith("/api/store/cart/status", expect.objectContaining({
       body: JSON.stringify({ downloadToken: token }),
     }));
+  });
+
+  it("permite retomar apenas o checkout em andamento na mesma aba", async () => {
+    const token = "a".repeat(64);
+    sessionStorage.setItem(trackedOrder, token);
+    const fetchMock = vi.fn(async () => Response.json({ ...receipt, status: "PENDING", canResend: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(<Checkout key="restaurado" initialGroups={[]} />));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    const resume = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Acompanhar pedido recente")!;
+    await act(async () => resume.click());
+    expect(container.textContent).toContain("Aguardando confirmação automática");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/store/cart/status", expect.objectContaining({
+      body: JSON.stringify({ downloadToken: token }),
+    }));
+  });
+
+  it("abre a página de entrega pelo fragmento e mantém o link e o original fora do armazenamento", async () => {
+    const token = "b".repeat(64);
+    history.replaceState(null, "", orderDeliveryPath(token));
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => "blob:delivery"),
+      revokeObjectURL: vi.fn(),
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const fetchMock = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async (path) => {
+      if (path === "/api/store/cart/status") return Response.json({
+        ...receipt,
+        groups: [receipt.groups[0]],
+        status: "PAID",
+        deliveryOnly: true,
+        canResend: false,
+      });
+      if (path === "/api/galleries/download") return Response.json(signedDownload);
+      if (path === signedUrl) return new Response("original de teste");
+      throw new Error(path);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(<OrderDelivery />));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(location.hash).toBe("");
+    expect(fetchMock).toHaveBeenCalledWith("/api/store/cart/status", expect.objectContaining({
+      body: JSON.stringify({ downloadToken: token }), cache: "no-store",
+    }));
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("publica-1.jpg");
+    expect(container.innerHTML).not.toContain(signedUrl);
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(0);
   });
 });

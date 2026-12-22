@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import Redis from "ioredis";
 import { Pool } from "pg";
+import { orderDeliveryPath } from "@/application/dtos/cart";
 import type { AvailabilitySource } from "@/application/use-cases/availability/list-monthly-availability.use-case";
 import { DrizzleAvailabilityRepository } from "@/infrastructure/db/repositories/availability.repository";
 import type { AdminAuthorizationPort } from "@/application/ports/admin-authorization.port";
@@ -105,15 +106,15 @@ export function createContainer(env: Env): AppContainer {
     galleries: new DrizzleGalleryRepository(db),
     orders: new DrizzleOrderRepository(db),
     sendOrderRecoveryMail: emailApiKey && emailFrom ? async ({ email, downloadToken, orderId, resend, delivery }) => {
-      const url = new URL("/galeria", env.APP_URL);
-      url.hash = new URLSearchParams({ pedido: downloadToken }).toString();
+      const url = new URL(delivery ? orderDeliveryPath(downloadToken) : "/galeria", env.APP_URL);
+      if (!delivery) url.hash = new URLSearchParams({ pedido: downloadToken }).toString();
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         signal: AbortSignal.timeout(5_000),
         headers: {
           Authorization: `Bearer ${emailApiKey}`,
           "Content-Type": "application/json",
-          ...(!resend ? { "Idempotency-Key": `order-recovery/${orderId}` } : {}),
+          ...(!resend ? { "Idempotency-Key": `${delivery ? "order-delivery" : "order-recovery"}/${orderId}` } : {}),
         },
         body: JSON.stringify({
           from: `Mariana Olivas Fotografias <${emailFrom}>`,

@@ -8,10 +8,11 @@ import type { Order } from "@/domain/entities/order";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
-import { issueOrderDeliveryLink } from "../billing/order-delivery-link";
+import { canDeliverOrder, issueOrderDeliveryLink } from "../billing/order-delivery-link";
 import { canOverrideOrderStatus } from "../billing/payment-webhook-transitions";
 
 const inputSchema = z.object({ orderId: idSchema, transactionId: idSchema });
+const deliveryInputSchema = inputSchema.extend({ action: z.enum(["email", "share"]).default("email") });
 
 interface AdminOrderDetailsDeps {
   unitOfWork: UnitOfWorkPort;
@@ -20,9 +21,8 @@ interface AdminOrderDetailsDeps {
   now?: () => Date;
 }
 
-function canResendDelivery(order: Order, transactionStatus: TransactionStatus, hasMedia: boolean): boolean {
-  return order.isPaid && !order.isDisputed && transactionStatus === TransactionStatus.PAID &&
-    Boolean(order.clientEmail) && hasMedia;
+function canShareDelivery(order: Order, transactionStatus: TransactionStatus, hasMedia: boolean): boolean {
+  return canDeliverOrder(order) && transactionStatus === TransactionStatus.PAID && hasMedia;
 }
 
 /** Consulta detalhes da transação selecionada e reemite o acesso ao comprador registrado. */
@@ -65,34 +65,35 @@ export class AdminOrderDetailsUseCase {
         disputedAt: order.disputedAt?.toISOString() ?? null,
         statusOverride: audit,
         canOverrideStatus: canOverrideOrderStatus(order.status, transaction.status),
-        canResendDelivery: Boolean(this.deps.sendOrderRecoveryMail) &&
-          canResendDelivery(order, transaction.status, media.length > 0),
+        canShareDelivery: canShareDelivery(order, transaction.status, media.length > 0),
+        canResendDelivery: Boolean(this.deps.sendOrderRecoveryMail && order.clientEmail) &&
+          canShareDelivery(order, transaction.status, media.length > 0),
       };
     });
   }
 
-  /** Revalida a liquidação e envia apenas ao e-mail associado ao pedido. */
-  async resend(rawInput: unknown): Promise<void> {
-    const { orderId, transactionId } = inputSchema.parse(rawInput);
+  /** Emite um link sob demanda para compartilhar ou reenviar ao e-mail do pedido. */
+  async deliver(rawInput: unknown): Promise<string | undefined> {
+    const { orderId, transactionId, action } = deliveryInputSchema.parse(rawInput);
     const send = this.deps.sendOrderRecoveryMail;
-    if (!send) throw new BusinessRuleError("E-mail de entrega indisponível para este pedido.");
     const delivery = await this.deps.unitOfWork.run(async (tx) => {
       const order = await tx.orders.findByIdForUpdate(orderId);
       const transaction = await tx.transactions.findById(transactionId);
       if (!order || transaction?.orderId !== order.id) throw new NotFoundError("Pedido");
       const email = order.clientEmail?.value;
       const media = await tx.galleries.findPhotosByIds(order.photoIds);
-      if (!email || !canResendDelivery(order, transaction.status, media.length > 0)) {
-        throw new BusinessRuleError("E-mail de entrega indisponível para este pedido.");
+      if (!canShareDelivery(order, transaction.status, media.length > 0) || (action === "email" && (!email || !send))) {
+        throw new BusinessRuleError("Entrega indisponível para este pedido.");
       }
       const limit = await this.deps.rateLimiter.consume({
-        key: `cart-email:${order.id}`, limit: 3, windowSeconds: 3600,
+        key: action === "email" ? `cart-email:${order.id}` : `order-share:${order.id}`, limit: 3, windowSeconds: 3600,
       });
       if (!limit.allowed) throw new RateLimitExceededError(limit.retryAfterSeconds);
-      const downloadToken = await issueOrderDeliveryLink(tx, order.id, this.deps.now?.() ?? new Date());
+      const downloadToken = await issueOrderDeliveryLink(tx, order, this.deps.now?.() ?? new Date());
       return { email, downloadToken, orderId, resend: true, delivery: true } as const;
     });
-    await send(delivery);
+    if (action === "share") return delivery.downloadToken;
+    if (send && delivery.email) await send({ ...delivery, email: delivery.email });
   }
 }
 

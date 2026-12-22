@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { z } from "zod";
 import type { StatementEntry } from "@/application/dtos/admin";
 import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-order-details.use-case";
 import { Alert } from "../ui/alert";
-import { Button } from "../ui/button";
+import { Button, ButtonLink } from "../ui/button";
 import { assertAdminResponse } from "./admin-http";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
 import { FinancialBadge } from "./financial-badge";
@@ -12,6 +13,7 @@ import { OrderStatusDialog } from "./order-status-dialog";
 import { DISPUTE_STYLE, METHOD_LABELS, ORDER_STATUS_LABELS, ORIGIN_STYLES, STATUS_STYLES, TRANSACTION_STATUS_LABELS, statementCurrency } from "./statement-format";
 
 const ENDPOINT = "/api/admin/orders/details";
+const deliveryResponse = z.object({ path: z.string().regex(/^\/entrega#pedido=[a-f0-9]{64}$/) });
 const dateTime = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
   timeStyle: "short",
@@ -40,6 +42,7 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null);
   const [editing, setEditing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [deliveryLink, setDeliveryLink] = useState("");
   const [revision, setRevision] = useState(0);
   const { orderId, id: transactionId } = entry;
 
@@ -79,22 +82,34 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
     }
   }
 
-  async function resendDelivery() {
-    const fallback = "Não foi possível reenviar o e-mail de entrega.";
+  async function requestDelivery(action: "email" | "share") {
+    const fallback = action === "share" ? "Não foi possível gerar o link de entrega." : "Não foi possível reenviar o e-mail de entrega.";
     setSending(true);
     setFeedback(null);
     try {
       const response = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId, transactionId }),
+        body: JSON.stringify({ orderId, transactionId, action }),
       });
       await assertAdminResponse(response, fallback);
-      setFeedback({ message: "E-mail de entrega reenviado." });
+      if (action === "share") {
+        const { path } = deliveryResponse.parse(await response.json());
+        setDeliveryLink(new URL(path, location.origin).href);
+      } else setFeedback({ message: "E-mail de entrega reenviado." });
     } catch (error) {
       setFeedback({ message: error instanceof Error ? error.message : fallback, error: true });
     } finally {
       setSending(false);
+    }
+  }
+
+  async function copyDelivery() {
+    try {
+      await navigator.clipboard.writeText(deliveryLink);
+      setFeedback({ message: "Link de entrega copiado." });
+    } catch {
+      setFeedback({ message: "Não foi possível copiar o link de entrega.", error: true });
     }
   }
 
@@ -126,10 +141,23 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
               <Button variant="secondary" className="min-h-11" onClick={() => setEditing(true)}>Alterar status</Button>
             )}
             {details?.canResendDelivery && (
-              <Button variant="secondary" className="min-h-11" loading={sending} onClick={() => void resendDelivery()}>
+              <Button variant="secondary" className="min-h-11" disabled={sending} onClick={() => void requestDelivery("email")}>
                 Reenviar e-mail de entrega
               </Button>
             )}
+            {details?.canShareDelivery && (deliveryLink ? (
+              <>
+                <Button variant="secondary" className="min-h-11" onClick={() => void copyDelivery()}>Copiar link de entrega</Button>
+                <ButtonLink variant="secondary" className="min-h-11" target="_blank" rel="noopener noreferrer"
+                  href={`https://wa.me/?text=${encodeURIComponent(`Suas mídias da Mariana Olivas Fotografias estão prontas. Acesse o link de entrega em até sete dias: ${deliveryLink}`)}`}>
+                  Enviar pelo WhatsApp
+                </ButtonLink>
+              </>
+            ) : (
+              <Button variant="secondary" className="min-h-11" disabled={sending} onClick={() => void requestDelivery("share")}>
+                Gerar link de entrega
+              </Button>
+            ))}
           </div>
           {feedback && (feedback.error ? <Alert tone="error">{feedback.message}</Alert> : <p role="status">{feedback.message}</p>)}
         </div>
@@ -140,6 +168,7 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
         onSaved={() => {
           setEditing(false);
           setDetails(null);
+          setDeliveryLink("");
           setLoadError("");
           setRevision((current) => current + 1);
           setFeedback({ message: "Status atualizado." });

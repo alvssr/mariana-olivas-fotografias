@@ -13,6 +13,8 @@ export interface PresignedUploadInput {
 export interface PresignedDownloadInput {
   key: string;
   expiresInSeconds?: number;
+  /** Solicita uma resposta que não pode ficar no cache HTTP. */
+  noStore?: boolean;
 }
 
 /**

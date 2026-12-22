@@ -32,6 +32,7 @@ const deliveryGroupSchema = z.object({
   photoCount: z.number().int().nonnegative(),
   videoCount: z.number().int().nonnegative(),
   publicPhotos: z.array(z.object({ photoId: idSchema, fileName: z.string() })),
+  privateMedia: z.array(idSchema).optional(),
 });
 
 export const cartCheckoutOutputSchema = z.object({
@@ -46,6 +47,11 @@ export const cartCheckoutOutputSchema = z.object({
 });
 
 export const cartOrderInputSchema = z.object({ downloadToken: downloadTokenSchema });
+
+/** Mantém o comprovante fora da URL enviada ao servidor e dos cabeçalhos Referer. */
+export function orderDeliveryPath(downloadToken: string): string {
+  return `/entrega#${new URLSearchParams({ pedido: downloadToken })}`;
+}
 const cartReceiptSchema = cartCheckoutOutputSchema.extend({
   status: z.enum(["PENDING", "PAID", "UNAVAILABLE"]),
   canResend: z.boolean(),

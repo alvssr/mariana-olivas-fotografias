@@ -29,6 +29,7 @@ import {
   type PageSize,
 } from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
+import { saveOriginal } from "./save-original";
 
 type Phase =
   | "locked"
@@ -72,38 +73,6 @@ function isAcquired(item: GalleryDetailsPhoto) {
 
 function isSelectable(item: GalleryDetailsPhoto) {
   return !item.reserved && !isAcquired(item);
-}
-
-const DOWNLOADED_STORAGE_PREFIX = "mo-gallery-downloaded:";
-
-/** IDs de mídias efetivamente baixadas pelo cliente, persistidos por álbum. */
-function readDownloadedMediaIds(galleryId: string): Set<string> {
-  if (typeof window === "undefined") return new Set();
-  try {
-    const raw = window.localStorage.getItem(
-      `${DOWNLOADED_STORAGE_PREFIX}${galleryId}`,
-    );
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return new Set(
-      Array.isArray(parsed)
-        ? parsed.filter((value): value is string => typeof value === "string")
-        : [],
-    );
-  } catch {
-    return new Set();
-  }
-}
-
-function persistDownloadedMediaIds(galleryId: string, ids: Set<string>): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      `${DOWNLOADED_STORAGE_PREFIX}${galleryId}`,
-      JSON.stringify([...ids]),
-    );
-  } catch {
-    // Navegador sem armazenamento disponível: mantém apenas em memória.
-  }
 }
 
 function HeartIcon({ filled }: { filled: boolean }) {
@@ -242,8 +211,10 @@ export function PrivateGallery({
         setPinError(null);
         setRateLimitSeconds(null);
         selectionAnchor.current = null;
-        if (!options.keepSelection) setPage(1);
-        setDownloadedIds(readDownloadedMediaIds(data.galleryId));
+        if (!options.keepSelection) {
+          setPage(1);
+          setDownloadedIds(new Set());
+        }
         setSelectedIds(current => new Set(
           options.keepSelection
             ? data.items.filter(item => isSelectable(item) && current.has(item.photoId))
@@ -456,27 +427,12 @@ export function PrivateGallery({
     const body: unknown = await response.json();
     if (!response.ok) throw new Error(toErrorMessage(body, "Download indisponível."));
     const { url } = requestOriginalDownloadOutputSchema.parse(body);
-    const file = await fetch(url, { cache: "no-store", credentials: "omit" });
-    if (!file.ok) throw new Error("Falha ao baixar o original.");
-    const objectUrl = URL.createObjectURL(await file.blob());
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = photo.fileName;
-    try {
-      link.click();
-    } finally {
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    }
+    await saveOriginal(url, photo.fileName);
   }
 
   function markDownloaded(photoIds: string[]) {
     if (photoIds.length === 0) return;
-    setDownloadedIds(current => {
-      const next = new Set(current);
-      for (const id of photoIds) next.add(id);
-      persistDownloadedMediaIds(galleryId, next);
-      return next;
-    });
+    setDownloadedIds(current => new Set([...current, ...photoIds]));
   }
 
   async function handleDownload(photos: GalleryDetailsPhoto[], batch = false) {

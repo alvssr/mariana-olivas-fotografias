@@ -4,23 +4,24 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEven
 import { z } from "zod";
 import { cartCheckoutInputSchema, cartCheckoutOutputSchema, cartOrderOutputSchema, type CartOrderOutput } from "@/application/dtos/cart";
 import { downloadTokenSchema } from "@/application/dtos/common";
-import { requestOriginalDownloadOutputSchema } from "@/application/dtos/galleries";
 import { estimateAlbum, type CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 import { Alert } from "../ui/alert";
 import { Button, ButtonLink } from "../ui/button";
 import { Input } from "../ui/input";
 import { PhoneInput } from "../ui/phone-input";
 import { CartSummary, CartTotals, CartTrust, sumCartTotals } from "./cart-summary";
+import { OrderDownloads } from "./order-downloads";
 
-const SAVED_ORDERS = "mo-album-orders";
-const savedOrdersSchema = z.array(downloadTokenSchema);
+const TRACKED_ORDER = "mo-current-order";
 const POLL_INTERVAL_MS = 5_000;
 const MAX_STATUS_ERRORS = 3;
 const responseError = z.object({ message: z.string(), error: z.string().optional() });
 
-function storeOrders(orders: string[]) {
+/** Conserva só o comprovante do checkout em andamento, na aba atual. */
+function trackOrder(token: string | null) {
   try {
-    localStorage.setItem(SAVED_ORDERS, JSON.stringify(orders));
+    if (token) sessionStorage.setItem(TRACKED_ORDER, token);
+    else sessionStorage.removeItem(TRACKED_ORDER);
   } catch {
     // O comprovante continua disponível enquanto esta página estiver aberta.
   }
@@ -54,7 +55,7 @@ export function CartCheckout({
   emailAvailable: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [orders, setOrders] = useState<string[]>([]);
+  const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<CartOrderOutput | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"PIX" | "CREDIT_CARD">("PIX");
@@ -63,7 +64,8 @@ export function CartCheckout({
   const [clientEmail, setClientEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
-  const [download, setDownload] = useState<{ token: string; photoId: string; url: string } | null>(null);
+  const [checkoutPins, setCheckoutPins] = useState<ReadonlyMap<string, string>>(new Map());
+  const autoDownloads = useRef(new Set<string>());
   const attempt = useRef<{ downloadToken: string; request: string; uncertain: boolean } | null>(null);
   const statusRequest = useRef(0);
   const manualRequest = useRef(false);
@@ -76,29 +78,36 @@ export function CartCheckout({
 
   useEffect(() => {
     function restore() {
-      let stored: string[] = [];
-      try {
-        stored = savedOrdersSchema.catch([]).parse(JSON.parse(localStorage.getItem(SAVED_ORDERS) ?? "[]"));
-      } catch { /* Armazenamento indisponível. */ }
       const emailed = downloadTokenSchema.safeParse(new URLSearchParams(location.hash.slice(1)).get("pedido"));
       if (emailed.success) {
-        stored = [emailed.data, ...stored.filter((entry) => entry !== emailed.data)];
-        storeOrders(stored);
         history.replaceState(history.state, "", location.pathname + location.search);
         if (emailed.data !== activeOrderToken()) {
           statusRequest.current += 1;
           setToken(emailed.data);
           setReceipt(null);
           setPolling(true);
-          setDownload(null);
+          setCheckoutPins(new Map());
           setFeedback(null);
         }
         setViewSavedOrder(true);
         openFromEmail();
       }
-      setOrders(stored);
     }
-    const restoreTimer = setTimeout(restore, 0);
+    const restoreTimer = setTimeout(() => {
+      try {
+        localStorage.removeItem("mo-album-orders");
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith("mo-gallery-downloaded:")) localStorage.removeItem(key);
+        }
+      } catch { /* Armazenamento indisponível. */ }
+      try {
+        for (const key of Object.keys(sessionStorage)) {
+          if (key.startsWith("album-download:")) sessionStorage.removeItem(key);
+        }
+        setTrackedOrder(downloadTokenSchema.safeParse(sessionStorage.getItem(TRACKED_ORDER)).data ?? null);
+      } catch { /* Armazenamento indisponível. */ }
+      restore();
+    }, 0);
     window.addEventListener("hashchange", restore);
     return () => {
       clearTimeout(restoreTimer);
@@ -115,6 +124,10 @@ export function CartCheckout({
   useEffect(() => {
     if (receipt) statusCallback(receipt);
   }, [receipt]);
+
+  useEffect(() => {
+    if (receipt && receipt.status !== "PENDING" && token === trackedOrder) trackOrder(null);
+  }, [receipt, token, trackedOrder]);
 
   const refresh = useCallback(async (orderToken: string, manual = false, resend = false) => {
     const request = ++statusRequest.current;
@@ -158,21 +171,14 @@ export function CartCheckout({
     };
   }, [token, pending, polling, refresh]);
 
-  function rememberOrder(orderToken: string) {
-    const updated = [orderToken, ...orders.filter((entry) => entry !== orderToken)];
-    storeOrders(updated);
-    setOrders(updated);
-    return updated;
-  }
-
-  function selectOrder(orderToken: string | null) {
+  function selectOrder(orderToken: string) {
     statusRequest.current += 1;
     setToken(orderToken);
     setReceipt(null);
-    setDownload(null);
+    setCheckoutPins(new Map());
     setFeedback(null);
-    setPolling(!!orderToken);
-    setViewSavedOrder(!!orderToken);
+    setPolling(true);
+    setViewSavedOrder(true);
   }
 
   async function checkout(event: FormEvent<HTMLFormElement>) {
@@ -199,7 +205,8 @@ export function CartCheckout({
       return;
     }
     attempt.current = { downloadToken: candidate, request, uncertain: true };
-    const updatedOrders = rememberOrder(candidate);
+    trackOrder(candidate);
+    setTrackedOrder(candidate);
     setBusy(true);
     setFeedback(null);
     try {
@@ -212,15 +219,15 @@ export function CartCheckout({
       }
       const result = cartCheckoutOutputSchema.parse(payload);
       selectOrder(candidate);
+      setCheckoutPins(new Map(groups.flatMap((group) => group.kind === "PRIVATE_EXTRA" ? [[group.albumId, group.pin]] : [])));
       setReceipt({ ...result, status: "PENDING", canResend: false });
       attempt.current = null;
       setCpfCnpj("");
       onPurchase(groups);
     } catch (error) {
       if (!attempt.current?.uncertain) {
-        const remaining = updatedOrders.filter((entry) => entry !== candidate);
-        storeOrders(remaining);
-        setOrders(remaining);
+        trackOrder(null);
+        setTrackedOrder(null);
       }
       setFeedback({
         message: attempt.current?.uncertain
@@ -230,18 +237,6 @@ export function CartCheckout({
       });
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function prepareDownload(albumId: string, photoId: string) {
-    if (!token) return;
-    setFeedback(null);
-    try {
-      const { response, payload } = await post("/api/galleries/download", { galleryId: albumId, photoId, downloadToken: token });
-      if (!response.ok) throw new Error(responseError.safeParse(payload).data?.message ?? "Download indisponível.");
-      setDownload({ token, photoId, url: requestOriginalDownloadOutputSchema.parse(payload).url });
-    } catch (error) {
-      setFeedback({ message: error instanceof Error ? error.message : "Download indisponível.", error: true });
     }
   }
 
@@ -276,45 +271,31 @@ export function CartCheckout({
           <Button variant="ghost" size="sm" onClick={closeCart} aria-label="Fechar carrinho">Fechar</Button>
         </header>
         <CartTrust emailAvailable={emailAvailable} />
-        {orders.length > 0 ? (
-          <label className="flex flex-col gap-1 text-body-sm">
-            Pedidos salvos neste navegador
-            <select className="min-h-11 rounded-sm border border-border bg-surface px-3" value={showReceipt ? token ?? "" : ""}
-              disabled={busy} onChange={(event) => {
-                const selection = event.target.value;
-                if (!selection) setViewSavedOrder(false);
-                else if (selection === token) setViewSavedOrder(true);
-                else selectOrder(selection);
-              }}>
-              <option value="">{groups.length ? "Seleção atual" : "Selecione um pedido"}</option>
-              {orders.map((entry, index) => (
-                <option key={entry} value={entry}>{index === 0 ? "Pedido mais recente" : `Pedido anterior ${index}`}</option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        {!showReceipt && (trackedOrder || token) && (
+          <Button variant="secondary" disabled={busy} onClick={() => {
+            if (trackedOrder && trackedOrder !== token) selectOrder(trackedOrder);
+            else setViewSavedOrder(true);
+          }}>Acompanhar pedido recente</Button>
+        )}
+        {showReceipt && groups.length > 0 && (
+          <Button variant="ghost" onClick={() => setViewSavedOrder(false)}>Voltar à seleção atual</Button>
+        )}
         {showReceipt ? receipt ? <section className="flex flex-col gap-3" aria-label="Resumo do pedido">
           <p className="font-semibold" role="status">
             {receipt.status === "PAID" ? "Pagamento confirmado. Downloads liberados."
               : receipt.status === "PENDING" ? "Aguardando confirmação automática do pagamento."
               : "O pedido está indisponível para download."}
           </p>
-          {receipt.groups.map((group) => <div className="space-y-2" key={group.albumId}>
+          {receipt.status === "PAID" && token ? (
+            <OrderDownloads key={token} groups={receipt.groups} token={token} initialPins={checkoutPins} autoDownload={() => {
+              if (autoDownloads.current.has(token)) return false;
+              autoDownloads.current.add(token);
+              return true;
+            }} />
+          ) : receipt.groups.map((group) => <div className="space-y-2" key={group.albumId}>
             <h3 className="font-semibold">{group.title}</h3>
             <p className="text-body-sm">{group.photoCount} foto(s) · {group.videoCount} vídeo(s)</p>
             {"totalCents" in group && <CartTotals {...group} />}
-            {group.publicPhotos.map((photo) => (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-body-sm" key={photo.photoId}>
-                <span>{photo.fileName}</span>
-                {receipt.status === "PAID" ? download?.token === token && download?.photoId === photo.photoId
-                  ? <ButtonLink href={download.url} target="_blank" rel="noopener noreferrer" size="sm">Baixar original</ButtonLink>
-                  : <Button variant="secondary" size="sm" onClick={() => void prepareDownload(group.albumId, photo.photoId)}>Solicitar original</Button>
-                  : null}
-              </div>
-            ))}
-            {receipt.status === "PAID" && group.kind === "PRIVATE_EXTRA" ? (
-              <ButtonLink href={`/galeria/${encodeURIComponent(group.albumId)}`} variant="secondary" size="sm">Acessar com PIN para baixar</ButtonLink>
-            ) : null}
           </div>)}
           {!receipt.deliveryOnly && <CartTotals {...sumCartTotals(receipt.groups)} />}
           {!receipt.deliveryOnly && receipt.status === "PENDING" && receipt.checkoutUrl ? (
@@ -338,7 +319,7 @@ export function CartCheckout({
             <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
             <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
               value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
-            {emailAvailable ? <Input name="cartEmail" label="E-mail para recuperar o pedido (opcional)" type="email"
+            {emailAvailable ? <Input name="cartEmail" label="E-mail para receber os arquivos" type="email" required
               autoComplete="email" value={clientEmail} onChange={(event) => setClientEmail(event.target.value)} /> : null}
             <Button type="submit" loading={busy}>Gerar cobrança no Asaas</Button>
           </form>
