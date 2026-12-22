@@ -134,7 +134,7 @@ async function HomeMain() {
             <div className="grid grid-cols-3 gap-4 border-t border-border pt-5">
               {STUDIO_STATS.map((stat) => (
                 <div key={stat.label} className="flex flex-col gap-1">
-                  <span className="font-display text-headline-md text-primary tabular-nums">
+                  <span className="font-sans text-headline-md text-primary tabular-nums lining-nums">
                     {stat.value}
                   </span>
                   <span className="font-body text-body-sm text-on-surface-muted">
