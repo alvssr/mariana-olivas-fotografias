@@ -23,7 +23,7 @@ import { Money } from "@/domain/value-objects/money";
 import { albumDeliveryDeadline } from "@/domain/services/album-delivery";
 import { loadSelection, type FinalizeSelectionCheckoutDeps } from "../galleries/finalize-selection-checkout.use-case";
 import { UnlockGalleryByPinUseCase, type UnlockGalleryByPinDeps } from "../galleries/unlock-gallery-by-pin.use-case";
-import { isFinishedRecord, type StoredCheckout } from "./checkout-contracts";
+import { isCheckoutRecord, type StoredCheckout } from "./checkout-contracts";
 import { fingerprint } from "./checkout-fingerprint";
 import { canDeliverOrder, findOrderByDeliveryLink, issueOrderDeliveryLink } from "./order-delivery-link";
 import { runCheckout } from "./run-checkout";
@@ -159,9 +159,9 @@ export class CartCheckoutUseCase {
     const key = await fingerprint([downloadToken]);
     const result = await this.deps.unitOfWork.run(async (tx) => {
       const record = await tx.idempotency.get<StoredCheckout<CartCheckoutOutput>>(SCOPE, key);
-      if (!isFinishedRecord(record)) {
+      const now = this.deps.now?.() ?? new Date();
+      if (!isCheckoutRecord(record)) {
         if (resend) throw new NotFoundError("Pedido");
-        const now = this.deps.now?.() ?? new Date();
         const link = await findOrderByDeliveryLink(tx, downloadToken, now);
         if (!link) throw new NotFoundError("Pedido");
         return { delivery: deliveryReceiptSchema.parse({
@@ -169,10 +169,12 @@ export class CartCheckoutUseCase {
           groups: await this.deliveryGroups(tx, link.order, now),
         }) };
       }
+      const receipt = record.state === "finished" ? record.output : { ...record.details, duplicate: false };
+      const orderId = record.state === "finished" ? receipt.orderId : record.orderId;
       const order = await tx.orders.findByDownloadToken(downloadToken);
-      if (!order || order.id !== record.output.orderId) throw new NotFoundError("Pedido");
-      const groups = canDeliverOrder(order) ? await this.deliveryGroups(tx, order, this.deps.now?.() ?? new Date()) : [];
-      return { order, receipt: record.output, groups };
+      if (!order || order.id !== orderId || order.id !== receipt.orderId) throw new NotFoundError("Pedido");
+      const groups = canDeliverOrder(order) ? await this.deliveryGroups(tx, order, now) : [];
+      return { order, receipt, groups };
     });
     if (result.delivery) return result.delivery;
     const { order, receipt } = result;

@@ -96,6 +96,8 @@ function HeartIcon({ filled }: { filled: boolean }) {
 export function PrivateGallery({
   galleryId: initialGalleryId,
   initialEventName,
+  initialPin,
+  standalone = false,
   onClose,
   onOpened,
   onAddToCart,
@@ -103,19 +105,26 @@ export function PrivateGallery({
 }: {
   galleryId?: string;
   initialEventName?: string;
+  /** PIN já validado; quando presente, a galeria carrega sem pedir o PIN novamente. */
+  initialPin?: string;
+  /** Remove o deslocamento do cabeçalho fixo quando a página não usa o Header global. */
+  standalone?: boolean;
   onClose?: () => void;
   onOpened?: () => void;
   onAddToCart: (group: CartAlbum) => void;
   cartOrder?: CartOrderOutput | null;
 }) {
   const router = useRouter();
+  const hasInitialAccess = Boolean(initialGalleryId && initialPin);
   const [galleryId, setGalleryId] = useState(initialGalleryId ?? "");
   const [eventName, setEventName] = useState(initialEventName ?? "");
-  const [phase, setPhase] = useState<Phase>("locked");
+  const [phase, setPhase] = useState<Phase>(hasInitialAccess ? "loading" : "locked");
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const [rateLimitSeconds, setRateLimitSeconds] = useState<number | null>(null);
-  const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
+  const [unlockedPin, setUnlockedPin] = useState<string | null>(
+    hasInitialAccess ? initialPin ?? null : null,
+  );
   const [gallery, setGallery] = useState<GetGalleryDetailsOutput | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -136,6 +145,7 @@ export function PrivateGallery({
   const selectionAnchor = useRef<string | null>(null);
   const [batchDownloading, setBatchDownloading] = useState(false);
   const loadRequestRef = useRef(0);
+  const initialLoadRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const showAccessDialog = phase === "locked" || phase === "unlocking";
@@ -227,6 +237,12 @@ export function PrivateGallery({
     },
     [galleryId],
   );
+
+  useEffect(() => {
+    if (!initialGalleryId || !initialPin || initialLoadRef.current) return;
+    initialLoadRef.current = true;
+    void loadGallery(initialPin, { keepSelection: false, openedGalleryId: initialGalleryId });
+  }, [initialGalleryId, initialPin, loadGallery]);
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -584,7 +600,7 @@ export function PrivateGallery({
 
   return (
     <>
-      <header className="sticky top-20 z-20 border-b border-border bg-surface">
+      <header className={cn("sticky z-20 border-b border-border bg-surface", standalone ? "top-0" : "top-20")}>
         <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-5 py-3.5 md:px-8 lg:flex-row lg:items-center lg:justify-between lg:px-12">
           <div className="flex flex-col">
             <span className="font-headline text-headline-sm text-on-surface">

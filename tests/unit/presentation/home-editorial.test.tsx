@@ -86,7 +86,7 @@ it("preserva foco, zoom e modo de ajuste da imagem", () => {
     objectFit: "cover", objectPosition: "32% 70%",
     transformOrigin: "32% 70%", transform: "scale(1.25)",
   });
-  expect(siteImageStyle(DEFAULT_SITE_IMAGE_FRAMING.hero).objectFit).toBe("contain");
+  expect(siteImageStyle(DEFAULT_SITE_IMAGE_FRAMING.hero).objectFit).toBe("cover");
   expect(siteImageStyle(DEFAULT_SITE_IMAGE_FRAMING.about).objectFit).toBe("cover");
 });
 

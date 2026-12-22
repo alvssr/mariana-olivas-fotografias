@@ -8,7 +8,7 @@ export const ORIGIN_LABELS: Record<OrderType, string> = {
 };
 
 export const ORIGIN_COLORS: Record<OrderType, string> = {
-  PACKAGE: "var(--color-primary)",
+  PACKAGE: "var(--color-finance-pine)",
   EXTRA_PHOTOS: "var(--color-finance-upsell)",
   ALBUM: "var(--color-finance-album)",
 };

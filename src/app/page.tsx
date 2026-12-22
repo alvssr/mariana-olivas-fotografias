@@ -51,7 +51,7 @@ async function HomeMain() {
   return (
     <>
       <section className="border-b border-border bg-surface">
-        <div className="mx-auto grid max-w-[1320px] grid-cols-1 items-stretch lg:grid-cols-12">
+        <div className="mx-auto grid max-w-[1320px] grid-cols-1 items-stretch lg:min-h-[calc(100svh_-_5rem)] lg:grid-cols-12">
           <div className="flex flex-col justify-center gap-8 px-5 py-section-sm md:px-8 lg:col-span-5 lg:px-12 lg:py-section-lg">
             <div className="flex flex-col gap-6">
               <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
@@ -74,8 +74,8 @@ async function HomeMain() {
             </div>
           </div>
 
-          <div className="border-t border-border bg-surface-subtle lg:col-span-7 lg:border-l lg:border-t-0">
-            <div className={`relative overflow-hidden ${SITE_IMAGE_ASPECT.hero}`}>
+          <div className="relative border-t border-border bg-surface-subtle lg:col-span-7 lg:border-l lg:border-t-0">
+            <div className={`relative overflow-hidden ${SITE_IMAGE_ASPECT.hero} lg:absolute lg:inset-0 lg:aspect-auto`}>
               <Image
                 src={content.hero.imageUrl}
                 alt={content.hero.imageAlt}
@@ -98,7 +98,7 @@ async function HomeMain() {
 
       <section
         id="sobre"
-        className="border-b border-border bg-background py-section-sm lg:py-section-lg"
+        className="scroll-mt-24 border-b border-border bg-background py-section-sm lg:py-section-lg"
       >
         <div className="mx-auto grid max-w-[1320px] grid-cols-1 items-center gap-8 px-5 md:px-8 lg:grid-cols-12 lg:px-12">
           <div className={`relative overflow-hidden rounded-sm bg-surface-subtle outline outline-border lg:col-span-5 ${SITE_IMAGE_ASPECT.about}`}>

@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  faArrowsRotate,
+  faCommentDots,
+  faCopy,
+  faEnvelope,
+  faLink,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 import type { StatementEntry } from "@/application/dtos/admin";
@@ -7,6 +15,7 @@ import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-orde
 import { Alert } from "../ui/alert";
 import { Button, ButtonLink } from "../ui/button";
 import { assertAdminResponse } from "./admin-http";
+import { AdminIcon } from "./admin-icon";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
 import { FinancialBadge } from "./financial-badge";
 import { OrderStatusDialog } from "./order-status-dialog";
@@ -130,31 +139,46 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
         <div className="flex flex-col gap-gutter-md wrap-anywhere p-gutter-lg font-body text-body-md">
           <header className="flex items-start justify-between gap-3">
             <h2 id={titleId} className="font-headline text-headline-md">Detalhes do pedido</h2>
-            <Button ref={closeButton} variant="secondary" className="min-h-11" onClick={onClose}>Fechar</Button>
+            <Button ref={closeButton} variant="secondary" className="min-h-11" onClick={onClose}>
+              <AdminIcon icon={faXmark} className="shrink-0" />
+              Fechar
+            </Button>
           </header>
           {details ? <OrderDetailsContent details={details} /> : loadError ? (
             <Alert tone="error">{loadError}</Alert>
           ) : <p role="status">Carregando detalhes do pedido…</p>}
           <div className="flex flex-wrap gap-gutter-sm border-t border-border pt-gutter-md">
-            <Button variant="secondary" className="min-h-11" onClick={() => void copyId()}>Copiar ID</Button>
+            <Button variant="secondary" className="min-h-11" onClick={() => void copyId()}>
+              <AdminIcon icon={faCopy} className="shrink-0" />
+              Copiar ID
+            </Button>
             {details?.canOverrideStatus && (
-              <Button variant="secondary" className="min-h-11" onClick={() => setEditing(true)}>Alterar status</Button>
+              <Button variant="secondary" className="min-h-11" onClick={() => setEditing(true)}>
+                <AdminIcon icon={faArrowsRotate} className="shrink-0" />
+                Alterar status
+              </Button>
             )}
             {details?.canResendDelivery && (
               <Button variant="secondary" className="min-h-11" disabled={sending} onClick={() => void requestDelivery("email")}>
+                <AdminIcon icon={faEnvelope} className="shrink-0" />
                 Reenviar e-mail de entrega
               </Button>
             )}
             {details?.canShareDelivery && (deliveryLink ? (
               <>
-                <Button variant="secondary" className="min-h-11" onClick={() => void copyDelivery()}>Copiar link de entrega</Button>
+                <Button variant="secondary" className="min-h-11" onClick={() => void copyDelivery()}>
+                  <AdminIcon icon={faCopy} className="shrink-0" />
+                  Copiar link de entrega
+                </Button>
                 <ButtonLink variant="secondary" className="min-h-11" target="_blank" rel="noopener noreferrer"
                   href={`https://wa.me/?text=${encodeURIComponent(`Suas mídias da Mariana Olivas Fotografias estão prontas. Acesse o link de entrega em até sete dias: ${deliveryLink}`)}`}>
+                  <AdminIcon icon={faCommentDots} className="shrink-0" />
                   Enviar pelo WhatsApp
                 </ButtonLink>
               </>
             ) : (
               <Button variant="secondary" className="min-h-11" disabled={sending} onClick={() => void requestDelivery("share")}>
+                <AdminIcon icon={faLink} className="shrink-0" />
                 Gerar link de entrega
               </Button>
             ))}

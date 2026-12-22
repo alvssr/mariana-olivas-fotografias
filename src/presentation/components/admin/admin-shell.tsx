@@ -1,18 +1,28 @@
 "use client";
 
+import {
+  faBars,
+  faCamera,
+  faImages,
+  faPenToSquare,
+  faStar,
+  faTableColumns,
+  faWallet,
+} from "@fortawesome/free-solid-svg-icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { cn } from "../ui/cn";
+import { AdminIcon } from "./admin-icon";
 import { AdminLogoutButton } from "./admin-logout-button";
 
 const NAV_ITEMS = [
-  { href: "/admin", label: "Dashboard Financeiro" },
-  { href: "/admin/crm", label: "CRM de Orçamentos" },
-  { href: "/admin/galerias", label: "Gestão de Galerias" },
-  { href: "/admin/portfolio", label: "Portfólio" },
-  { href: "/admin/depoimentos", label: "Depoimentos" },
-  { href: "/admin/conteudo", label: "Sobre e Hero" },
+  { href: "/admin", label: "Dashboard Financeiro", icon: faWallet },
+  { href: "/admin/crm", label: "CRM de Orçamentos", icon: faTableColumns },
+  { href: "/admin/galerias", label: "Gestão de Galerias", icon: faImages },
+  { href: "/admin/portfolio", label: "Portfólio", icon: faCamera },
+  { href: "/admin/depoimentos", label: "Depoimentos", icon: faStar },
+  { href: "/admin/conteudo", label: "Sobre e Hero", icon: faPenToSquare },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
@@ -38,13 +48,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                 : "border-transparent text-on-surface-muted hover:bg-soft-highlight hover:text-on-soft-highlight",
             )}
           >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full",
-                active ? "bg-primary" : "bg-border",
-              )}
-            />
+            <AdminIcon icon={item.icon} className="shrink-0 text-base" />
             <span>{item.label}</span>
           </Link>
         );
@@ -109,9 +113,7 @@ export function AdminShell({
               aria-expanded={drawerOpen}
               className="inline-flex h-11 w-11 items-center justify-center rounded-sm border border-border text-on-surface hover:bg-soft-highlight lg:hidden"
             >
-              <span aria-hidden="true" className="text-title-lg leading-none">
-                ☰
-              </span>
+              <AdminIcon icon={faBars} />
             </button>
             <div>
               <h1 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">

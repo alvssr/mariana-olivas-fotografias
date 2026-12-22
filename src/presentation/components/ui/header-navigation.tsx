@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { label: "Depoimentos", href: "/#depoimentos" },
   { label: "Sobre", href: "/#sobre" },
   { label: "Galeria", href: "/galeria" },
+  { label: "Galeria privada", href: "/galeria-privada" },
 ] as const;
 
 function MenuIcon() {
@@ -53,7 +54,8 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
 
   const isActive = (href: string) =>
     (href === "/portfolio" && pathname.startsWith("/portfolio")) ||
-    (href === "/galeria" && pathname.startsWith("/galeria"));
+    (href === "/galeria" && (pathname === "/galeria" || pathname.startsWith("/galeria/"))) ||
+    (href === "/galeria-privada" && pathname.startsWith("/galeria-privada"));
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface">
@@ -66,7 +68,7 @@ export function HeaderNavigation({ studioName }: { studioName: ReactNode }) {
         </Link>
 
         <nav
-          className="hidden items-center gap-8 lg:flex"
+          className="hidden items-center gap-5 lg:flex xl:gap-8"
           aria-label="Navegação principal"
         >
           {NAV_ITEMS.map((item) => (

@@ -1,10 +1,12 @@
 "use client";
 
+import { faDownload } from "@fortawesome/free-solid-svg-icons";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FinancialDashboard, StatementEntry } from "@/application/dtos/admin";
 import { OrderType } from "@/domain/enums/order-type";
 import { Alert } from "../ui/alert";
+import { AdminIcon } from "./admin-icon";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
 import { FinancialBadge } from "./financial-badge";
 import { OrderDetailsDialog } from "./order-details-dialog";
@@ -138,6 +140,7 @@ export function FinancialStatement({
             href={csvHref}
             className="inline-flex min-h-11 items-center gap-2 rounded-sm border border-border bg-surface px-gutter-md py-2.5 font-label text-label-md text-primary transition-colors duration-state-change hover:border-primary hover:bg-soft-highlight"
           >
+            <AdminIcon icon={faDownload} className="shrink-0" />
             <span>Exportar CSV</span>
           </a>
         </div>

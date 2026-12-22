@@ -7,7 +7,7 @@ import { PublicStore } from "@/presentation/components/store/public-store";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe("entrada genérica de álbum privado na vitrine", () => {
+describe("separação entre listagem pública e álbuns privados", () => {
   let container: HTMLDivElement;
   let root: Root;
   const fetchAlbums = vi.fn(async () => Response.json({ items: [], hasPublishedPrivateAlbums: true }));
@@ -30,25 +30,13 @@ describe("entrada genérica de álbum privado na vitrine", () => {
     vi.unstubAllGlobals();
   });
 
-  it("abre o PIN por nome/código sem expor metadados nem capas privadas", async () => {
-    expect(container.textContent).toContain("Álbum privado");
-    expect(container.querySelectorAll("img, video")).toHaveLength(0);
-
-    const access = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Acessar com PIN",
-    )!;
-    await act(async () => access.click());
-
-    expect(container.querySelector('dialog input[name="eventName"]')).not.toBeNull();
-    expect(container.querySelector('dialog input[name="pin"]')).not.toBeNull();
-    expect(fetchAlbums).toHaveBeenCalledExactlyOnceWith("/api/store/galleries", expect.anything());
-  });
-
-  it("só exibe o card quando há pelo menos um álbum privado publicado", async () => {
-    fetchAlbums.mockResolvedValueOnce(Response.json({ items: [], hasPublishedPrivateAlbums: false }));
-    await act(async () => root.render(<PublicStore key="sem-privados" />));
+  it("não mistura álbuns privados nem card de PIN na vitrine pública", async () => {
     expect(container.textContent).not.toContain("Álbum privado");
     expect(container.textContent).not.toContain("Acessar com PIN");
+    expect(container.textContent).toContain("Nenhum álbum público está disponível no momento.");
+    expect(container.querySelector('input[name="eventName"], input[name="pin"]')).toBeNull();
+    expect(container.querySelectorAll("img, video")).toHaveLength(0);
+    expect(fetchAlbums).toHaveBeenCalledExactlyOnceWith("/api/store/galleries", expect.anything());
   });
 });
 

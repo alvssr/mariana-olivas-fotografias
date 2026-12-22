@@ -10,13 +10,13 @@ const DRAG_SPACE_EPSILON = 0.01;
 export const CENTER_IMAGE = { focusX: 50, focusY: 50, zoom: IMAGE_ZOOM_RANGE.min };
 
 export const DEFAULT_SITE_IMAGE_FRAMING: Record<SiteImageSection, SiteImageFraming> = {
-  hero: { ...CENTER_IMAGE, fitMode: "contain" },
+  hero: { ...CENTER_IMAGE, fitMode: "cover" },
   about: { ...CENTER_IMAGE, fitMode: "cover" },
 };
 
 export const SITE_IMAGE_ASPECT: Record<SiteImageSection, string> = {
-  // Match the Hero's seven-column desktop frame and full-width mobile frame.
-  hero: "aspect-[tan(atan2(100vw,clamp(23rem,55svh,36rem)))] lg:aspect-[tan(atan2(calc(min(100vw,1320px)*7/12),clamp(38rem,80svh,54rem)))]",
+  // Match the Hero's full-bleed desktop frame (viewport minus header) and mobile frame.
+  hero: "aspect-[tan(atan2(100vw,clamp(23rem,55svh,36rem)))] lg:aspect-[tan(atan2(calc(min(100vw,1320px)*7/12),calc(100svh_-_5rem)))]",
   about: "aspect-[4/5]",
 };
 

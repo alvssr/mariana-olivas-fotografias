@@ -12,7 +12,6 @@ import {
 } from "@/application/dtos/public-store";
 import { searchAlbumsByEventName } from "@/application/use-cases/galleries/search-albums";
 import type { CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
-import { GalleryLookup } from "../gallery/gallery-lookup";
 import { PrivateGallery } from "../gallery/private-gallery";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -56,7 +55,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
 } = {}) {
   const [phase, setPhase] = useState<AlbumsPhase>("loading");
   const [albums, setAlbums] = useState<ListPublicGalleriesOutput["items"]>([]);
-  const [hasPublishedPrivateAlbums, setHasPublishedPrivateAlbums] = useState(false);
   const [emailAvailable, setEmailAvailable] = useState(false);
   const [albumsError, setAlbumsError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -64,7 +62,7 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
   const [privateAlbumPhase, setPrivateAlbumPhase] = useState<
     "locked" | "open" | null
   >(initialPrivateAlbumId ? "locked" : null);
-  const [privateAlbumId, setPrivateAlbumId] = useState(initialPrivateAlbumId);
+  const privateAlbumId = initialPrivateAlbumId;
 
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PublicGalleryPhoto[]>([]);
@@ -158,7 +156,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
         }
         if (!active) return;
         setAlbums(parsed.data.items);
-        setHasPublishedPrivateAlbums(parsed.data.hasPublishedPrivateAlbums);
         setEmailAvailable(parsed.data.orderEmailAvailable);
         setPhase("ready");
         const initialAlbum = parsed.data.items.find(({ galleryId }) => galleryId === initialAlbumId);
@@ -294,7 +291,7 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <p className="font-body text-body-sm text-on-surface-muted">
-              Veja as prévias dos eventos públicos{hasPublishedPrivateAlbums ? " ou abra seu álbum privado com PIN" : ""}.
+              Veja as prévias dos eventos públicos.
             </p>
             <Button variant="secondary" onClick={() => setCartOpen(true)}>Carrinho e pedidos ({cartSize})</Button>
           </div>
@@ -332,10 +329,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
 
         {!selectedAlbumId ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {hasPublishedPrivateAlbums ? <GalleryLookup onOpen={() => {
-              setPrivateAlbumId(undefined);
-              setPrivateAlbumPhase("locked");
-            }} /> : null}
             {phase === "ready" && filteredAlbums.length === 0 ? (
               <Card className="flex flex-col items-start gap-3 p-6">
                 <p className="font-body text-body-md text-on-surface-muted">

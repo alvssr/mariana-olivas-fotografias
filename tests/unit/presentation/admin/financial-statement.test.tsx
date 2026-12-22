@@ -2,15 +2,19 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { StatementEntry } from "@/application/dtos/admin";
+import type { FinancialDashboard, StatementEntry } from "@/application/dtos/admin";
 import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-order-details.use-case";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { FinancialDashboardView } from "@/presentation/components/admin/financial-dashboard";
 import { FinancialStatement } from "@/presentation/components/admin/financial-statement";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/admin",
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 const entry: StatementEntry = {
   id: "tx-1",
@@ -118,4 +122,39 @@ it.each(["Esc", "fundo", "botão"])("fecha pelo %s e devolve o foco ao pedido", 
   });
   expect(container.querySelector("dialog")).toBeNull();
   expect(document.activeElement).toBe(container.querySelector('button[aria-haspopup="dialog"]'));
+});
+
+it("mantém o total bruto e informa que sinais já estão contabilizados em Pacotes", async () => {
+  const dashboard: FinancialDashboard = {
+    period: { from: null, to: null },
+    grossRevenueCents: 10000,
+    grossRevenueFormatted: "R$ 100,00",
+    refundedCents: 0,
+    refundedFormatted: "R$ 0,00",
+    netRevenueCents: 10000,
+    netRevenueFormatted: "R$ 100,00",
+    availableBalanceCents: 10000,
+    availableBalanceFormatted: "R$ 100,00",
+    receivableCents: 0,
+    receivableFormatted: "R$ 0,00",
+    averageTicketCents: 10000,
+    averageTicketFormatted: "R$ 100,00",
+    paidOrders: 1,
+    revenueByOrigin: [{ origin: OrderType.PACKAGE, orders: 1, grossCents: 10000 }],
+    monthlyNetRevenue: [],
+    statementLimit: 100,
+    statementTruncated: false,
+    statement: [entry],
+  };
+  await act(async () => root.render(<FinancialDashboardView dashboard={dashboard} />));
+
+  expect(container.querySelector('svg[aria-label*="Total bruto"] text')?.textContent).toBe("R$ 100,00");
+  const legend = container.querySelector('ul[aria-label="Participação por origem"]');
+  expect(Array.from(legend?.querySelectorAll("li") ?? [], (item) => item.textContent)).toEqual([
+    "Pacotes100%",
+    "Fotos Extras0%",
+    "Álbuns Públicos0%",
+    "SinaisIncluídos em Pacotes",
+  ]);
+  expect(container.querySelectorAll('section[aria-label="Indicadores financeiros"] svg[aria-hidden="true"]')).toHaveLength(4);
 });

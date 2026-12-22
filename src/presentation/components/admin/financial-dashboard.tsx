@@ -1,4 +1,13 @@
+import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import {
+  faChartLine,
+  faHourglassHalf,
+  faReceipt,
+  faWallet,
+} from "@fortawesome/free-solid-svg-icons";
 import type { FinancialDashboard } from "@/application/dtos/admin";
+import { OrderType } from "@/domain/enums/order-type";
+import { AdminIcon } from "./admin-icon";
 import { AdminShell } from "./admin-shell";
 import { Badge } from "../ui/badge";
 import { ButtonLink } from "../ui/button";
@@ -21,6 +30,12 @@ const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
+const DONUT_LABELS = {
+  [OrderType.PACKAGE]: "Pacotes",
+  [OrderType.EXTRA_PHOTOS]: "Fotos Extras",
+  [OrderType.ALBUM]: "Álbuns Públicos",
+};
+
 function formatCents(cents: number): string {
   return brl.format(cents / 100);
 }
@@ -29,34 +44,41 @@ function KpiCard({
   label,
   value,
   detail,
+  icon,
   highlight = false,
 }: {
   label: string;
   value: string;
   detail: string;
+  icon: IconDefinition;
   highlight?: boolean;
 }) {
   return (
     <article
       className={
         highlight
-          ? "flex flex-col gap-gutter-xs rounded-sm border border-primary bg-soft-highlight p-gutter-lg"
+          ? "flex flex-col gap-gutter-xs rounded-sm border border-finance-pine-border bg-finance-pine-soft p-gutter-lg text-finance-pine"
           : "flex flex-col gap-gutter-xs rounded-sm border border-border bg-surface p-gutter-lg"
       }
     >
-      <span
-        className={
-          highlight
-            ? "font-label text-label-md text-on-soft-highlight"
-            : "font-label text-label-md text-on-surface-muted"
-        }
-      >
-        {label}
-      </span>
+      <div className="flex items-center justify-between gap-2">
+        <span className={`font-label text-label-md ${highlight ? "" : "text-on-surface-muted"}`}>
+          {label}
+        </span>
+        <span
+          className={
+            highlight
+              ? "flex size-9 shrink-0 items-center justify-center rounded-full border border-finance-pine-border/30 bg-surface text-finance-pine"
+              : "flex size-9 shrink-0 items-center justify-center rounded-full bg-soft-highlight text-primary"
+          }
+        >
+          <AdminIcon icon={icon} />
+        </span>
+      </div>
       <p
         className={
           highlight
-            ? "font-title text-headline-md text-on-soft-highlight tabular-nums"
+            ? "font-title text-headline-md tabular-nums"
             : "font-title text-headline-md text-on-surface tabular-nums"
         }
       >
@@ -65,7 +87,7 @@ function KpiCard({
       <span
         className={
           highlight
-            ? "font-body text-body-sm text-on-soft-highlight tabular-nums"
+            ? "font-body text-body-sm tabular-nums"
             : "font-body text-body-sm text-on-surface-muted tabular-nums"
         }
       >
@@ -116,22 +138,26 @@ export function FinancialDashboardView({
             label="Receita Líquida"
             value={dashboard.netRevenueFormatted}
             detail={`Bruta ${dashboard.grossRevenueFormatted} · ${dashboard.paidOrders} pago(s)`}
+            icon={faChartLine}
           />
           <KpiCard
             label="Saldo Disponível"
             value={dashboard.availableBalanceFormatted}
             detail={`Descontando ${dashboard.refundedFormatted} em reembolsos`}
+            icon={faWallet}
             highlight
           />
           <KpiCard
             label="A Receber (Pendentes)"
             value={dashboard.receivableFormatted}
             detail="Pedidos aguardando confirmação"
+            icon={faHourglassHalf}
           />
           <KpiCard
             label="Ticket Médio"
             value={dashboard.averageTicketFormatted}
             detail={`${dashboard.paidOrders} pedido(s) confirmado(s)`}
+            icon={faReceipt}
           />
         </section>
 
@@ -207,7 +233,7 @@ export function FinancialDashboardView({
                         width={EVOLUTION_CHART.barWidth}
                         height={bar.barHeight}
                         rx="2"
-                        fill={bar.netCents < 0 ? "#9EA7AD" : "#1B3B2B"}
+                        className={bar.netCents < 0 ? "fill-finance-compare stroke-on-surface-muted" : "fill-finance-pine"}
                       >
                         <title>{`${bar.label}: ${bar.netFormatted}${
                           bar.netCents < 0
@@ -250,19 +276,19 @@ export function FinancialDashboardView({
               </Badge>
             </div>
 
-            <div className="my-auto flex flex-col items-center gap-gutter-lg sm:flex-row">
+            <div className="my-auto flex flex-col items-center gap-gutter-lg sm:max-lg:flex-row xl:flex-row">
               <svg
                 viewBox="0 0 160 160"
                 className="h-40 w-40 shrink-0"
                 role="img"
-                aria-label="Gráfico de rosca de origem da receita"
+                aria-label={`Gráfico de rosca de origem da receita. Total bruto: ${dashboard.grossRevenueFormatted}`}
               >
                 <circle
                   cx="80"
                   cy="80"
                   r={DONUT_RADIUS}
                   fill="none"
-                  stroke="#E8EFEA"
+                  stroke="var(--color-finance-pine-soft)"
                   strokeWidth="22"
                 />
                 {donutSegments.map((segment) =>
@@ -302,31 +328,33 @@ export function FinancialDashboardView({
                 </text>
               </svg>
 
-              <ul className="flex w-full flex-1 flex-col gap-2.5">
-                {(donutSegments.length > 0
-                  ? donutSegments
-                  : [
-                      { origin: "PACKAGE", percentage: 0, color: ORIGIN_COLORS.PACKAGE },
-                      { origin: "EXTRA_PHOTOS", percentage: 0, color: ORIGIN_COLORS.EXTRA_PHOTOS },
-                      { origin: "ALBUM", percentage: 0, color: ORIGIN_COLORS.ALBUM },
-                    ] as const
-                ).map((item) => (
+              <ul aria-label="Participação por origem" className="flex w-full flex-1 flex-col gap-2.5">
+                {Object.values(OrderType).map((origin) => (
                   <li
-                    key={item.origin}
-                    className="flex items-center justify-between font-body text-body-sm"
+                    key={origin}
+                    className="flex items-center justify-between gap-2 font-body text-body-sm"
                   >
                     <span className="flex items-center gap-2 text-on-surface">
                       <span
-                        className="h-2.5 w-2.5 rounded-xs"
-                        style={{ backgroundColor: item.color }}
+                        aria-hidden="true"
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: ORIGIN_COLORS[origin] }}
                       />
-                      {ORIGIN_LABELS[item.origin]}
+                      {DONUT_LABELS[origin]}
                     </span>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      {item.percentage}%
+                      {donutSegments.find((segment) => segment.origin === origin)?.percentage ?? 0}%
                     </span>
                   </li>
                 ))}
+                {/* shortcut: the API groups deposits into PACKAGE; add a slice when the API provides a breakdown. */}
+                <li className="flex flex-wrap items-center justify-between gap-x-2 font-body text-body-sm">
+                  <span className="flex items-center gap-2 text-on-surface">
+                    <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-on-surface-muted" />
+                    Sinais
+                  </span>
+                  <span className="text-on-surface-muted">Incluídos em Pacotes</span>
+                </li>
               </ul>
             </div>
           </Card>

@@ -53,7 +53,7 @@ export function TestimonialsShowcase() {
   return (
     <section
       id="depoimentos"
-      className="border-b border-border bg-surface py-section-sm lg:py-section-lg"
+      className="scroll-mt-24 border-b border-border bg-surface py-section-sm lg:py-section-lg"
     >
       <div className="mx-auto max-w-[1320px] px-5 md:px-8 lg:px-12">
         <div className="mb-8 flex flex-col justify-between gap-4 border-b border-border pb-6 md:flex-row md:items-end">

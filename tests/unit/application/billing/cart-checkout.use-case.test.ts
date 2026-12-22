@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PaymentChargeNotCreatedError } from "@/application/errors/application-error";
 import { CartCheckoutUseCase } from "@/application/use-cases/billing/cart-checkout.use-case";
 import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
 import { HandlePaymentWebhookUseCase } from "@/application/use-cases/billing/handle-payment-webhook.use-case";
@@ -111,6 +112,7 @@ describe("checkout unificado", () => {
       deliveryOnly: true,
       groups: expect.arrayContaining([expect.objectContaining({ albumId: "private", privateMedia: ["private-2", "private-3"] })]),
     });
+    await expect(checkout.recover({ downloadToken }, true)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(download.execute({ ...privateDownload, downloadToken })).resolves.toMatchObject({ fileName: "IMG_0001.jpg" });
     await expect(download.execute({ ...privateDownload, photoId: "private-1", downloadToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(download.execute({ ...privateDownload, pin: undefined, downloadToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
@@ -120,12 +122,88 @@ describe("checkout unificado", () => {
     await expect(download.execute({ ...publicDownload, downloadToken })).resolves.toMatchObject({ expiresInSeconds: 1 });
     harness.clock.date = new Date(expiresAt);
     await expect(checkout.recover({ downloadToken })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(checkout.recover({ downloadToken }, true)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(download.execute({ ...publicDownload, downloadToken })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
 
     await webhook.execute({ ...payment, gatewayEventId: "evt-refund", eventType: "PAYMENT_REFUNDED" });
     expect(await checkout.recover(credentials)).toMatchObject({ status: "UNAVAILABLE" });
     expect(await galleries.findPhotoById("private-2")).toMatchObject({ paid: false, orderId: null });
     await expect(download.execute(publicDownload)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+  });
+
+  it("recupera e reenvia o recibo de uma cobrança ambígua antes e depois da confirmação", async () => {
+    const { harness, checkout, download, input, sendOrderRecoveryMail } = setup();
+    const createCharge = harness.payments.createCharge.bind(harness.payments);
+    const gateway = vi.spyOn(harness.payments, "createCharge").mockImplementationOnce(async (charge) => {
+      await createCharge(charge);
+      throw new Error("timeout após a criação");
+    });
+    await expect(checkout.execute(input)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    expect(harness.repositories.transactions.all()).toHaveLength(0);
+    const orderId = harness.repositories.orders.all()[0]!.id;
+    const credentials = { downloadToken: input.downloadToken };
+    const pending = await checkout.recover(credentials);
+
+    expect(pending).toMatchObject({
+      orderId, status: "PENDING", canResend: true,
+      groups: [
+        { albumId: "other", totalCents: 100, publicPhotos: [] },
+        { albumId: "private", totalCents: 1800, publicPhotos: [] },
+        { albumId: "public", totalCents: 102, publicPhotos: [] },
+      ],
+    });
+    expect(pending).not.toHaveProperty("checkoutUrl");
+    for (const group of pending.groups) expect(group.privateMedia).toBeUndefined();
+    await expect(download.execute({ ...credentials, galleryId: "public", photoId: "public-1" }))
+      .rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(harness.storage.downloads).toHaveLength(0);
+
+    await expect(checkout.recover({ downloadToken: "b".repeat(64) }, true)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(sendOrderRecoveryMail).not.toHaveBeenCalled();
+    await expect(checkout.recover(credentials, true)).resolves.toEqual(pending);
+    expect(sendOrderRecoveryMail).toHaveBeenLastCalledWith({
+      ...credentials, orderId, email: input.clientEmail, resend: true, delivery: false,
+    });
+
+    // A retentativa registra a cobrança já criada para que o webhook possa conciliá-la.
+    await expect(checkout.execute(input)).resolves.toMatchObject({ orderId });
+    expect(gateway).toHaveBeenCalledTimes(1);
+    const transaction = harness.repositories.transactions.all()[0]!;
+    const webhook = new HandlePaymentWebhookUseCase({ ...harness, sendOrderRecoveryMail });
+    await webhook.execute({
+      gatewayEventId: "evt-ambiguous-cart",
+      eventType: "PAYMENT_CONFIRMED",
+      gatewayPaymentId: transaction.externalId,
+      amountCents: 2002,
+      occurredAt: harness.now().toISOString(),
+    });
+
+    const paid = await checkout.recover(credentials);
+    expect(paid).toMatchObject({
+      orderId, status: "PAID", canResend: true,
+      groups: [
+        { albumId: "other", publicPhotos: [{ photoId: "other-1" }] },
+        { albumId: "private", privateMedia: ["private-2", "private-3"] },
+        { albumId: "public", publicPhotos: [{ photoId: "public-1" }, { photoId: "public-2" }] },
+      ],
+    });
+    await expect(checkout.recover(credentials, true)).resolves.toEqual(paid);
+    const resent = sendOrderRecoveryMail.mock.lastCall![0];
+    expect(resent).toMatchObject({ orderId, email: input.clientEmail, resend: true, delivery: true });
+    expect(resent.downloadToken).not.toBe(input.downloadToken);
+    await expect(checkout.recover({ downloadToken: resent.downloadToken }))
+      .resolves.toMatchObject({ orderId, status: "PAID", deliveryOnly: true, canResend: false });
+  });
+
+  it("recupera um checkout reexecutável como indisponível após rejeição definitiva", async () => {
+    const { harness, checkout, input } = setup();
+    vi.spyOn(harness.payments, "createCharge").mockRejectedValueOnce(new PaymentChargeNotCreatedError());
+    await expect(checkout.execute(input)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+    await expect(checkout.recover({ downloadToken: input.downloadToken })).resolves.toMatchObject({
+      orderId: harness.repositories.orders.all()[0]!.id,
+      status: "UNAVAILABLE",
+      groups: [{ publicPhotos: [] }, { publicPhotos: [] }, { publicPhotos: [] }],
+    });
   });
 
   it("rejeita o orçamento desatualizado sem consumir cota nem chamar o Asaas", async () => {

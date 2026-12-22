@@ -13,7 +13,7 @@ it("limita o foco aos extremos e preserva o eixo sem espaço para deslocamento",
 });
 
 it("acompanha o arraste em direção às margens no modo ajustar à área", () => {
-  const framing = DEFAULT_SITE_IMAGE_FRAMING.hero;
+  const framing = { ...DEFAULT_SITE_IMAGE_FRAMING.hero, fitMode: "contain" as const };
   expect(imageFocusAfterDrag(
     framing,
     { width: 300, height: 300 },

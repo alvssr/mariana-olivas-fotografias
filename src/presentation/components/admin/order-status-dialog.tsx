@@ -1,5 +1,6 @@
 "use client";
 
+import { faArrowLeft, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { StatementEntry } from "@/application/dtos/admin";
 import { OrderStatus } from "@/domain/enums/order-status";
@@ -7,6 +8,7 @@ import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { assertAdminResponse } from "./admin-http";
+import { AdminIcon } from "./admin-icon";
 
 /** Confirma uma conciliação antes de enviar a alteração do pedido ao servidor. */
 export function OrderStatusDialog({ entry, onClose, onSaved }: {
@@ -97,9 +99,11 @@ export function OrderStatusDialog({ entry, onClose, onSaved }: {
         {error && <Alert tone="error">{error}</Alert>}
         <div className="flex flex-wrap justify-end gap-gutter-sm">
           <Button variant="secondary" className="min-h-11" disabled={saving} onClick={() => dialog.current?.close()}>
+            <AdminIcon icon={faArrowLeft} className="shrink-0" />
             Voltar
           </Button>
           <Button type="submit" className="min-h-11" loading={saving} disabled={!reason.trim()}>
+            {!saving && <AdminIcon icon={faCheck} className="shrink-0" />}
             Confirmar alteração
           </Button>
         </div>
