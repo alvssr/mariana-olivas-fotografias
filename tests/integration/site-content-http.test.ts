@@ -284,6 +284,7 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   ]));
   const process = html.match(/<section id="como-funciona"[\s\S]*?<\/section>/)?.[0];
   expect(process).toContain("Como funciona");
+  expect(process).toContain("scroll-mt-24");
   expect(process).not.toMatch(/<hr\b|\bborder-b\b/);
   expect(html).toContain("Sobre publicado");
   expect(html).toContain("Estúdio Luz");

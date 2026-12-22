@@ -12,16 +12,19 @@ function PortfolioCardContent({
   sizes: string;
 }) {
   const imageCount = item.images.length || 1;
+  const image = resolvePortfolioImage(item);
   return (
     <>
       <div className="relative aspect-[4/3] overflow-hidden border-b border-border bg-surface-subtle">
-        <Image
-          src={resolvePortfolioImage(item)}
-          alt={item.title}
-          fill
-          sizes={sizes}
-          className="object-cover transition-transform duration-300 ease-image-reveal group-hover:scale-[1.02]"
-        />
+        {image ? (
+          <Image
+            src={image}
+            alt={item.title}
+            fill
+            sizes={sizes}
+            className="object-cover transition-transform duration-300 ease-image-reveal group-hover:scale-[1.02]"
+          />
+        ) : null}
         {imageCount > 1 ? (
           <Badge tone="muted" className="absolute right-3 top-3">
             {imageCount} fotos

@@ -32,6 +32,7 @@ export function PortfolioLightbox({
 
   if (!item) return null;
   const images = resolvePortfolioItemImages(item);
+  if (images.length === 0) return null;
   const total = images.length;
   const safeIndex = Math.min(Math.max(index, 0), total - 1);
   const current = images[safeIndex]!;

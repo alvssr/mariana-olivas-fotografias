@@ -35,11 +35,12 @@ O portfólio administrativo aceitava apenas uma URL de imagem por ensaio, sem up
 - `portfolio_items.collection_id` referencia a coleção com `ON DELETE SET NULL`; a exclusão de uma coleção desvincula os ensaios antes de removê-la, preservando o acervo.
 - A capa da coleção pode ser enviada no upload ou escolhida entre as fotos de ensaios vinculados à coleção no painel.
 - A listagem pública usa a capa explícita ou, na ausência dela, a capa do primeiro ensaio publicado da coleção.
+- A home exibe apenas coleções publicadas. Se nenhuma capa estiver disponível no acervo, o card fica sem foto.
 
 ### 5. Depoimentos com imagem de referência
 
 - `Testimonial.imageUrl` torna-se opcional e pode ser preenchida por upload direto ou selecionando a capa de um ensaio existente do portfólio.
-- O endpoint público `GET /api/testimonials` lista apenas depoimentos publicados; a home renderiza os cards dinamicamente e usa uma imagem/fallback neutro quando não há imagem de referência ou quando a API falha.
+- O endpoint público `GET /api/testimonials` lista apenas depoimentos publicados. A home exibe o relato sem foto quando não há imagem de referência e comunica os estados de vazio e indisponibilidade sem inserir conteúdo demonstrativo.
 
 ## Embasamento teórico e científico
 

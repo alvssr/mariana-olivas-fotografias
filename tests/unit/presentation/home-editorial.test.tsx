@@ -29,11 +29,35 @@ it("exibe depoimentos sem o link de exemplo de proposta", async () => {
   expect(container.textContent).toContain("Histórias de quem viveu o processo");
   expect(container.textContent).not.toMatch(/exemplo de proposta/i);
   expect(container.querySelector('a[href="/proposta"]')).toBeNull();
+  expect(container.textContent).toContain("Nenhum depoimento publicado.");
+  expect(container.querySelector("img")).toBeNull();
 });
 
-it("exibe o card cadastrado e sua contagem de ensaios", async () => {
+it("exibe depoimento persistido com a imagem enviada e sem imagem quando não há", async () => {
   fetchMock.mockResolvedValue(Response.json({
-    useCategoryFallback: false,
+    items: [
+      {
+        id: "dep-1", clientName: "Ana", content: "Relato persistido no painel.",
+        rating: 5, imageUrl: "/api/media/testimonials/foto.jpg",
+        featured: true, createdAt: "2026-10-01T12:00:00.000Z",
+      },
+      {
+        id: "dep-2", clientName: "Bia", content: "Relato sem imagem.",
+        rating: null, imageUrl: null,
+        featured: false, createdAt: "2026-10-02T12:00:00.000Z",
+      },
+    ],
+  }));
+  await act(async () => root.render(<TestimonialsShowcase />));
+  const cards = container.querySelectorAll("article");
+  expect(cards).toHaveLength(2);
+  expect(cards[0]?.querySelector("img")?.getAttribute("src")).toBe("/api/media/testimonials/foto.jpg");
+  expect(cards[1]?.querySelector("img")).toBeNull();
+  expect(container.innerHTML).not.toContain("images.unsplash.com");
+});
+
+it("exibe o card cadastrado com a capa persistida e sua contagem de ensaios", async () => {
+  fetchMock.mockResolvedValue(Response.json({
     items: [{
       id: "colecao-1", name: "Retratos do studio", description: "Retratos em filme",
       itemCount: 1, coverImageUrl: "/api/media/portfolio/capa.jpg",
@@ -43,13 +67,17 @@ it("exibe o card cadastrado e sua contagem de ensaios", async () => {
   const card = container.querySelector('a[href="/portfolio?colecao=colecao-1"]');
   expect(card?.textContent).toContain("Retratos em filme");
   expect(card?.textContent).toContain("1 ensaio");
+  expect(card?.querySelector("img")?.getAttribute("src")).toBe("/api/media/portfolio/capa.jpg");
   expect(container.textContent).not.toContain("Casamentos Intimistas");
 });
 
-it.each([true, false])("só usa categorias de fallback quando a API autoriza (%s)", async (useCategoryFallback) => {
-  fetchMock.mockResolvedValue(Response.json({ items: [], useCategoryFallback }));
+it("mostra vazio sem categorias ou imagens chumbadas quando não há coleções", async () => {
+  fetchMock.mockResolvedValue(Response.json({ items: [] }));
   await act(async () => root.render(<PortfolioCollectionsShowcase />));
-  expect(container.textContent?.includes("Casamentos Intimistas")).toBe(useCategoryFallback);
+  expect(container.textContent).toContain("Nenhuma coleção publicada.");
+  expect(container.textContent).not.toContain("Casamentos Intimistas");
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.innerHTML).not.toContain("images.unsplash.com");
   expect(container.textContent).not.toContain("32 ensaios");
 });
 

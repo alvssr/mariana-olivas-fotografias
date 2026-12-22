@@ -205,6 +205,9 @@ export function PortfolioGallery() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {collections.map((collection) => {
               const active = collection.id === selectedCollectionId;
+              const coverImage = resolvePortfolioImage({
+                imageUrl: collection.coverImageUrl ?? "",
+              });
               return (
                 <button
                   key={collection.id}
@@ -219,16 +222,15 @@ export function PortfolioGallery() {
                   )}
                 >
                   <div className="relative aspect-[4/3] overflow-hidden border-b border-border bg-surface-subtle">
-                    <Image
-                      src={resolvePortfolioImage({
-                        imageUrl: collection.coverImageUrl ?? "",
-                        category: collection.name,
-                      })}
-                      alt={collection.name}
-                      fill
-                      sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
-                      className="object-cover transition-transform duration-300 ease-image-reveal group-hover:scale-[1.02]"
-                    />
+                    {coverImage ? (
+                      <Image
+                        src={coverImage}
+                        alt={collection.name}
+                        fill
+                        sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                        className="object-cover transition-transform duration-300 ease-image-reveal group-hover:scale-[1.02]"
+                      />
+                    ) : null}
                     <Badge tone="muted" className="absolute right-3 top-3">
                       {collection.itemCount}{" "}
                       {collection.itemCount === 1 ? "ensaio" : "ensaios"}

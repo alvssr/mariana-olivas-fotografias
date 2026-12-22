@@ -49,7 +49,6 @@ export type PortfolioCollectionOutput = z.infer<
 
 export const listPortfolioCollectionsOutputSchema = z.object({
   items: z.array(portfolioCollectionOutputSchema),
-  useCategoryFallback: z.boolean(),
 });
 
 export type ListPortfolioCollectionsOutput = z.infer<

@@ -501,14 +501,14 @@ export function TestimonialManager() {
                     </div>
                   ) : (
                     <p className="font-body text-body-sm text-on-surface-muted">
-                      Sem imagem de referência. O card público exibirá um
-                      fallback limpo do estúdio.
+                      Sem imagem de referência. O depoimento publicado será
+                      exibido sem foto na página inicial.
                     </p>
                   )}
 
                   <label className="flex flex-col gap-1.5">
                     <span className="font-sans text-label-md text-on-surface">
-                      Enviar imagem
+                      {form.imageUrl ? "Substituir imagem" : "Enviar imagem"}
                     </span>
                     <input
                       type="file"

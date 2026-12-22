@@ -36,6 +36,7 @@ export default function Home() {
         <Suspense fallback={<HomeFallback />}>
           <HomeMain />
         </Suspense>
+        <HomeDetails />
       </main>
 
       <Footer />
@@ -154,10 +155,17 @@ async function HomeMain() {
       </section>
 
       <TestimonialsShowcase />
+    </>
+  );
+}
 
+/** Keep the process anchor in the initial shell while editorial content streams. */
+function HomeDetails() {
+  return (
+    <>
       <section
         id="como-funciona"
-        className="mx-auto max-w-[1320px] px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg"
+        className="mx-auto max-w-[1320px] scroll-mt-24 px-5 py-section-sm md:px-8 lg:px-12 lg:py-section-lg"
       >
         <div className="mb-10">
           <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">

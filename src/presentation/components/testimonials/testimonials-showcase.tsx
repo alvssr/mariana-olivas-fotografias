@@ -11,17 +11,6 @@ import {
 
 type LoadState = "loading" | "ready" | "error";
 
-const DEFAULT_TESTIMONIAL: PublicTestimonialCardItem = {
-  id: "fallback-testimonial",
-  clientName: "Camila Ferreira & Henrique Duarte",
-  content:
-    "A Mariana nos deixou completamente à vontade desde o primeiro café. Quando abrimos a galeria, revivemos cada abraço e cada silêncio do nosso casamento exatamente como sentimos.",
-  rating: null,
-  imageUrl: null,
-  featured: false,
-  createdAt: "2026-10-01T12:00:00.000Z",
-};
-
 export function TestimonialsShowcase() {
   const [items, setItems] = useState<PublicTestimonialCardItem[]>([]);
   const [state, setState] = useState<LoadState>("loading");
@@ -61,9 +50,6 @@ export function TestimonialsShowcase() {
     setAttempt((value) => value + 1);
   }
 
-  const visible =
-    state === "ready" && items.length > 0 ? items : [DEFAULT_TESTIMONIAL];
-
   return (
     <section
       id="depoimentos"
@@ -90,10 +76,7 @@ export function TestimonialsShowcase() {
 
         {state === "error" ? (
           <Alert tone="info" title="Depoimentos temporariamente indisponíveis">
-            <p>
-              Não foi possível carregar os relatos atualizados. Enquanto isso,
-              veja um depoimento do estúdio.
-            </p>
+            <p>Não foi possível carregar os relatos.</p>
             <Button
               variant="secondary"
               size="sm"
@@ -105,9 +88,15 @@ export function TestimonialsShowcase() {
           </Alert>
         ) : null}
 
-        {state === "ready" ? (
+        {state === "ready" && items.length === 0 ? (
+          <p className="font-body text-body-md text-on-surface-muted">
+            Nenhum depoimento publicado.
+          </p>
+        ) : null}
+
+        {state === "ready" && items.length > 0 ? (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {visible.map((testimonial) => (
+            {items.map((testimonial) => (
               <TestimonialCard key={testimonial.id} testimonial={testimonial} />
             ))}
           </div>

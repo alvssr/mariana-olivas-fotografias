@@ -50,8 +50,8 @@ export function PortfolioCollectionForm({
         </h2>
         <p className="mt-1 font-body text-body-sm text-on-surface-muted">
           {editingCollectionId
-            ? "Atualize os dados da coleção e escolha uma capa."
-            : "Crie uma coleção editorial para agrupar ensaios."}
+            ? "Salve a nova capa para atualizar a coleção publicada na página inicial."
+            : "Crie e publique uma coleção para exibi-la na página inicial."}
         </p>
       </header>
 
@@ -111,7 +111,7 @@ export function PortfolioCollectionForm({
 
             <label className="flex flex-col gap-1.5">
               <span className="font-sans text-label-md text-on-surface">
-                Enviar imagem de capa
+                {form.coverImageUrl ? "Substituir imagem de capa" : "Enviar imagem de capa"}
               </span>
               <input
                 type="file"

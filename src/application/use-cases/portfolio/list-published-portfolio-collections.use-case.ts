@@ -19,8 +19,6 @@ export class ListPublishedPortfolioCollectionsUseCase {
       this.deps.portfolioCollections,
       this.deps.portfolio,
     );
-    const useCategoryFallback = items.length === 0 &&
-      (await this.deps.portfolioCollections.listAll()).length === 0;
-    return listPortfolioCollectionsOutputSchema.parse({ items, useCategoryFallback });
+    return listPortfolioCollectionsOutputSchema.parse({ items });
   }
 }

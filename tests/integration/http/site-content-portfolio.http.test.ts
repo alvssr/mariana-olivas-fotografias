@@ -19,13 +19,13 @@ it("sincroniza o CRUD de coleções do Admin com a vitrine e conta só ensaios p
   const adminUrl = "https://studio.test/api/admin/portfolio/collections";
   const headers = await adminHeaders();
   const list = async () => (await publicCollections(new Request(publicUrl))).json();
-  expect(await list()).toEqual({ items: [], useCategoryFallback: true });
+  expect(await list()).toEqual({ items: [] });
   expect((await adminCollections(new Request(adminUrl))).status).toBe(401);
 
   const created = await createCollection(post({ name: "Casamentos", sortOrder: 3 }, headers));
   expect(created.status).toBe(201);
   const { id } = await created.json();
-  expect(await list()).toEqual({ items: [], useCategoryFallback: false });
+  expect(await list()).toEqual({ items: [] });
 
   h.repositories.portfolio.seed(
     aPortfolioItem({ id: "publicado", collectionId: id, published: true }),
@@ -41,12 +41,12 @@ it("sincroniza o CRUD de coleções do Admin com a vitrine e conta só ensaios p
   })).status).toBe(200);
   const admin = await adminCollections(new Request(adminUrl, { headers }));
   expect(await admin.json()).toMatchObject({ items: [{ id, name: "Casamentos em filme", sortOrder: 1, published: true }] });
-  expect(await list()).toMatchObject({ useCategoryFallback: false, items: [{
+  expect(await list()).toMatchObject({ items: [{
     id, name: "Casamentos em filme", description: "Coleção editorial", coverImageUrl, sortOrder: 1, itemCount: 1,
   }] });
 
   expect((await patchCollection({ published: false })).status).toBe(200);
-  expect(await list()).toEqual({ items: [], useCategoryFallback: false });
+  expect(await list()).toEqual({ items: [] });
   expect((await deleteCollection(new Request(collectionUrl, { method: "DELETE", headers }))).ok).toBe(true);
-  expect(await list()).toEqual({ items: [], useCategoryFallback: true });
+  expect(await list()).toEqual({ items: [] });
 });
