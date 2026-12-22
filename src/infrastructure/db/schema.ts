@@ -387,6 +387,7 @@ export const siteContent = pgTable("site_content", {
   studioName: text("studio_name").notNull().default(""),
   studioLocation: text("studio_location").notNull().default(""),
   studioEmail: text("studio_email").notNull().default(""),
+  studioWhatsApp: text("studio_whatsapp").notNull().default(""),
   instagramHandle: text("instagram_handle").notNull().default(""),
   updatedAt: timestamp("updated_at", {
     withTimezone: true,

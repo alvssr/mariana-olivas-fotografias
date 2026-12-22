@@ -40,6 +40,7 @@ async function GalleryAccess() {
       coverImageAlt={content.hero.imageAlt}
       studioName={content.studio.name}
       studioEmail={content.studio.email}
+      studioWhatsApp={content.studio.whatsapp}
     />
   );
 }

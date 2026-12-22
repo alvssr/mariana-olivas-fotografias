@@ -78,11 +78,39 @@ describe("acesso à galeria privada em /galeria-privada", () => {
   it("exibe o layout dividido com os links de apoio do estúdio", () => {
     const hrefs = Array.from(container.querySelectorAll("a")).map((link) => link.getAttribute("href"));
     expect(hrefs).toContain("/galeria");
-    expect(hrefs).toContain("mailto:contato@marianaolivas.com.br");
     expect(hrefs).toContain("/admin/login");
+    const contactLink = container.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
+    expect(contactLink?.getAttribute("href")).toBe("mailto:contato@marianaolivas.com.br");
+    expect(contactLink?.textContent?.trim()).toBe("Precisa recuperar seu PIN? Falar com o estúdio");
     expect(container.querySelector('input[name="eventName"]')).not.toBeNull();
     expect(container.querySelector('input[name="pin"]')).not.toBeNull();
     expect(container.textContent).toContain("Acesse sua Galeria Privada");
+  });
+
+  it("usa o WhatsApp configurado com contexto do álbum e sem incluir o PIN digitado", async () => {
+    await act(async () => root.render(
+      <PrivateGalleryAccess coverImageUrl="https://images.unsplash.com/photo-1" coverImageAlt="Foto de capa"
+        studioName="Estúdio" studioEmail="contato@example.com" studioWhatsApp="+55 (11) 91234-5678" />,
+    ));
+    const link = container.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!;
+    expect(link.textContent?.trim()).toBe("Precisa recuperar seu PIN? Falar com o estúdio");
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener noreferrer");
+    expect(new URL(link.href).searchParams.get("text")).toBe(
+      "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo.",
+    );
+
+    await act(async () => {
+      setInputValue(container.querySelector<HTMLInputElement>('input[name="eventName"]')!, "  Álbum de João & Ana  ");
+      setInputValue(container.querySelector<HTMLInputElement>('input[name="pin"]')!, "PRIVATE6");
+    });
+    const url = new URL(link.href);
+    expect(url.pathname).toBe("/5511912345678");
+    expect([...url.searchParams.keys()]).toEqual(["text"]);
+    expect(url.searchParams.get("text")).toBe(
+      "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo: Álbum de João & Ana.",
+    );
+    expect(url.href).not.toContain("PRIVATE6");
   });
 
   it("valida campos e abre a galeria após desbloquear com evento e PIN", async () => {

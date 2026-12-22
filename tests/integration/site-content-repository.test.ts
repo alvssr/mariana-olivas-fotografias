@@ -28,6 +28,7 @@ describe.runIf(Boolean(connectionString))(
         "0012_site_content_studio_footer.sql",
         "0013_hero_image_framing.sql",
         "0014_about_image_framing.sql",
+        "0021_studio_whatsapp.sql",
       ]) {
         const migration = await readFile(new URL(`../../drizzle/${path}`, import.meta.url), "utf8");
         await client.query(migration.replace(/^(?:BEGIN|COMMIT);[ \t]*\r?$/gm, ""));

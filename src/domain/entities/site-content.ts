@@ -46,6 +46,7 @@ export interface SiteContentProps {
   studioName?: string;
   studioLocation?: string;
   studioEmail?: string;
+  studioWhatsApp?: string;
   instagramHandle?: string;
   updatedAt?: Date;
 }
@@ -66,6 +67,7 @@ export interface SiteContentDetailsUpdate {
   studioName?: string;
   studioLocation?: string;
   studioEmail?: string;
+  studioWhatsApp?: string;
   instagramHandle?: string;
 }
 
@@ -122,6 +124,7 @@ export class SiteContent {
   private studioNameValue: string;
   private studioLocationValue: string;
   private studioEmailValue: string;
+  private studioWhatsAppValue: string;
   private instagramHandleValue: string;
   private updatedAtValue: Date;
 
@@ -180,6 +183,7 @@ export class SiteContent {
     this.studioNameValue = normalizeText(props.studioName, "Nome do estúdio", SITE_CONTENT_LIMITS.studioName);
     this.studioLocationValue = normalizeText(props.studioLocation, "Localização do estúdio", SITE_CONTENT_LIMITS.studioLocation);
     this.studioEmailValue = normalizeText(props.studioEmail, "E-mail do estúdio", SITE_CONTENT_LIMITS.studioEmail);
+    this.studioWhatsAppValue = props.studioWhatsApp ?? "";
     this.instagramHandleValue = normalizeText(props.instagramHandle, "Usuário do Instagram", SITE_CONTENT_LIMITS.instagramHandle);
     this.updatedAtValue = requireValidDate(
       props.updatedAt ?? new Date(),
@@ -253,6 +257,10 @@ export class SiteContent {
 
   get studioEmail(): string {
     return this.studioEmailValue;
+  }
+
+  get studioWhatsApp(): string {
+    return this.studioWhatsAppValue;
   }
 
   get instagramHandle(): string {
@@ -346,6 +354,9 @@ export class SiteContent {
     }
     if (changes.studioEmail !== undefined) {
       this.studioEmailValue = normalizeText(changes.studioEmail, "E-mail do estúdio", SITE_CONTENT_LIMITS.studioEmail);
+    }
+    if (changes.studioWhatsApp !== undefined) {
+      this.studioWhatsAppValue = changes.studioWhatsApp;
     }
     if (changes.instagramHandle !== undefined) {
       this.instagramHandleValue = normalizeText(changes.instagramHandle, "Usuário do Instagram", SITE_CONTENT_LIMITS.instagramHandle);

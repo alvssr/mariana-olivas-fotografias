@@ -80,6 +80,7 @@ export function resolveSiteContent(
       name: textOrFallback(content?.studioName, DEFAULT_SITE_CONTENT.studio.name),
       location: textOrFallback(content?.studioLocation, DEFAULT_SITE_CONTENT.studio.location),
       email: textOrFallback(content?.studioEmail, DEFAULT_SITE_CONTENT.studio.email),
+      ...(content?.studioWhatsApp ? { whatsapp: content.studioWhatsApp } : {}),
       instagramHandle: textOrFallback(
         content?.instagramHandle,
         DEFAULT_SITE_CONTENT.studio.instagramHandle,

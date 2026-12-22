@@ -20,6 +20,11 @@ const studioEmailSchema = z
   .max(SITE_CONTENT_LIMITS.studioEmail, "E-mail muito longo.")
   .pipe(z.union([z.literal(""), z.email()], { error: "Informe um e-mail válido." }));
 
+const studioWhatsAppSchema = z.string().regex(
+  /^(?:[1-9][0-9]{9,14})?$/,
+  "Informe o WhatsApp com código do país e DDD.",
+);
+
 export const instagramHandleSchema = z
   .string()
   .trim()
@@ -69,6 +74,7 @@ export const siteContentSchema = z.object({
     name: studioNameSchema,
     location: studioLocationSchema,
     email: studioEmailSchema,
+    whatsapp: studioWhatsAppSchema.optional(),
     instagramHandle: instagramHandleSchema,
   }),
   updatedAt: z.iso.datetime().nullable(),
@@ -79,6 +85,10 @@ export type SiteContentOutput = z.infer<typeof siteContentSchema>;
 export const updateSiteContentInputSchema = z
   .object({
     ...studioDetailsSchema.partial().shape,
+    studioWhatsApp: z.string().max(30)
+      .transform((value) => value.trim().replace(/^\+/, "").replace(/[\s().-]/g, ""))
+      .pipe(studioWhatsAppSchema)
+      .optional(),
     heroImageUrl: nullableImageUrlSchema.optional(),
     heroImageFraming: siteImageFramingSchema.nullable().optional(),
     heroImageAlt: z

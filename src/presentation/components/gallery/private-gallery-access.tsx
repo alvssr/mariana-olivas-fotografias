@@ -58,6 +58,7 @@ interface PrivateGalleryAccessProps {
   coverImageAlt: string;
   studioName: string;
   studioEmail: string;
+  studioWhatsApp?: string;
 }
 
 type Session = { galleryId: string; pin: string };
@@ -68,6 +69,7 @@ export function PrivateGalleryAccess({
   coverImageAlt,
   studioName,
   studioEmail,
+  studioWhatsApp,
 }: PrivateGalleryAccessProps) {
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
@@ -80,6 +82,15 @@ export function PrivateGalleryAccess({
   const [cartOpen, setCartOpen] = useState(false);
   const [cartOrder, setCartOrder] = useState<CartOrderOutput | null>(null);
   const [emailAvailable, setEmailAvailable] = useState(false);
+
+  const whatsappDigits = studioWhatsApp?.replace(/\D/g, "");
+  const albumName = identifier.trim();
+  const contactMessage = albumName
+    ? `Olá! Preciso recuperar o PIN do meu Álbum Exclusivo: ${albumName}.`
+    : "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo.";
+  const studioContact = whatsappDigits
+    ? `https://wa.me/${whatsappDigits}?${new URLSearchParams({ text: contactMessage })}`
+    : `mailto:${studioEmail}`;
 
   useEffect(() => {
     if (!session) return;
@@ -309,23 +320,20 @@ export function PrivateGalleryAccess({
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-border pt-gutter-lg">
-          <span className="font-body text-body-sm text-on-surface-muted">
-            Precisa recuperar seu PIN?
-          </span>
-          <div className="flex items-center gap-gutter-md">
-            <a
-              href={`mailto:${studioEmail}`}
-              className="font-label text-label-md text-primary hover:underline"
-            >
-              Falar com o estúdio
-            </a>
-            <Link
-              href="/admin/login"
-              className="font-label text-label-sm text-on-surface-muted transition-colors duration-200 hover:text-primary"
-            >
-              Acesso do estúdio
-            </Link>
-          </div>
+          <a
+            href={studioContact}
+            target={whatsappDigits ? "_blank" : undefined}
+            rel={whatsappDigits ? "noopener noreferrer" : undefined}
+            className="inline-flex min-h-11 items-center rounded-xs font-label text-label-md text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Precisa recuperar seu PIN? Falar com o estúdio
+          </a>
+          <Link
+            href="/admin/login"
+            className="font-label text-label-sm text-on-surface-muted transition-colors duration-200 hover:text-primary"
+          >
+            Acesso do estúdio
+          </Link>
         </footer>
       </section>
     </main>

@@ -236,6 +236,7 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
     studioName: "Estúdio Luz",
     studioLocation: "Cuiabá, MT",
     studioEmail: "oi@estudioluz.com.br",
+    studioWhatsApp: "+55 (11) 91234-5678",
     instagramHandle: "@estudio.luz",
   }, headers));
   expect(updated.status).toBe(200);
@@ -253,12 +254,14 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
       name: "Estúdio Luz",
       location: "Cuiabá, MT",
       email: "oi@estudioluz.com.br",
+      whatsapp: "5511912345678",
       instagramHandle: "estudio.luz",
     },
   };
   expect(await updated.json()).toEqual(expected);
-  expect(revalidatePath).toHaveBeenCalledTimes(1);
+  expect(revalidatePath).toHaveBeenCalledTimes(2);
   expect(revalidatePath).toHaveBeenCalledWith("/");
+  expect(revalidatePath).toHaveBeenCalledWith("/galeria-privada");
 
   const adminReload = await adminSiteContent(request("/api/admin/site-content"));
   const publicReload = await publicSiteContent(request("/api/site-content"));

@@ -488,6 +488,7 @@ export function siteContentToRow(content: SiteContent): SiteContentRow {
     studioName: content.studioName,
     studioLocation: content.studioLocation,
     studioEmail: content.studioEmail,
+    studioWhatsApp: content.studioWhatsApp,
     instagramHandle: content.instagramHandle,
     updatedAt: content.updatedAt,
   };
@@ -511,6 +512,7 @@ export function siteContentFromRow(row: SiteContentRow): SiteContent {
     studioName: row.studioName,
     studioLocation: row.studioLocation,
     studioEmail: row.studioEmail,
+    studioWhatsApp: row.studioWhatsApp,
     instagramHandle: row.instagramHandle,
     updatedAt: row.updatedAt,
   });
