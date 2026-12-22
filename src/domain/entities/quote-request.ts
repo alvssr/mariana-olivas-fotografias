@@ -1,4 +1,4 @@
-import { QuoteRequestStatus } from "../enums/quote-request-status";
+import { QUOTE_STATUS_TRANSITIONS, QuoteRequestStatus } from "../enums/quote-request-status";
 import {
   BusinessRuleError,
   InvalidStateTransitionError,
@@ -18,33 +18,9 @@ export interface QuoteRequestProps {
   message?: string;
   status?: QuoteRequestStatus;
   linkedProposalId?: string;
+  linkedGalleryId?: string;
   createdAt?: Date;
 }
-
-/**
- * Fluxo determinístico do CRM de orçamentos (Kanban). Transições
- * fechadas impedem saltos inválidos de status (Martin, Clean Architecture).
- */
-const QUOTE_STATUS_TRANSITIONS: Record<
-  QuoteRequestStatus,
-  readonly QuoteRequestStatus[]
-> = {
-  [QuoteRequestStatus.NEW]: [
-    QuoteRequestStatus.IN_REVIEW,
-    QuoteRequestStatus.LOST,
-  ],
-  [QuoteRequestStatus.IN_REVIEW]: [
-    QuoteRequestStatus.PROPOSAL_SENT,
-    QuoteRequestStatus.LOST,
-  ],
-  [QuoteRequestStatus.PROPOSAL_SENT]: [
-    QuoteRequestStatus.IN_REVIEW,
-    QuoteRequestStatus.WON,
-    QuoteRequestStatus.LOST,
-  ],
-  [QuoteRequestStatus.WON]: [],
-  [QuoteRequestStatus.LOST]: [],
-};
 
 /**
  * Solicitação de orçamento do funil de captação. Guarda apenas dados
@@ -62,6 +38,7 @@ export class QuoteRequest {
   private readonly createdAtValue: Date;
   private statusValue: QuoteRequestStatus;
   private linkedProposalIdValue: string | null;
+  private linkedGalleryIdValue: string | null;
 
   private constructor(props: QuoteRequestProps) {
     this.idValue = requireNonEmptyString(props.id, "ID da solicitação");
@@ -80,6 +57,7 @@ export class QuoteRequest {
     this.linkedProposalIdValue = props.linkedProposalId
       ? requireNonEmptyString(props.linkedProposalId, "ID da proposta")
       : null;
+    this.linkedGalleryIdValue = props.linkedGalleryId ?? null;
   }
 
   static create(props: QuoteRequestProps): QuoteRequest {
@@ -128,6 +106,15 @@ export class QuoteRequest {
 
   get linkedProposalId(): string | null {
     return this.linkedProposalIdValue;
+  }
+
+  get linkedGalleryId(): string | null {
+    return this.linkedGalleryIdValue;
+  }
+
+  /** Vincula o álbum cadastrado sem alterar o andamento do lead. */
+  linkGallery(galleryId: string): void {
+    this.linkedGalleryIdValue = requireNonEmptyString(galleryId, "ID do álbum");
   }
 
   get isConverted(): boolean {

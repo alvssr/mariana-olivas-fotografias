@@ -1,4 +1,4 @@
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
@@ -7,7 +7,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import {
-  CRM_STATUS_TONE,
+  crmStatusTone,
   type ColumnDefinition,
 } from "./crm-kanban-columns";
 import {
@@ -25,6 +25,7 @@ const INTERACTIVE_SELECTOR = "a,button,input,select,textarea";
 
 interface CrmLeadCardProps {
   quote: AdminQuoteRequest;
+  albumAccess?: ReactNode;
   column: ColumnDefinition;
   proposal: AdminProposal | undefined;
   proposalPin: string | undefined;
@@ -46,6 +47,7 @@ interface CrmLeadCardProps {
  */
 export function CrmLeadCard({
   quote,
+  albumAccess,
   column,
   proposal,
   proposalPin,
@@ -106,7 +108,7 @@ export function CrmLeadCard({
         <span className="font-label text-label-sm uppercase tracking-wider text-primary">
           {quote.eventType}
         </span>
-        <Badge tone={CRM_STATUS_TONE[quote.status]}>{column.label}</Badge>
+        <Badge tone={crmStatusTone(quote.status)}>{column.label}</Badge>
       </div>
 
       <div className="flex items-center justify-between gap-2 rounded-xs border border-border bg-surface-subtle px-2 py-1">
@@ -145,6 +147,7 @@ export function CrmLeadCard({
           onRegeneratePin={onRegeneratePin}
         />
       ) : null}
+      {albumAccess}
 
       <h3 className="font-title text-title-md text-on-surface">
         {quote.clientName}

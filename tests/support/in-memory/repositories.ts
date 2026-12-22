@@ -106,6 +106,10 @@ export class InMemoryQuoteRequestRepository
     this.items.set(quoteRequest.id, quoteRequest);
   }
 
+  async saveGalleryLink(quoteRequest: QuoteRequest): Promise<void> {
+    await this.save(quoteRequest);
+  }
+
   seed(...quotes: QuoteRequest[]): void {
     for (const quote of quotes) {
       this.items.set(quote.id, quote);

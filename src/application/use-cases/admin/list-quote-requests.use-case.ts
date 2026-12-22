@@ -3,16 +3,22 @@ import {
   type ListQuoteRequestsOutput,
 } from "@/application/dtos/admin";
 import type { QuoteRequestRepository } from "@/application/ports/quote-request.repository";
+import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import { GalleryType } from "@/domain/enums/gallery-type";
 
 export interface ListQuoteRequestsDeps {
   quoteRequests: QuoteRequestRepository;
+  galleries: GalleryRepository;
 }
 
 export class ListQuoteRequestsUseCase {
   constructor(private readonly deps: ListQuoteRequestsDeps) {}
 
   async execute(): Promise<ListQuoteRequestsOutput> {
-    const quotes = await this.deps.quoteRequests.listAll();
+    const [quotes, galleries] = await Promise.all([
+      this.deps.quoteRequests.listAll(),
+      this.deps.galleries.listAll(),
+    ]);
     const items = [...quotes]
       .sort(
         (a, b) => b.createdAt.getTime() - a.createdAt.getTime() ||
@@ -29,9 +35,18 @@ export class ListQuoteRequestsUseCase {
         message: quote.message,
         status: quote.status,
         linkedProposalId: quote.linkedProposalId,
+        linkedGalleryId: quote.linkedGalleryId,
         createdAt: quote.createdAt.toISOString(),
       }));
 
-    return listQuoteRequestsOutputSchema.parse({ items });
+    const privateAlbums = galleries
+      .filter((gallery) => gallery.type === GalleryType.PRIVATE)
+      .map((gallery) => ({
+        id: gallery.id,
+        title: gallery.title,
+        status: gallery.status,
+        hasPin: Boolean(gallery.pinHash),
+      }));
+    return listQuoteRequestsOutputSchema.parse({ items, privateAlbums });
   }
 }

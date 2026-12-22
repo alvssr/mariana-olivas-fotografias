@@ -8,6 +8,7 @@ import AdminCrmPage from "@/app/admin/crm/page";
 import AdminTestimonialsPage from "@/app/admin/depoimentos/page";
 import AdminGalleriesPage from "@/app/admin/galerias/page";
 import AdminPortfolioPage from "@/app/admin/portfolio/page";
+import AdminProfilePage from "@/app/admin/perfil/page";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { createHarness } from "../../../support/in-memory/harness";
 import { InMemoryAdminSessionRepository } from "../../../support/in-memory/repositories";
@@ -64,6 +65,9 @@ vi.mock("@/presentation/components/admin/gallery-manager", () => ({
 vi.mock("@/presentation/components/admin/portfolio-manager", () => ({
   PortfolioManager: () => <div data-manager="portfolio" />,
 }));
+vi.mock("@/presentation/components/admin/admin-profile-form", () => ({
+  AdminProfileForm: () => <div data-manager="profile" />,
+}));
 vi.mock("@/presentation/components/ui/button", () => ({
   ButtonLink: ({ href, children }: { href: string; children?: ReactNode }) => (
     <a href={href}>{children}</a>
@@ -107,6 +111,11 @@ const PAGES: Array<{
     name: "portfólio",
     render: () => <AdminPortfolioPage />,
     marker: "data-manager=\"portfolio\"",
+  },
+  {
+    name: "perfil",
+    render: () => <AdminProfilePage />,
+    marker: "data-manager=\"profile\"",
   },
 ];
 

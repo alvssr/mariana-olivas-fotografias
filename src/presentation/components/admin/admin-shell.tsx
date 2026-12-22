@@ -7,6 +7,7 @@ import {
   faPenToSquare,
   faStar,
   faTableColumns,
+  faUser,
   faWallet,
 } from "@fortawesome/free-solid-svg-icons";
 import Link from "next/link";
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { href: "/admin/portfolio", label: "Portfólio", icon: faCamera },
   { href: "/admin/depoimentos", label: "Depoimentos", icon: faStar },
   { href: "/admin/conteudo", label: "Sobre e Hero", icon: faPenToSquare },
+  { href: "/admin/perfil", label: "Perfil", icon: faUser },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {

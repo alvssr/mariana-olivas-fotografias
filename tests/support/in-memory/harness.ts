@@ -13,6 +13,7 @@ import {
   FakeWatermark,
 } from "./fakes";
 import type { AvailabilitySource } from "@/application/use-cases/availability/list-monthly-availability.use-case";
+import type { AdminCredentialsRepository } from "@/application/ports/admin-credentials.repository";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { FIXED_NOW } from "./fixtures";
 
@@ -25,6 +26,8 @@ export interface Harness {
   storage: FakeStorage;
   watermark: FakeWatermark;
   hasher: FakeHasher;
+  adminPasswordHasher: FakeHasher;
+  adminCredentials: AdminCredentialsRepository;
   rateLimiter: FakeRateLimiter;
   logger: FakeLogger;
   clock: { date: Date };
@@ -62,6 +65,11 @@ export function createHarness(): Harness {
     storage: new FakeStorage(),
     watermark: new FakeWatermark(),
     hasher: new FakeHasher(),
+    adminPasswordHasher: new FakeHasher(),
+    adminCredentials: {
+      async get() { return { passwordHash: null, version: 0 }; },
+      async rotatePassword() { return false; },
+    },
     rateLimiter: new FakeRateLimiter(() => clock.date),
     logger: new FakeLogger(),
     clock,

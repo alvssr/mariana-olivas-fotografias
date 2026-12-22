@@ -35,8 +35,8 @@ export class UpdateQuoteStatusUseCase {
         if (await tx.idempotency.get(PROPOSAL_DEPOSIT_RESERVATION, proposalId)) {
           throw new CheckoutPendingError();
         }
-        current = await tx.quoteRequests.findById(input.quoteRequestId);
       }
+      current = await tx.quoteRequests.findById(input.quoteRequestId, "for-update");
       if (!current) throw new NotFoundError("Solicitação de orçamento");
       if (input.status === QuoteRequestStatus.PROPOSAL_SENT) {
         if (

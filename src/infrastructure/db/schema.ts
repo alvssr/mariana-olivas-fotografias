@@ -3,6 +3,7 @@ import type { SiteImageFraming } from "@/domain/entities/site-content";
 import {
   bigint,
   boolean,
+  type AnyPgColumn,
   index,
   integer,
   jsonb,
@@ -36,6 +37,7 @@ export const quoteRequests = pgTable(
     message: text("message").notNull().default(""),
     status: text("status").notNull(),
     linkedProposalId: text("linked_proposal_id"),
+    linkedGalleryId: text("linked_gallery_id").references((): AnyPgColumn => galleries.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date",
@@ -260,11 +262,18 @@ export const webhookEvents = pgTable(
   ],
 );
 
+export const adminCredentials = pgTable("admin_credentials", {
+  id: text("id").primaryKey(),
+  passwordHash: text("password_hash"),
+  version: integer("version").notNull().default(0),
+});
+
 export const adminSessions = pgTable(
   "admin_sessions",
   {
     id: text("id").primaryKey(),
     subject: text("subject").notNull(),
+    credentialVersion: integer("credential_version").notNull().default(0),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date",

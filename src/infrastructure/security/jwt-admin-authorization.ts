@@ -41,6 +41,7 @@ export class JwtAdminAuthorization implements AdminAuthorizationPort {
   async issueSession(
     subject: string,
     expiresInSeconds: number,
+    credentialVersion = 0,
   ): Promise<IssuedAdminSession> {
     if (!subject.trim() || !Number.isInteger(expiresInSeconds) || expiresInSeconds <= 0) {
       throw new Error("Parâmetros de sessão administrativa inválidos.");
@@ -54,6 +55,7 @@ export class JwtAdminAuthorization implements AdminAuthorizationPort {
       createdAt: now,
       expiresAt,
       revokedAt: null,
+      credentialVersion,
     });
     const token = await new SignJWT({ role: "admin", sid: sessionId })
       .setProtectedHeader({ alg: "HS256" })

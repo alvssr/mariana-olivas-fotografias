@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getContainer } from "@/infrastructure/composition/container";
 import { getEnv } from "@/infrastructure/config/env";
-import { ADMIN_PASSWORD_COST, ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
 import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_MAX_AGE_SECONDS,
@@ -18,8 +17,6 @@ const loginInputSchema = z.object({
 const ADMIN_LOGIN_RATE_KEY = "admin-login";
 const ADMIN_LOGIN_RATE_LIMIT = 5;
 const ADMIN_LOGIN_RATE_WINDOW_SECONDS = 300;
-
-const passwordHasher = new ScryptHasher(ADMIN_PASSWORD_COST);
 
 function safeEqual(left: string, right: string): boolean {
   const leftDigest = createHash("sha256").update(left).digest();
@@ -46,7 +43,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { rateLimiter, adminAuth } = getContainer();
+  const { rateLimiter, adminAuth, adminCredentials, adminPasswordHasher } = getContainer();
   const limit = await rateLimiter.consume({
     key: ADMIN_LOGIN_RATE_KEY,
     limit: ADMIN_LOGIN_RATE_LIMIT,
@@ -67,7 +64,7 @@ export async function POST(request: Request) {
 
   const env = getEnv();
   const configuredEmail = env.ADMIN_EMAIL?.trim().toLowerCase();
-  const passwordHash = env.ADMIN_PASSWORD_HASH;
+  const { passwordHash, version } = await adminCredentials.get();
   if (!configuredEmail || !passwordHash) {
     return NextResponse.json(
       {
@@ -82,7 +79,7 @@ export async function POST(request: Request) {
     parsed.data.email.trim().toLowerCase(),
     configuredEmail,
   );
-  const passwordMatches = await passwordHasher.verify(parsed.data.password, passwordHash);
+  const passwordMatches = await adminPasswordHasher.verify(parsed.data.password, passwordHash);
   if (!emailMatches || !passwordMatches) {
     return NextResponse.json(
       {
@@ -98,6 +95,7 @@ export async function POST(request: Request) {
   const { token } = await adminAuth.issueSession(
     configuredEmail,
     ADMIN_SESSION_MAX_AGE_SECONDS,
+    version,
   );
 
   const response = NextResponse.json({ ok: true });

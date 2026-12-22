@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 import { adminProposalSchema, createProposalOutputSchema } from "@/application/dtos/proposals";
 import { GET as availability } from "@/app/api/availability/route";
 import { PATCH as quoteStatus } from "@/app/api/admin/quotes/status/route";
+import { PATCH as linkAlbum } from "@/app/api/admin/quotes/album/route";
+import { GET as listQuotes } from "@/app/api/admin/quotes/route";
 import { POST as quote } from "@/app/api/quotes/route";
 import { POST as accept } from "@/app/api/proposals/accept/route";
 import { POST as createProposal } from "@/app/api/admin/proposals/route";
@@ -10,9 +12,43 @@ import { PATCH as updateProposal } from "@/app/api/admin/proposals/[id]/route";
 import { POST as sendProposal } from "@/app/api/admin/proposals/send/route";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
-import { aProposal, aQuoteRequest } from "../../support/in-memory";
+import { aGallery, aProposal, aQuoteRequest } from "../../support/in-memory";
 
 const getHarness = setupHttpHarness();
+
+it("mantém o álbum privado vinculado nas etapas pós-fechamento, sem devolver o PIN ou seu hash", async () => {
+  const h = getHarness();
+  h.repositories.quoteRequests.seed(
+    aQuoteRequest({ status: QuoteRequestStatus.WON }),
+    aQuoteRequest({ id: "open-quote" }),
+  );
+  h.repositories.galleries.seedGallery(aGallery({ title: "Nosso casamento", pinHash: "hash-de-teste" }));
+  const headers = await adminHeaders();
+  const patch = (body: unknown, auth?: HeadersInit) => new Request("https://studio.test", {
+    method: "PATCH", headers: auth, body: JSON.stringify(body),
+  });
+  const album = { quoteRequestId: "quote-1", galleryId: "gallery-1" };
+  expect((await linkAlbum(patch(album))).status).toBe(401);
+  expect((await linkAlbum(patch({ ...album, quoteRequestId: "open-quote" }, headers))).status).toBe(409);
+  expect((await linkAlbum(patch(album, headers))).status).toBe(200);
+  const move = (status: QuoteRequestStatus) =>
+    quoteStatus(patch({ quoteRequestId: album.quoteRequestId, status }, headers));
+  expect((await move(QuoteRequestStatus.ALBUM_DELIVERED)).status).toBe(409);
+  for (const status of [
+    QuoteRequestStatus.EVENT_SCHEDULED, QuoteRequestStatus.EDITING_AND_ALBUM, QuoteRequestStatus.ALBUM_DELIVERED,
+  ]) {
+    expect((await move(status)).status).toBe(200);
+    const response = await listQuotes(new Request("https://studio.test", { headers }));
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({
+        id: "quote-1", status, linkedGalleryId: album.galleryId,
+      })]),
+      privateAlbums: [expect.objectContaining({ title: "Nosso casamento", hasPin: true })],
+    });
+    expect(body).not.toMatch(/hash-de-teste|pinHash/);
+  }
+});
 
 it("valida consentimento antes de persistir o orçamento", async () => {
   const h = getHarness();

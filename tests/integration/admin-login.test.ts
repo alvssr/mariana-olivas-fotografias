@@ -43,6 +43,10 @@ describe("login administrativo", () => {
     vi.mocked(getContainer).mockReturnValue({
       rateLimiter: new FakeRateLimiter(),
       adminAuth,
+      adminPasswordHasher: new ScryptHasher(ADMIN_PASSWORD_COST),
+      adminCredentials: {
+        async get() { return { passwordHash: getEnv().ADMIN_PASSWORD_HASH ?? null, version: 0 }; },
+      },
     } as unknown as AppContainer);
   });
 
@@ -99,9 +103,9 @@ describe("login administrativo", () => {
   it("bloqueia a sexta tentativa antes de verificar a senha", async () => {
     const limiter = new FakeRateLimiter(() => new Date(0));
     vi.mocked(getContainer).mockReturnValue({
+      ...getContainer(),
       rateLimiter: limiter,
-      adminAuth,
-    } as unknown as AppContainer);
+    });
     const verify = vi.spyOn(ScryptHasher.prototype, "verify").mockResolvedValue(false);
 
     try {

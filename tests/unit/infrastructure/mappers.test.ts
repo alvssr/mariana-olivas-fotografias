@@ -22,6 +22,7 @@ function aRow(overrides: Partial<QuoteRequestRow> = {}): QuoteRequestRow {
     message: "Quero fotos",
     status: QuoteRequestStatus.NEW,
     linkedProposalId: null,
+    linkedGalleryId: null,
     createdAt: new Date("2026-05-01T12:00:00.000Z"),
     ...overrides,
   };

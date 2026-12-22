@@ -5,7 +5,7 @@
 import { z } from "zod";
 import {
   listQuoteRequestsOutputSchema,
-  type AdminQuoteRequest,
+  type ListQuoteRequestsOutput,
 } from "@/application/dtos/admin";
 import {
   listAdminProposalsOutputSchema,
@@ -41,11 +41,8 @@ export async function fetchCrmResponses(
 /** Extrai e valida a lista de solicitações de orçamento. */
 export async function parseQuotesResponse(
   response: Response,
-): Promise<AdminQuoteRequest[]> {
-  const payload = listQuoteRequestsOutputSchema.parse(
-    await response.json(),
-  );
-  return payload.items;
+): Promise<ListQuoteRequestsOutput> {
+  return listQuoteRequestsOutputSchema.parse(await response.json());
 }
 
 /** Extrai e valida propostas e métricas do funil. */

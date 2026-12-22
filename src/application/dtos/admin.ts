@@ -199,13 +199,29 @@ export const adminQuoteRequestSchema = z.object({
   message: z.string(),
   status: quoteRequestStatusSchema,
   linkedProposalId: z.string().nullable(),
+  linkedGalleryId: z.string().nullable().optional(),
   createdAt: z.iso.datetime(),
 });
 
 export type AdminQuoteRequest = z.infer<typeof adminQuoteRequestSchema>;
 
+const crmPrivateAlbumSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  status: z.enum(GalleryStatus),
+  hasPin: z.boolean(),
+});
+
+export type CrmPrivateAlbum = z.infer<typeof crmPrivateAlbumSchema>;
+
 export const listQuoteRequestsOutputSchema = z.object({
   items: z.array(adminQuoteRequestSchema),
+  privateAlbums: z.array(crmPrivateAlbumSchema).default([]),
+});
+
+export const linkQuoteAlbumInputSchema = z.object({
+  quoteRequestId: idSchema,
+  galleryId: idSchema,
 });
 
 export type ListQuoteRequestsOutput = z.infer<

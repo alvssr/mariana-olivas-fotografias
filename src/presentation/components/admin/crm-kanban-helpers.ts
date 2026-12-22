@@ -4,7 +4,7 @@
  */
 
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { isWonQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import {
   CRM_COLUMNS,
   type ColumnDefinition,
@@ -102,7 +102,7 @@ export function groupQuotesByStatus(
 export function countActiveLeads(quotes: readonly AdminQuoteRequest[]): number {
   return quotes.filter(
     (quote) =>
-      quote.status !== QuoteRequestStatus.WON &&
+      !isWonQuoteStatus(quote.status) &&
       quote.status !== QuoteRequestStatus.LOST,
   ).length;
 }

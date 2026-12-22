@@ -2,7 +2,7 @@ import type { QuoteRequest } from "@/domain/entities/quote-request";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
 import { Money } from "@/domain/value-objects/money";
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { isWonQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError, InvalidStateTransitionError } from "@/domain/errors/domain-error";
@@ -119,7 +119,7 @@ export class AcceptProposalAndCreateDepositUseCase {
         const quote = await tx.quoteRequests.findById(proposal.quoteRequestId);
         if (!quote) throw new NotFoundError("Solicitação de orçamento");
         proposal.accept(order.createdAt);
-        if (quote.status !== QuoteRequestStatus.WON) {
+        if (!isWonQuoteStatus(quote.status)) {
           markLeadWon(quote);
           await tx.quoteRequests.save(quote);
         }

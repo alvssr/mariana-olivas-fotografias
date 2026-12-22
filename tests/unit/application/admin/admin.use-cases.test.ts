@@ -669,6 +669,7 @@ describe("ListQuoteRequestsUseCase", () => {
     );
     const useCase = new ListQuoteRequestsUseCase({
       quoteRequests: harness.repositories.quoteRequests,
+      galleries: harness.repositories.galleries,
     });
 
     const output = await useCase.execute();
@@ -694,6 +695,7 @@ describe("ListQuoteRequestsUseCase", () => {
     );
     const useCase = new ListQuoteRequestsUseCase({
       quoteRequests: harness.repositories.quoteRequests,
+      galleries: harness.repositories.galleries,
     });
 
     const output = await useCase.execute();

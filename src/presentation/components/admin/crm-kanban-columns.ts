@@ -1,65 +1,45 @@
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { isWonQuoteStatus, QUOTE_STATUS_TRANSITIONS, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import type { BadgeTone } from "../ui/badge";
-
-export interface ColumnTransition {
-  status: QuoteRequestStatus;
-  label: string;
-}
 
 export interface ColumnDefinition {
   status: QuoteRequestStatus;
   label: string;
-  next: ColumnTransition[];
-  highlight?: boolean;
+  next: { status: QuoteRequestStatus; label: string }[];
+  highlight: boolean;
 }
 
-/**
- * Colunas do funil de orçamentos na ordem exibida no Kanban.
- * As transições são fechadas (ADR-0009): cada coluna lista apenas os próximos
- * estados permitidos, e `PROPOSAL_SENT` destaca a etapa de proposta enviada.
- */
-export const CRM_COLUMNS: readonly ColumnDefinition[] = [
-  {
-    status: QuoteRequestStatus.NEW,
-    label: "Novo Orçamento",
-    next: [
-      { status: QuoteRequestStatus.IN_REVIEW, label: "Iniciar análise" },
-      { status: QuoteRequestStatus.LOST, label: "Perder" },
-    ],
-  },
-  {
-    status: QuoteRequestStatus.IN_REVIEW,
-    label: "Em Análise",
-    next: [
-      { status: QuoteRequestStatus.PROPOSAL_SENT, label: "Proposta enviada" },
-      { status: QuoteRequestStatus.LOST, label: "Perder" },
-    ],
-  },
-  {
-    status: QuoteRequestStatus.PROPOSAL_SENT,
-    label: "Proposta Enviada",
-    next: [
-      { status: QuoteRequestStatus.WON, label: "Marcar ganho" },
-      { status: QuoteRequestStatus.LOST, label: "Perder" },
-    ],
-    highlight: true,
-  },
-  {
-    status: QuoteRequestStatus.WON,
-    label: "Ganho",
-    next: [],
-  },
-  {
-    status: QuoteRequestStatus.LOST,
-    label: "Perdido",
-    next: [],
-  },
-];
-
-export const CRM_STATUS_TONE: Record<QuoteRequestStatus, BadgeTone> = {
-  [QuoteRequestStatus.NEW]: "soft",
-  [QuoteRequestStatus.IN_REVIEW]: "soft",
-  [QuoteRequestStatus.PROPOSAL_SENT]: "primary",
-  [QuoteRequestStatus.WON]: "primary",
-  [QuoteRequestStatus.LOST]: "muted",
+const COLUMN_LABELS: Record<QuoteRequestStatus, string> = {
+  NEW: "Novo Orçamento",
+  IN_REVIEW: "Em Análise",
+  PROPOSAL_SENT: "Proposta Enviada",
+  WON: "Ganho",
+  EVENT_SCHEDULED: "Evento agendado",
+  EDITING_AND_ALBUM: "Edição e álbum",
+  ALBUM_DELIVERED: "Álbum entregue",
+  LOST: "Perdido",
 };
+
+const ACTION_LABELS: Partial<Record<QuoteRequestStatus, string>> = {
+  IN_REVIEW: "Iniciar análise",
+  PROPOSAL_SENT: "Proposta enviada",
+  WON: "Marcar ganho",
+  LOST: "Perder",
+};
+
+/** O domínio define a ordem das colunas e as transições permitidas. */
+export const CRM_COLUMNS: readonly ColumnDefinition[] = Object.values(QuoteRequestStatus).map((status) => ({
+  status,
+  label: COLUMN_LABELS[status],
+  highlight: status === QuoteRequestStatus.PROPOSAL_SENT,
+  next: QUOTE_STATUS_TRANSITIONS[status].map((target) => ({
+    status: target,
+    label: status === QuoteRequestStatus.PROPOSAL_SENT && target === QuoteRequestStatus.IN_REVIEW
+      ? "Retornar à análise"
+      : ACTION_LABELS[target] ?? COLUMN_LABELS[target],
+  })),
+}));
+
+export function crmStatusTone(status: QuoteRequestStatus): BadgeTone {
+  if (status === QuoteRequestStatus.LOST) return "muted";
+  return status === QuoteRequestStatus.PROPOSAL_SENT || isWonQuoteStatus(status) ? "primary" : "soft";
+}

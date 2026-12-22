@@ -8,6 +8,7 @@ export interface AdminSession {
   createdAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
+  credentialVersion?: number;
 }
 
 export interface AdminSessionRepository {

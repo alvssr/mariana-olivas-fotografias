@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { AdminQuoteRequest } from "@/application/dtos/admin";
+import type { AdminQuoteRequest, CrmPrivateAlbum } from "@/application/dtos/admin";
 import type {
   AdminProposal,
   CrmProposalMetrics,
@@ -59,6 +59,7 @@ const ERR_REGENERATE_PIN_CONNECTION =
 
 export interface UseCrmKanbanResult {
   quotes: AdminQuoteRequest[];
+  privateAlbums: CrmPrivateAlbum[];
   loading: boolean;
   error: string | null;
   searchQuery: string;
@@ -99,6 +100,7 @@ export interface UseCrmKanbanResult {
 export function useCrmKanban(): UseCrmKanbanResult {
   const router = useRouter();
   const [quotes, setQuotes] = useState<AdminQuoteRequest[]>([]);
+  const [privateAlbums, setPrivateAlbums] = useState<CrmPrivateAlbum[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -138,9 +140,10 @@ export function useCrmKanban(): UseCrmKanbanResult {
             setError(await readApiErrorMessage(response, ERR_LOAD_QUOTES));
             return;
           }
-          const items = await parseQuotesResponse(response);
+          const payload = await parseQuotesResponse(response);
           if (signal?.aborted) return;
-          setQuotes(items);
+          setQuotes(payload.items);
+          setPrivateAlbums(payload.privateAlbums);
           if (!proposalsResponse.ok) {
             setProposalData(null);
             setError(
@@ -360,6 +363,7 @@ export function useCrmKanban(): UseCrmKanbanResult {
 
   return {
     quotes,
+    privateAlbums,
     loading,
     error,
     searchQuery,

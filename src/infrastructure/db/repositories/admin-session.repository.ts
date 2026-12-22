@@ -1,10 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull } from "drizzle-orm";
 import type {
   AdminSession,
   AdminSessionRepository,
 } from "@/application/ports/admin-session.repository";
 import type { Database } from "../database";
-import { adminSessions } from "../schema";
+import { adminCredentials, adminSessions } from "../schema";
+import { ADMIN_CREDENTIALS_ID } from "./admin-credentials.repository";
 
 function adminSessionFromRow(
   row: typeof adminSessions.$inferSelect,
@@ -15,6 +16,7 @@ function adminSessionFromRow(
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
     revokedAt: row.revokedAt,
+    credentialVersion: row.credentialVersion,
   };
 }
 
@@ -27,8 +29,12 @@ export class DrizzleAdminSessionRepository implements AdminSessionRepository {
 
   async findById(id: string): Promise<AdminSession | null> {
     const [row] = await this.db
-      .select()
+      .select(getTableColumns(adminSessions))
       .from(adminSessions)
+      .innerJoin(adminCredentials, and(
+        eq(adminCredentials.id, ADMIN_CREDENTIALS_ID),
+        eq(adminSessions.credentialVersion, adminCredentials.version),
+      ))
       .where(eq(adminSessions.id, id))
       .limit(1);
     return row ? adminSessionFromRow(row) : null;

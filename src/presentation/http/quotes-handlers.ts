@@ -1,4 +1,5 @@
 import { ListMonthlyAvailabilityUseCase } from "@/application/use-cases/availability/list-monthly-availability.use-case";
+import { LinkQuoteAlbumUseCase } from "@/application/use-cases/admin/link-quote-album.use-case";
 import * as cases from "@/application/use-cases";
 import { command, query, route } from "./http-utils";
 import { json } from "./responses";
@@ -8,6 +9,9 @@ export const quote = command(cases.CreateQuoteRequestUseCase, false, 201);
 
 /** Atualiza o status de um orçamento no CRM (admin). */
 export const status = command(cases.UpdateQuoteStatusUseCase, true);
+
+/** Vincula um álbum privado ao card ganho (admin). */
+export const linkQuoteAlbum = command(LinkQuoteAlbumUseCase, true);
 
 /** Lista as solicitações de orçamento para o CRM (admin). */
 export const listQuotes = route(

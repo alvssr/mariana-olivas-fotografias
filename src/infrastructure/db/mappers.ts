@@ -49,6 +49,7 @@ export function quoteRequestToRow(quote: QuoteRequest): QuoteRequestRow {
     message: quote.message,
     status: quote.status,
     linkedProposalId: quote.linkedProposalId,
+    linkedGalleryId: quote.linkedGalleryId,
     createdAt: quote.createdAt,
   };
 }
@@ -79,6 +80,7 @@ export function quoteRequestFromRow(
     message: row.message,
     status: row.status as QuoteRequestStatus,
     linkedProposalId: row.linkedProposalId ?? undefined,
+    linkedGalleryId: row.linkedGalleryId ?? undefined,
     createdAt: row.createdAt,
   });
 }

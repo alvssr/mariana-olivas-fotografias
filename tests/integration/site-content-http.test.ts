@@ -276,9 +276,10 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   expect(html).toContain(`src="${heroImageUrl}"`);
   expect(html).toContain(`src="${aboutImageUrl}"`);
   expect(html).toContain("Hero publicado");
-  const heroGrid = html.match(/<div class="([^"]*max-w-\[1640px\][^"]*)"/)?.[1].split(" ");
+  expect(html).toContain("[--page-container-width:1640px]");
+  const heroGrid = html.match(/<div class="([^"]*items-stretch[^"]*lg:grid-cols-12[^"]*)"/)?.[1].split(" ");
   expect(heroGrid).toEqual(expect.arrayContaining([
-    "grid", "grid-cols-1", "lg:grid-cols-12", "items-stretch", "lg:min-h-[calc(80svh-5rem)]",
+    "grid", "grid-cols-1", "max-w-[var(--page-container-width)]", "lg:grid-cols-12", "items-stretch", "lg:min-h-[calc(80svh-5rem)]",
   ]));
   const imageStyle = (url: string) => html.match(/<img\b[^>]+>/g)
     ?.find((tag) => tag.includes(`src="${url}"`))

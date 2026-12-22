@@ -44,13 +44,20 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
     private readonly logger?: Pick<LoggerPort, "warn">,
   ) {}
 
-  async findById(id: string): Promise<QuoteRequest | null> {
-    const [row] = await this.db
+  async findById(id: string, lock?: "for-update"): Promise<QuoteRequest | null> {
+    const query = this.db
       .select()
       .from(quoteRequests)
       .where(eq(quoteRequests.id, id))
       .limit(1);
+    const [row] = await (lock ? query.for("update") : query);
     return row ? this.mapRow(row) : null;
+  }
+
+  async saveGalleryLink(quote: QuoteRequest): Promise<void> {
+    await this.db.update(quoteRequests)
+      .set({ linkedGalleryId: quote.linkedGalleryId })
+      .where(eq(quoteRequests.id, quote.id));
   }
 
   async findByEmail(email: string): Promise<QuoteRequest[]> {

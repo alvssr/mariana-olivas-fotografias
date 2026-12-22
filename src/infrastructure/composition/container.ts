@@ -5,6 +5,7 @@ import { orderDeliveryPath } from "@/application/dtos/cart";
 import type { AvailabilitySource } from "@/application/use-cases/availability/list-monthly-availability.use-case";
 import { DrizzleAvailabilityRepository } from "@/infrastructure/db/repositories/availability.repository";
 import type { AdminAuthorizationPort } from "@/application/ports/admin-authorization.port";
+import type { AdminCredentialsRepository } from "@/application/ports/admin-credentials.repository";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
@@ -27,6 +28,7 @@ import type { WebhookEventRepository } from "@/application/ports/webhook-event.r
 import type { WebhookVerifierPort } from "@/application/ports/webhook-verifier.port";
 import { getEnv, type Env } from "@/infrastructure/config/env";
 import * as schema from "@/infrastructure/db/schema";
+import { DrizzleAdminCredentialsRepository } from "@/infrastructure/db/repositories/admin-credentials.repository";
 import {
   DrizzleAdminSessionRepository,
   DrizzleGalleryRepository,
@@ -49,7 +51,7 @@ import {
 import { ConsoleLogger } from "@/infrastructure/security/console-logger";
 import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-authorization";
 import { RedisRateLimiter } from "@/infrastructure/security/redis-rate-limiter";
-import { ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
+import { ADMIN_PASSWORD_COST, ScryptHasher } from "@/infrastructure/security/scrypt-hasher";
 import { R2StorageAdapter } from "@/infrastructure/storage/r2-storage";
 import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark";
 
@@ -76,6 +78,8 @@ export interface AppContainer {
   webhookVerifier: WebhookVerifierPort;
   webhookMapper: PaymentWebhookMapperPort;
   adminAuth: AdminAuthorizationPort;
+  adminCredentials: AdminCredentialsRepository;
+  adminPasswordHasher: HasherPort;
 }
 
 /**
@@ -159,6 +163,8 @@ export function createContainer(env: Env): AppContainer {
     webhookVerifier: new AsaasWebhookVerifier(env.ASAAS_WEBHOOK_SECRET),
     webhookMapper: new AsaasWebhookPayloadMapper(),
     adminAuth: new JwtAdminAuthorization(env.JWT_SECRET, adminSessions),
+    adminCredentials: new DrizzleAdminCredentialsRepository(db, env.ADMIN_PASSWORD_HASH),
+    adminPasswordHasher: new ScryptHasher(ADMIN_PASSWORD_COST),
   };
 }
 

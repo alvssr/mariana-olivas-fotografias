@@ -19,10 +19,12 @@
  * centavos inteiros e `ConfirmDialog` antes de salvar/enviar propostas.
  */
 
+import { isWonQuoteStatus } from "@/domain/enums/quote-request-status";
 import { Alert } from "../ui/alert";
 import { Card } from "../ui/card";
 import { Spinner } from "../ui/spinner";
 import { CRM_COLUMNS } from "./crm-kanban-columns";
+import { CrmAlbumAccess } from "./crm-album-access";
 import { CrmLeadCard } from "./crm-lead-card";
 import { CrmMetricsBar } from "./crm-metrics-bar";
 import { CrmToolbar } from "./crm-toolbar";
@@ -66,7 +68,7 @@ export function CrmKanban() {
         </Card>
       ) : (
         <div className="overflow-x-auto pb-2">
-          <div className="grid grid-cols-1 items-start gap-gutter-md md:grid-cols-2 xl:min-w-[1120px] xl:grid-cols-5">
+          <div className="grid grid-cols-1 items-start gap-gutter-md md:grid-cols-2 xl:grid-flow-col xl:auto-cols-[minmax(14rem,1fr)] xl:grid-cols-none">
             {CRM_COLUMNS.map((column) => {
               const items = crm.grouped.get(column.status) ?? [];
               return (
@@ -126,6 +128,9 @@ export function CrmKanban() {
                         <CrmLeadCard
                           key={quote.id}
                           quote={quote}
+                          albumAccess={isWonQuoteStatus(quote.status) ? (
+                            <CrmAlbumAccess quote={quote} albums={crm.privateAlbums} onSaved={crm.refresh} />
+                          ) : null}
                           column={column}
                           proposal={proposal}
                           proposalPin={proposalPin}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { isWonQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 
 const monthSchema = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
 const pending: ReadonlySet<string> = new Set([
@@ -35,7 +35,7 @@ export class ListMonthlyAvailabilityUseCase {
 
     for (const event of await this.source.listEventDates(start, end)) {
       const date = event.eventDate.toISOString().slice(0, 10);
-      if (event.quoteStatus === QuoteRequestStatus.WON ||
+      if (isWonQuoteStatus(event.quoteStatus) ||
           event.proposalStatus === ProposalStatus.ACCEPTED) {
         reservations.set(date, "occupied");
       } else if (reservations.get(date) !== "occupied" &&

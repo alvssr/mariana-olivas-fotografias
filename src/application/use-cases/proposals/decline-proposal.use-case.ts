@@ -9,7 +9,7 @@ import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { isWonQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 
 import {
   authorizeProposalClient,
@@ -24,7 +24,7 @@ export interface DeclineProposalDeps extends ProposalAccessDeps {
 }
 
 function markLeadLost(quote: QuoteRequest): void {
-  if (quote.status === QuoteRequestStatus.WON || quote.status === QuoteRequestStatus.LOST) {
+  if (isWonQuoteStatus(quote.status) || quote.status === QuoteRequestStatus.LOST) {
     return;
   }
   if (quote.status === QuoteRequestStatus.NEW) {
