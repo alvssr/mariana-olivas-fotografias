@@ -96,22 +96,35 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
         galleryId: album.galleryId,
         limit: "100",
       });
-      const response = await fetch(`/api/store/photos?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (photosRequestRef.current !== requestId) return;
-      if (!response.ok) {
-        throw new Error(
-          toErrorMessage(body, "Não foi possível carregar as fotos do álbum."),
-        );
-      }
-      const parsed = listPublicGalleryPhotosOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        throw new Error("Resposta inesperada ao carregar as fotos do álbum.");
-      }
-      setPhotos(parsed.data.items);
-      setPhotosTitle(parsed.data.galleryTitle);
+      const items: PublicGalleryPhoto[] = [];
+      const cursors = new Set<string>();
+      let title = album.title;
+      let cursor: string | null = null;
+      // shortcut: a paginação local aguarda todo o álbum; carregue sob demanda se o tamanho atrasar a primeira página.
+      do {
+        if (cursor) params.set("cursor", cursor);
+        const response = await fetch(`/api/store/photos?${params.toString()}`, {
+          cache: "no-store",
+        });
+        const body: unknown = await response.json().catch(() => null);
+        if (photosRequestRef.current !== requestId) return;
+        if (!response.ok) {
+          throw new Error(toErrorMessage(body, "Não foi possível carregar as fotos do álbum."));
+        }
+        const parsed = listPublicGalleryPhotosOutputSchema.safeParse(body);
+        if (!parsed.success || parsed.data.galleryId !== album.galleryId) {
+          throw new Error("Resposta inesperada ao carregar as fotos do álbum.");
+        }
+        items.push(...parsed.data.items);
+        title = parsed.data.galleryTitle;
+        cursor = parsed.data.nextCursor;
+        if (cursor) {
+          if (cursors.has(cursor)) throw new Error("Resposta de paginação inválida.");
+          cursors.add(cursor);
+        }
+      } while (cursor);
+      setPhotos(items);
+      setPhotosTitle(title);
     } catch (error) {
       if (photosRequestRef.current !== requestId) return;
       setPhotosError(
@@ -453,10 +466,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
                 ) : null}
 
                 {!photosLoading && !photosError && photos.length > 0 ? (
-                  <div className="mb-4">
-                  </div>
-                ) : null}
-                {!photosLoading && !photosError && photos.length > 0 ? (
                   <PaginationControls
                     page={paginatedPhotos.page}
                     totalPages={paginatedPhotos.totalPages}
@@ -465,7 +474,7 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
                     onPageChange={setPhotosPage}
                     onPageSizeChange={changePhotosPageSize}
                     itemLabel="foto(s)"
-                    className="mb-4 rounded-sm border border-border bg-surface px-4 py-3"
+                    className="mb-6 rounded-sm border border-border bg-surface px-4 py-3"
                   />
                 ) : null}
                 {!photosLoading && !photosError && photos.length > 0 ? (

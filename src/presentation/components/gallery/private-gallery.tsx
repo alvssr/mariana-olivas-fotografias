@@ -20,7 +20,6 @@ import { Badge } from "../ui/badge";
 import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
-import { Input } from "../ui/input";
 import { PaginationControls } from "../ui/pagination-controls";
 import {
   DEFAULT_PAGE_SIZE,
@@ -29,6 +28,8 @@ import {
   type PageSize,
 } from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
+import { GalleryDelivery } from "./gallery-delivery";
+import { GalleryPinDialog } from "./gallery-pin-dialog";
 import { saveOriginal } from "./save-original";
 
 type Phase =
@@ -112,7 +113,6 @@ export function PrivateGallery({
   const [eventName, setEventName] = useState(initialEventName ?? "");
   const [phase, setPhase] = useState<Phase>("locked");
   const [pin, setPin] = useState("");
-  const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
   const [rateLimitSeconds, setRateLimitSeconds] = useState<number | null>(null);
   const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
@@ -135,17 +135,10 @@ export function PrivateGallery({
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
   const selectionAnchor = useRef<string | null>(null);
   const [batchDownloading, setBatchDownloading] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const loadRequestRef = useRef(0);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const showAccessDialog = phase === "locked" || phase === "unlocking";
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (showAccessDialog && dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, [showAccessDialog]);
 
   function closeAccessDialog() {
     if (onClose) onClose();
@@ -491,65 +484,18 @@ export function PrivateGallery({
 
   if (showAccessDialog) {
     return (
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="gallery-pin-title"
-        className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-sm border border-border bg-surface p-6 text-on-surface backdrop:bg-on-surface/60 md:p-8"
-        onCancel={(event) => {
-          event.preventDefault();
-          closeAccessDialog();
-        }}
-      >
-        <h1 id="gallery-pin-title" className="font-headline text-headline-md">
-          Abrir álbum privado
-        </h1>
-        <form className="mt-4 flex flex-col gap-4" onSubmit={handleUnlock}>
-          {!initialGalleryId ? (
-            <Input
-              label="Nome completo do evento ou código da galeria"
-              name="eventName"
-              value={eventName}
-              onChange={(event) => setEventName(event.target.value)}
-              maxLength={128}
-              required
-            />
-          ) : null}
-          <Input
-            label="PIN de acesso"
-            name="pin"
-            type={showPin ? "text" : "password"}
-            inputMode="text"
-            autoComplete="one-time-code"
-            value={pin}
-            onChange={(event) => {
-              setPin(event.target.value);
-              setPinError(null);
-            }}
-            error={pinError ?? undefined}
-            hint="Digite o PIN enviados pelo estúdio."
-          />
-          {rateLimitSeconds ? (
-            <Alert tone="error" title="Muitas tentativas de PIN">
-              <p>Aguarde {Math.ceil(rateLimitSeconds / 60)} minuto(s) e tente novamente.</p>
-            </Alert>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setShowPin((value) => !value)}
-            className="min-h-11 self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            {showPin ? "Ocultar PIN" : "Mostrar PIN"}
-          </button>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={closeAccessDialog}>
-              Cancelar
-            </Button>
-            <Button type="submit" loading={phase === "unlocking"}>
-              Entrar no álbum
-            </Button>
-          </div>
-        </form>
-      </dialog>
+      <GalleryPinDialog
+        galleryId={initialGalleryId}
+        eventName={eventName}
+        pin={pin}
+        pinError={pinError}
+        rateLimitSeconds={rateLimitSeconds}
+        unlocking={phase === "unlocking"}
+        onEventNameChange={setEventName}
+        onPinChange={(value) => { setPin(value); setPinError(null); }}
+        onClose={closeAccessDialog}
+        onSubmit={handleUnlock}
+      />
     );
   }
 
@@ -606,24 +552,8 @@ export function PrivateGallery({
   }
 
   if (gallery.deliveryOnly) {
-    return (
-      <section className="mx-auto max-w-[1320px] space-y-4 px-5 py-12 md:px-8 lg:px-12">
-        <h1 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">{gallery.title}</h1>
-        <p className="font-body text-on-surface-muted">Álbum encerrado. Baixe as mídias compradas ainda em prazo de entrega.</p>
-        {downloadError && <Alert title="Falha no download">{downloadError}</Alert>}
-        <ul className="divide-y divide-border rounded-sm border border-border bg-surface">
-          {gallery.items.map((item) => (
-            <li key={item.photoId} className="flex flex-wrap items-center justify-between gap-3 p-3">
-              <span className="wrap-anywhere">{item.fileName}</span>
-              <Button variant="secondary" className="min-h-11" disabled={downloadingId !== null}
-                onClick={() => void handleDownload([item])}>
-                {downloadingId === item.photoId ? "Baixando…" : "Baixar original"}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </section>
-    );
+    return <GalleryDelivery gallery={gallery} downloadError={downloadError} downloadingId={downloadingId}
+      onDownload={(item) => void handleDownload([item])} />;
   }
 
   const selectedCount = selectedIds.size;

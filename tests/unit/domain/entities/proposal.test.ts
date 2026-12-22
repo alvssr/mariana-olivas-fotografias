@@ -86,7 +86,7 @@ describe("Proposal", () => {
     proposal.send(new Date("2026-01-02T10:00:00.000Z"));
     proposal.expire();
     expect(proposal.status).toBe(ProposalStatus.EXPIRED);
-    expect(proposal.isExpired).toBe(true);
+    expect(proposal.isExpired(createdAt)).toBe(true);
   });
 
   it("cancela proposta em rascunho", () => {
@@ -123,6 +123,23 @@ describe("Proposal", () => {
     expect(proposal.status).toBe(ProposalStatus.SENT);
   });
 
+  it.each([-1, 0, 1])("aplica o mesmo vencimento às respostas em %i ms", (offset) => {
+    const at = new Date(expiresAt.getTime() + offset);
+    for (const respond of [
+      (proposal: Proposal) => proposal.accept(at),
+      (proposal: Proposal) => proposal.counterPropose("Ajustar prazo de entrega", at),
+      (proposal: Proposal) => proposal.decline(at),
+    ]) {
+      const proposal = Proposal.create({ ...base, status: ProposalStatus.SENT });
+      expect(proposal.isExpired(at)).toBe(offset >= 0);
+      if (offset < 0) expect(() => respond(proposal)).not.toThrow();
+      else {
+        expect(() => respond(proposal)).toThrow(ProposalExpiredError);
+        expect(proposal.status).toBe(ProposalStatus.SENT);
+      }
+    }
+  });
+
   it("estados terminais não transicionam", () => {
     const accepted = Proposal.create(base);
     accepted.send(new Date("2026-01-02T10:00:00.000Z"));
@@ -156,6 +173,21 @@ describe("ProposalItem", () => {
 });
 
 describe("Proposal com plano comercial", () => {
+  it("conserva o total explícito ao atualizar proposta legada sem itens", () => {
+    const proposal = Proposal.create(base);
+    proposal.updatePlan({ title: "Revisão do contrato" });
+    expect(proposal.items).toEqual([]);
+    expect(proposal.subtotal.isZero()).toBe(true);
+    expect(proposal.total).toEqual(base.total);
+  });
+
+  it("aplica os limites comerciais sem alterar um plano rejeitado", () => {
+    const proposal = Proposal.create({ ...base, deadlineDays: 3650 });
+    expect(() => proposal.updatePlan({ deadlineDays: 3651 })).toThrow(ValidationError);
+    expect(() => Proposal.create({ ...base, durationMinutes: 1441 })).toThrow(ValidationError);
+    expect(proposal.deadlineDays).toBe(3650);
+  });
+
   it("deriva o subtotal dos itens e aceita desconto", () => {
     const proposal = Proposal.create({
       ...base,
@@ -312,6 +344,6 @@ describe("Proposal contra-proposta", () => {
   it("exige mensagem não vazia", () => {
     const proposal = Proposal.create(base);
     proposal.send(new Date("2026-01-02T10:00:00.000Z"));
-    expect(() => proposal.counterPropose("   ")).toThrow(ValidationError);
+    expect(() => proposal.counterPropose("   ", new Date("2026-01-03T10:00:00.000Z"))).toThrow(ValidationError);
   });
 });

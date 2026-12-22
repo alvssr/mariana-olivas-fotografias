@@ -9,7 +9,7 @@ import {
   idSchema,
 } from "./common";
 
-const sortOrderSchema = z.coerce.number().int().min(0).max(100_000);
+export const sortOrderSchema = z.coerce.number().int().min(0).max(100_000);
 const ratingSchema = z.number().int().min(1).max(5).nullable();
 
 const collectionIdFieldSchema = z

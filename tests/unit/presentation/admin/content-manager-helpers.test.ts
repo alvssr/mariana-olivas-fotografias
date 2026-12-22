@@ -119,7 +119,7 @@ describe("formulário de portfólio", () => {
     ).toMatchObject({ error: expect.stringContaining("capa") });
   });
 
-  it("rejeita ordem negativa ou fracionária", () => {
+  it("rejeita ordem negativa, fracionária ou acima do limite da aplicação", () => {
     const base = {
       ...emptyPortfolioForm,
       title: "Ensaio",
@@ -132,6 +132,11 @@ describe("formulário de portfólio", () => {
     expect(validatePortfolioForm({ ...base, sortOrder: "1.5" })).toMatchObject({
       error: expect.stringContaining("ordem"),
     });
+    expect(validatePortfolioForm({ ...base, sortOrder: "100001" })).toHaveProperty("error");
+    expect(validatePortfolioForm({ ...base, sortOrder: "100000" })).toMatchObject({
+      payload: { sortOrder: 100000 },
+    });
+    expect(isValidContentImageUrl(`https://cdn.test/${"a".repeat(2048)}`)).toBe(false);
   });
 
   it("adiciona, remove, reordena e define capa sem duplicar imagens", () => {

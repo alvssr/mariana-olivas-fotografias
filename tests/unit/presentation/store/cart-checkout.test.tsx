@@ -44,9 +44,10 @@ function Checkout({ initialGroups = groups, initialOpen = true }: {
 }) {
   const [cart, setCart] = useState(initialGroups);
   const [open, setOpen] = useState(initialOpen);
-  return <CartCheckout groups={cart} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}
+  return <><button type="button" onClick={() => setOpen(true)}>Abrir carrinho</button>
+    <CartCheckout groups={cart} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}
     removeAlbum={(albumId) => setCart(cart.filter((group) => group.albumId !== albumId))}
-    onPurchase={() => setCart([])} onStatus={() => {}} emailAvailable />;
+    onPurchase={() => setCart([])} onStatus={() => {}} emailAvailable /></>;
 }
 
 describe("carrinho de álbuns", () => {
@@ -168,6 +169,7 @@ describe("carrinho de álbuns", () => {
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(<Checkout initialGroups={[]} initialOpen={false} />));
     await act(async () => vi.advanceTimersByTimeAsync(0));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(location.hash).toBe("");
     expect(container.textContent).toContain("Pagamento confirmado");
     expect(localStorage).toHaveLength(0);
@@ -175,6 +177,33 @@ describe("carrinho de álbuns", () => {
     expect(fetchMock).toHaveBeenLastCalledWith("/api/store/cart/status", expect.objectContaining({
       body: JSON.stringify({ downloadToken: token }),
     }));
+  });
+
+  it("lê os comprovantes legados antes de limpar e consulta só o pedido escolhido", async () => {
+    const orders = ["a".repeat(64), "b".repeat(64)];
+    localStorage.setItem(savedOrders, JSON.stringify(orders));
+    const fetchMock = vi.fn(async () => Response.json({ ...receipt, groups: [], status: "PAID", canResend: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(<Checkout initialOpen={false} />));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(localStorage.getItem(savedOrders)).not.toBeNull();
+    await act(async () => container.querySelector("button")!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(localStorage.getItem(savedOrders)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("extra.jpg");
+    const select = container.querySelector("select")!;
+    expect(select.options).toHaveLength(3);
+    await act(async () => {
+      select.value = "1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/store/cart/status", expect.objectContaining({
+      body: JSON.stringify({ downloadToken: orders[1] }),
+    }));
+    expect(container.textContent).toContain("Pagamento confirmado");
+    expect(localStorage).toHaveLength(0);
+    expect(sessionStorage).toHaveLength(0);
   });
 
   it("permite retomar apenas o checkout em andamento na mesma aba", async () => {

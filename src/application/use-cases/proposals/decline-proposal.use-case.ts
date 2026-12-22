@@ -3,7 +3,7 @@ import {
   declineProposalOutputSchema,
   type DeclineProposalOutput,
 } from "@/application/dtos/proposals";
-import { NotFoundError } from "@/application/errors/application-error";
+import { CheckoutPendingError, NotFoundError } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
@@ -16,7 +16,6 @@ import {
   PROPOSAL_DEPOSIT_RESERVATION,
   type ProposalAccessDeps,
 } from "./proposal-access";
-import { CheckoutPendingError } from "@/application/errors/application-error";
 
 export interface DeclineProposalDeps extends ProposalAccessDeps {
   unitOfWork: UnitOfWorkPort;
@@ -43,7 +42,7 @@ export class DeclineProposalUseCase {
 
   async execute(rawInput: unknown, pin?: string): Promise<DeclineProposalOutput> {
     const input = declineProposalInputSchema.parse(rawInput);
-    const now = this.deps.now?.() ?? new Date();
+    const now = this.deps.now ?? (() => new Date());
 
     const proposal = await this.deps.unitOfWork.run(async (tx) => {
       const found = await authorizeProposalClient(
@@ -59,7 +58,7 @@ export class DeclineProposalUseCase {
       const quote = await tx.quoteRequests.findById(found.quoteRequestId);
       if (!quote) throw new NotFoundError("Solicitação de orçamento");
 
-      found.decline(now);
+      found.decline(now());
       markLeadLost(quote);
       await tx.quoteRequests.save(quote);
       await tx.proposals.save(found);
@@ -74,7 +73,7 @@ export class DeclineProposalUseCase {
     return declineProposalOutputSchema.parse({
       proposalId: proposal.id,
       status: proposal.status,
-      declinedAt: (proposal.declinedAt ?? now).toISOString(),
+      declinedAt: (proposal.declinedAt ?? now()).toISOString(),
     });
   }
 }

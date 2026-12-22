@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
+import { PROPOSAL_PLAN_LIMITS } from "@/domain/value-objects/proposal-plan";
 import {
   centsSchema,
   dateInputSchema,
@@ -11,6 +12,9 @@ import {
 
 export const paymentMethodSchema = z.enum(PaymentMethod);
 export const proposalStatusSchema = z.enum(ProposalStatus);
+const deadlineDaysSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.deadlineDays);
+const durationMinutesSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.durationMinutes);
+const includedPhotosSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.includedPhotos);
 
 export const proposalItemInputSchema = z.object({
   description: z.string().trim().min(2, "Descrição do item muito curta.").max(200),
@@ -39,10 +43,10 @@ export const createProposalInputSchema = z
     items: z.array(proposalItemInputSchema).max(50).default([]),
     discountCents: centsSchema.default(0),
     paymentTerms: z.string().trim().max(1000).default(""),
-    deadlineDays: z.coerce.number().int().min(0).max(3650).default(0),
+    deadlineDays: deadlineDaysSchema.default(0),
     serviceType: z.string().trim().max(120).default(""),
-    durationMinutes: z.coerce.number().int().min(0).max(1440).default(0),
-    includedPhotos: z.coerce.number().int().min(0).max(10000).default(0),
+    durationMinutes: durationMinutesSchema.default(0),
+    includedPhotos: includedPhotosSchema.default(0),
     extraPhotoPriceCents: centsSchema.default(0),
     travelFeeCents: centsSchema.default(0),
     scopeNotes: z.string().trim().max(2000).default(""),
@@ -98,10 +102,10 @@ export const updateProposalInputSchema = z
     totalCents: positiveCentsSchema.optional(),
     depositCents: z.number().int().nonnegative().optional(),
     paymentTerms: z.string().trim().max(1000).optional(),
-    deadlineDays: z.coerce.number().int().min(0).max(3650).optional(),
+    deadlineDays: deadlineDaysSchema.optional(),
     serviceType: z.string().trim().max(120).optional(),
-    durationMinutes: z.coerce.number().int().min(0).max(1440).optional(),
-    includedPhotos: z.coerce.number().int().min(0).max(10000).optional(),
+    durationMinutes: durationMinutesSchema.optional(),
+    includedPhotos: includedPhotosSchema.optional(),
     extraPhotoPriceCents: centsSchema.optional(),
     travelFeeCents: centsSchema.optional(),
     scopeNotes: z.string().trim().max(2000).optional(),

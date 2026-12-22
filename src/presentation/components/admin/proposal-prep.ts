@@ -1,8 +1,8 @@
 /**
  * Regras puras de preparação de proposta comercial no CRM.
  *
- * Responsabilidades: estado do formulário, cálculo de totais em centavos,
- * itens/payload, validação, pré-preenchimento e decisões de fluxo do Kanban.
+ * Responsabilidades: estado do formulário, adaptação das regras do plano,
+ * itens/payload, pré-preenchimento e decisões de fluxo do Kanban.
  * Formatação monetária/duração e compartilhamento ficam nos módulos dedicados
  * `proposal-format.ts` e `proposal-sharing.ts`, reexportados aqui para manter
  * o contrato público existente.
@@ -19,6 +19,15 @@ import type {
 } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { isProposalDeadlineReached } from "@/domain/entities/proposal";
+import { InvalidMoneyError } from "@/domain/errors/domain-error";
+import { Money } from "@/domain/value-objects/money";
+import {
+  evaluateProposalAmounts,
+  isProposalPlanQuantity,
+  PROPOSAL_PLAN_LIMITS,
+  type ProposalAmountIssue,
+} from "@/domain/value-objects/proposal-plan";
 
 export {
   formatCents,
@@ -72,24 +81,42 @@ const PACKAGE_PREFIX = "Pacote";
 const DAY_IN_MS = 86_400_000;
 const DATE_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+type ProposalPrepAmounts = Pick<
+  ProposalPrepValues,
+  "baseValueCents" | "travelFeeCents" | "discountCents" | "depositCents"
+>;
+
+const AMOUNT_MESSAGES: Record<ProposalAmountIssue, string> = {
+  negativeDiscount: "O desconto não pode ser negativo.",
+  discountWithoutItems: "O desconto exige itens na proposta.",
+  discountAboveSubtotal: "O desconto não pode exceder o valor base com adicionais.",
+  inconsistentTotal: "O total deve corresponder ao subtotal menos o desconto.",
+  nonPositiveTotal: "O total da proposta deve ser positivo.",
+  negativeDeposit: "O sinal não pode ser negativo.",
+  depositAboveTotal: "O sinal não pode exceder o total da proposta.",
+};
+
+function evaluatePrepAmounts(values: ProposalPrepAmounts) {
+  try {
+    return evaluateProposalAmounts(
+      [Money.fromCents(Math.max(0, values.baseValueCents)), Money.fromCents(Math.max(0, values.travelFeeCents))],
+      Money.fromCents(values.discountCents),
+      Money.fromCents(values.depositCents),
+    );
+  } catch (error) {
+    if (error instanceof InvalidMoneyError) return null;
+    throw error;
+  }
+}
+
 /** Calcula subtotal, total e saldo restante em centavos inteiros. */
-export function calculateProposalTotals(
-  values: Pick<
-    ProposalPrepValues,
-    "baseValueCents" | "travelFeeCents" | "discountCents" | "depositCents"
-  >,
-): ProposalTotals {
-  const subtotalCents =
-    Math.max(0, values.baseValueCents) + Math.max(0, values.travelFeeCents);
-  const totalCents = Math.max(
-    0,
-    subtotalCents - Math.max(0, values.discountCents),
-  );
-  const remainingCents = Math.max(
-    0,
-    totalCents - Math.max(0, values.depositCents),
-  );
-  return { subtotalCents, totalCents, remainingCents };
+export function calculateProposalTotals(values: ProposalPrepAmounts): ProposalTotals {
+  const plan = evaluatePrepAmounts(values);
+  return {
+    subtotalCents: plan?.subtotal.toCents() ?? 0,
+    totalCents: plan?.total.toCents() ?? 0,
+    remainingCents: plan?.remaining.toCents() ?? 0,
+  };
 }
 
 /** Converte o formulário nos itens comerciais persistidos na proposta. */
@@ -120,34 +147,31 @@ export function validateProposalPrep(values: ProposalPrepValues): string[] {
   if (values.title.trim().length < 2) {
     errors.push("Informe o título/pacote da proposta.");
   }
-  if (!Number.isInteger(values.baseValueCents) || values.baseValueCents <= 0) {
+  if (!Number.isSafeInteger(values.baseValueCents) || values.baseValueCents <= 0) {
     errors.push("Informe um valor base maior que zero.");
   }
-  if (values.discountCents > values.baseValueCents + values.travelFeeCents) {
-    errors.push("O desconto não pode exceder o valor base com adicionais.");
+  if (!Number.isSafeInteger(values.travelFeeCents) || values.travelFeeCents < 0 ||
+      !Number.isSafeInteger(values.extraPhotoPriceCents) || values.extraPhotoPriceCents < 0) {
+    errors.push("Informe valores válidos para deslocamento e foto extra.");
   }
-  if (values.depositCents < 0) {
-    errors.push("O sinal não pode ser negativo.");
-  }
-  const totals = calculateProposalTotals(values);
-  if (totals.totalCents <= 0) {
-    errors.push("O total da proposta deve ser positivo.");
-  }
-  if (values.depositCents > totals.totalCents) {
-    errors.push("O sinal não pode exceder o total da proposta.");
-  }
+  const plan = evaluatePrepAmounts(values);
+  if (plan) errors.push(...plan.issues.map((issue) => AMOUNT_MESSAGES[issue]));
+  else errors.push("Informe valores monetários válidos em centavos.");
   const expiration = fromDateInputToIso(values.expiresAt);
   if (!expiration) {
     errors.push("Informe uma data de validade válida.");
-  } else if (Date.parse(expiration) <= Date.now()) {
+  } else if (isProposalDeadlineReached(new Date(expiration), new Date())) {
     errors.push("A validade deve ser uma data futura.");
   }
   if (
-    values.deadlineDays < 0 ||
-    values.durationMinutes < 0 ||
-    values.includedPhotos < 0
+    !isProposalPlanQuantity(values.deadlineDays, "deadlineDays") ||
+    !isProposalPlanQuantity(values.durationMinutes, "durationMinutes") ||
+    !isProposalPlanQuantity(values.includedPhotos, "includedPhotos")
   ) {
-    errors.push("Prazos, duração e quantidade de fotos não podem ser negativos.");
+    errors.push(
+      `Use inteiros de zero até ${PROPOSAL_PLAN_LIMITS.deadlineDays} dias, ` +
+      `${PROPOSAL_PLAN_LIMITS.durationMinutes} minutos e ${PROPOSAL_PLAN_LIMITS.includedPhotos} fotos.`,
+    );
   }
   return errors;
 }

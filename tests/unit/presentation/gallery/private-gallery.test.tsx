@@ -26,6 +26,7 @@ describe("seleção e download do álbum privado", () => {
   let requests: string[];
   let checkoutBodies: Array<Record<string, unknown>>;
   let storageStatus: number;
+  let deliveryOnly: boolean;
   const addToCart = vi.fn<(group: CartAlbum) => void>();
 
   beforeEach(() => {
@@ -37,6 +38,7 @@ describe("seleção e download do álbum privado", () => {
     requests = [];
     checkoutBodies = [];
     storageStatus = 200;
+    deliveryOnly = false;
     addToCart.mockClear();
     HTMLDialogElement.prototype.showModal = vi.fn();
     HTMLDialogElement.prototype.close = vi.fn();
@@ -53,7 +55,7 @@ describe("seleção e download do álbum privado", () => {
         includedPhotos: 1, includedVideos: 1,
         remainingIncludedPhotos: Number(!items.some(item => item.mediaType === "PHOTO" && item.includedInPackage)),
         remainingIncludedVideos: Number(!items.some(item => item.mediaType === "VIDEO" && item.includedInPackage)),
-        photoPriceCents: 500, videoPriceCents: 2500, extraPhotoUnitPriceCents: 500, items, nextCursor: null,
+        photoPriceCents: 500, videoPriceCents: 2500, extraPhotoUnitPriceCents: 500, items, nextCursor: null, deliveryOnly,
       });
       if (path.endsWith("/checkout")) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -138,6 +140,17 @@ describe("seleção e download do álbum privado", () => {
     root = createRoot(container);
     await open();
   }
+
+  it("mantém a entrega de originais do álbum encerrado após o PIN", async () => {
+    deliveryOnly = true;
+    items = [media("foto-paga", "PHOTO", { paid: true })];
+    await open();
+    expect(container.textContent).toContain("Álbum encerrado");
+    expect(container.textContent).not.toContain("Finalizar seleção");
+    await act(async () => button("Baixar original").click());
+    expect(requests).toEqual(["foto-paga"]);
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce();
+  });
 
   it("ignora o histórico legado e libera só as mídias adquiridas no servidor", async () => {
     items = [

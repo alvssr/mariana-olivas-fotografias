@@ -6,6 +6,13 @@ import {
 } from "../errors/domain-error";
 import { Money } from "../value-objects/money";
 import {
+  evaluateProposalAmounts,
+  isProposalPlanQuantity,
+  PROPOSAL_PLAN_LIMITS,
+  sumProposalSubtotals,
+  type ProposalAmountIssue,
+} from "../value-objects/proposal-plan";
+import {
   requireIntegerAtLeast,
   requireNonEmptyString,
   requireValidDate,
@@ -62,7 +69,7 @@ export interface ProposalProps {
   id: string;
   quoteRequestId: string;
   title: string;
-  total: Money;
+  total?: Money;
   depositAmount: Money;
   expiresAt: Date;
   status?: ProposalStatus;
@@ -143,16 +150,42 @@ const PROPOSAL_TRANSITIONS: Record<ProposalStatus, readonly ProposalStatus[]> = 
 
 const PUBLIC_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{3,39}$/;
 
+/** A validade termina no próprio instante do vencimento. */
+export function isProposalDeadlineReached(expiresAt: Date, at: Date): boolean {
+  return at.getTime() >= expiresAt.getTime();
+}
+
 function defaultPublicCode(id: string): string {
   const compact = id.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   return `PROP-${compact.slice(-6).padStart(6, "0")}`;
 }
 
-function sumItems(items: readonly ProposalItem[]): Money {
-  return items.reduce(
-    (total, item) => total.add(item.subtotal),
-    Money.zero(),
+const AMOUNT_ERRORS: Record<ProposalAmountIssue, string> = {
+  negativeDiscount: "Desconto não pode ser negativo.",
+  discountWithoutItems: "Desconto exige itens na proposta.",
+  discountAboveSubtotal: "Desconto não pode exceder o subtotal.",
+  inconsistentTotal: "Total deve corresponder ao subtotal menos o desconto.",
+  nonPositiveTotal: "Total da proposta deve ser positivo.",
+  negativeDeposit: "Sinal da proposta não pode ser negativo.",
+  depositAboveTotal: "Sinal não pode exceder o total da proposta.",
+};
+
+function resolvePlanTotal(
+  items: readonly ProposalItem[], discount: Money, deposit: Money, statedTotal?: Money,
+): Money {
+  const { total, issues } = evaluateProposalAmounts(
+    items.map((item) => item.subtotal), discount, deposit, statedTotal,
   );
+  const issue = issues[0];
+  if (issue) throw new ValidationError(AMOUNT_ERRORS[issue]);
+  return total;
+}
+
+function requirePlanQuantity(value: number, field: keyof typeof PROPOSAL_PLAN_LIMITS, label: string): number {
+  if (!isProposalPlanQuantity(value, field)) {
+    throw new ValidationError(`${label} deve ser um inteiro entre 0 e ${PROPOSAL_PLAN_LIMITS[field]}.`);
+  }
+  return value;
 }
 
 export class Proposal {
@@ -190,7 +223,6 @@ export class Proposal {
       "ID da solicitação",
     );
     this.titleValue = requireNonEmptyString(props.title, "Título da proposta");
-    this.totalValue = props.total;
     this.depositAmountValue = props.depositAmount;
     this.expiresAtValue = requireValidDate(props.expiresAt, "Validade da proposta");
     this.createdAtValue = requireValidDate(
@@ -210,21 +242,22 @@ export class Proposal {
     );
     this.itemsValue = props.items ? [...props.items] : [];
     this.discountValue = props.discount ?? Money.zero();
+    this.totalValue = resolvePlanTotal(this.itemsValue, this.discountValue, this.depositAmountValue, props.total);
     this.paymentTermsValue = props.paymentTerms?.trim() ?? "";
-    this.deadlineDaysValue = requireIntegerAtLeast(
+    this.deadlineDaysValue = requirePlanQuantity(
       props.deadlineDays ?? 0,
-      0,
+      "deadlineDays",
       "Prazo em dias",
     );
     this.serviceTypeValue = props.serviceType?.trim() ?? "";
-    this.durationMinutesValue = requireIntegerAtLeast(
+    this.durationMinutesValue = requirePlanQuantity(
       props.durationMinutes ?? 0,
-      0,
+      "durationMinutes",
       "Duração do ensaio",
     );
-    this.includedPhotosValue = requireIntegerAtLeast(
+    this.includedPhotosValue = requirePlanQuantity(
       props.includedPhotos ?? 0,
-      0,
+      "includedPhotos",
       "Fotos incluídas",
     );
     this.extraPhotoPriceValue = props.extraPhotoPrice ?? Money.zero();
@@ -245,7 +278,7 @@ export class Proposal {
       ? requireValidDate(props.counterProposedAt, "Contra-proposta")
       : null;
 
-    this.assertInvariants();
+    this.assertPlanDates(this.expiresAtValue);
   }
 
   private validatePublicCode(value: string): string {
@@ -258,34 +291,9 @@ export class Proposal {
     return code;
   }
 
-  private assertInvariants(): void {
-    if (!this.totalValue.isPositive()) {
-      throw new ValidationError("Total da proposta deve ser positivo.");
-    }
-    if (this.depositAmountValue.isNegative()) {
-      throw new ValidationError("Sinal da proposta não pode ser negativo.");
-    }
-    if (this.depositAmountValue.greaterThan(this.totalValue)) {
-      throw new ValidationError("Sinal não pode exceder o total da proposta.");
-    }
-    if (this.expiresAtValue.getTime() <= this.createdAtValue.getTime()) {
+  private assertPlanDates(expiresAt: Date): void {
+    if (isProposalDeadlineReached(expiresAt, this.createdAtValue)) {
       throw new ValidationError("Validade deve ser posterior à criação.");
-    }
-    if (this.discountValue.isNegative()) {
-      throw new ValidationError("Desconto não pode ser negativo.");
-    }
-    if (this.itemsValue.length > 0) {
-      const expected = this.subtotal.subtract(this.discountValue);
-      if (this.discountValue.greaterThan(this.subtotal)) {
-        throw new ValidationError("Desconto não pode exceder o subtotal.");
-      }
-      if (!expected.equals(this.totalValue)) {
-        throw new ValidationError(
-          "Total deve corresponder ao subtotal menos o desconto.",
-        );
-      }
-    } else if (!this.discountValue.isZero()) {
-      throw new ValidationError("Desconto exige itens na proposta.");
     }
   }
 
@@ -337,8 +345,11 @@ export class Proposal {
     return this.statusValue;
   }
 
-  get isExpired(): boolean {
-    return this.statusValue === ProposalStatus.EXPIRED;
+  /** Indica expiração registrada ou por prazo de uma proposta ainda em aberto. */
+  isExpired(at: Date = new Date()): boolean {
+    return this.statusValue === ProposalStatus.EXPIRED ||
+      (PROPOSAL_TRANSITIONS[this.statusValue].length > 0 &&
+        isProposalDeadlineReached(this.expiresAtValue, at));
   }
 
   get pinHash(): string | null {
@@ -362,7 +373,7 @@ export class Proposal {
   }
 
   get subtotal(): Money {
-    return sumItems(this.itemsValue);
+    return sumProposalSubtotals(this.itemsValue.map((item) => item.subtotal));
   }
 
   get paymentTerms(): string {
@@ -419,52 +430,25 @@ export class Proposal {
     );
     const nextItems = changes.items ?? this.itemsValue;
     const nextDiscount = changes.discount ?? this.discountValue;
-    if (nextDiscount.isNegative()) {
-      throw new ValidationError("Desconto não pode ser negativo.");
-    }
-    let nextTotal: Money;
-    if (nextItems.length > 0) {
-      const subtotal = sumItems(nextItems);
-      if (nextDiscount.greaterThan(subtotal)) {
-        throw new ValidationError("Desconto não pode exceder o subtotal.");
-      }
-      const computed = subtotal.subtract(nextDiscount);
-      nextTotal = changes.total ?? computed;
-      if (!nextTotal.equals(computed)) {
-        throw new ValidationError(
-          "Total deve corresponder ao subtotal menos o desconto.",
-        );
-      }
-    } else {
-      if (!nextDiscount.isZero()) {
-        throw new ValidationError("Desconto exige itens na proposta.");
-      }
-      nextTotal = changes.total ?? this.totalValue;
-    }
     const nextDeposit = changes.depositAmount ?? this.depositAmountValue;
+    const nextTotal = resolvePlanTotal(
+      nextItems, nextDiscount, nextDeposit, changes.total ?? (nextItems.length ? undefined : this.totalValue),
+    );
     const nextExpiresAt = changes.expiresAt
       ? requireValidDate(changes.expiresAt, "Validade da proposta")
       : this.expiresAtValue;
-    if (!nextTotal.isPositive()) {
-      throw new ValidationError("Total da proposta deve ser positivo.");
-    }
-    if (nextDeposit.isNegative() || nextDeposit.greaterThan(nextTotal)) {
-      throw new ValidationError("Sinal não pode exceder o total da proposta.");
-    }
-    if (nextExpiresAt.getTime() <= this.createdAtValue.getTime()) {
-      throw new ValidationError("Validade deve ser posterior à criação.");
-    }
+    this.assertPlanDates(nextExpiresAt);
     const nextDeadline =
       changes.deadlineDays !== undefined
-        ? requireIntegerAtLeast(changes.deadlineDays, 0, "Prazo em dias")
+        ? requirePlanQuantity(changes.deadlineDays, "deadlineDays", "Prazo em dias")
         : this.deadlineDaysValue;
     const nextDuration =
       changes.durationMinutes !== undefined
-        ? requireIntegerAtLeast(changes.durationMinutes, 0, "Duração do ensaio")
+        ? requirePlanQuantity(changes.durationMinutes, "durationMinutes", "Duração do ensaio")
         : this.durationMinutesValue;
     const nextIncludedPhotos =
       changes.includedPhotos !== undefined
-        ? requireIntegerAtLeast(changes.includedPhotos, 0, "Fotos incluídas")
+        ? requirePlanQuantity(changes.includedPhotos, "includedPhotos", "Fotos incluídas")
         : this.includedPhotosValue;
     const nextExtraPhotoPrice = changes.extraPhotoPrice ?? this.extraPhotoPriceValue;
     if (nextExtraPhotoPrice.isNegative()) {
@@ -513,7 +497,7 @@ export class Proposal {
   send(at: Date = new Date()): void {
     const when = requireValidDate(at, "Data de envio");
     this.assertTransition(ProposalStatus.SENT);
-    if (when.getTime() > this.expiresAtValue.getTime()) {
+    if (this.isExpired(when)) {
       throw new ProposalExpiredError("Não é possível enviar proposta expirada.");
     }
     this.statusValue = ProposalStatus.SENT;
@@ -529,10 +513,9 @@ export class Proposal {
 
   /** Cliente pede ajuste: mensagem fica registrada para o CRM. */
   counterPropose(message: string, at: Date = new Date()): void {
-    this.assertTransition(ProposalStatus.COUNTER_PROPOSAL);
-    const text = requireNonEmptyString(message, "Mensagem da contra-proposta");
     const respondedAt = requireValidDate(at, "Data da contra-proposta");
-    if (respondedAt.getTime() > this.expiresAtValue.getTime()) throw new ProposalExpiredError();
+    this.assertResponseTransition(ProposalStatus.COUNTER_PROPOSAL, respondedAt);
+    const text = requireNonEmptyString(message, "Mensagem da contra-proposta");
     this.counterProposalMessageValue = text;
     this.counterProposedAtValue = respondedAt;
     this.statusValue = ProposalStatus.COUNTER_PROPOSAL;
@@ -540,10 +523,7 @@ export class Proposal {
 
   assertCanAccept(at: Date): void {
     requireValidDate(at, "Data de aceite");
-    this.assertTransition(ProposalStatus.ACCEPTED);
-    if (at.getTime() > this.expiresAtValue.getTime()) {
-      throw new ProposalExpiredError();
-    }
+    this.assertResponseTransition(ProposalStatus.ACCEPTED, at);
   }
 
   accept(at: Date = new Date()): void {
@@ -554,9 +534,14 @@ export class Proposal {
 
   decline(at: Date = new Date()): void {
     const when = requireValidDate(at, "Data de recusa");
-    this.assertTransition(ProposalStatus.DECLINED);
+    this.assertResponseTransition(ProposalStatus.DECLINED, when);
     this.statusValue = ProposalStatus.DECLINED;
     this.declinedAtValue = when;
+  }
+
+  private assertResponseTransition(to: ProposalStatus, at: Date): void {
+    if (this.statusValue !== ProposalStatus.EXPIRED) this.assertTransition(to);
+    if (this.isExpired(at)) throw new ProposalExpiredError();
   }
 
   expire(): void {

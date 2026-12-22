@@ -1,4 +1,5 @@
 import type { CrmProposalMetrics } from "@/application/dtos/proposals";
+import { isProposalDeadlineReached } from "@/domain/entities/proposal";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 
 interface MetricProposal {
@@ -29,7 +30,7 @@ export function computeCrmMetrics(
   now = new Date(),
 ): CrmProposalMetrics {
   const effective = proposals.map((proposal) =>
-    OPEN_STATUSES.includes(proposal.status) && Date.parse(proposal.expiresAt) < now.getTime()
+    OPEN_STATUSES.includes(proposal.status) && isProposalDeadlineReached(new Date(proposal.expiresAt), now)
       ? { ...proposal, status: ProposalStatus.EXPIRED }
       : proposal,
   );

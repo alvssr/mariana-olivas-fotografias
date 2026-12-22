@@ -85,11 +85,12 @@ describe("paginação de fotos do álbum público", () => {
         });
       }
       if (url.startsWith("/api/store/photos?")) {
+        const cursor = new URL(url, "https://example.com").searchParams.get("cursor");
         return Response.json({
           galleryId: "pub-1",
           galleryTitle: "Festa pública",
-          items: photos,
-          nextCursor: null,
+          items: cursor ? photos.slice(30) : photos.slice(0, 30),
+          nextCursor: cursor ? null : "photo-30",
         });
       }
       throw new Error("Requisição inesperada: " + url);
@@ -108,6 +109,7 @@ describe("paginação de fotos do álbum público", () => {
         await act(async () => openButton.click());
       }
       expect(fetchMock).toHaveBeenCalledWith("/api/store/photos?galleryId=pub-1&limit=100", expect.anything());
+      expect(fetchMock).toHaveBeenCalledWith("/api/store/photos?galleryId=pub-1&limit=100&cursor=photo-30", expect.anything());
 
       const select = () =>
         localContainer.querySelector<HTMLSelectElement>('select[aria-label="Itens por página"]')!;

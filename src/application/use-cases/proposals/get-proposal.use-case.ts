@@ -9,6 +9,7 @@ import { toGetProposalOutput } from "./proposal-mappers";
 
 export interface GetProposalDeps extends ProposalAccessDeps {
   unitOfWork: UnitOfWorkPort;
+  now?: () => Date;
 }
 
 /**
@@ -40,6 +41,6 @@ export class GetProposalUseCase {
       return { proposal, quote };
     });
 
-    return toGetProposalOutput(proposal, quote);
+    return toGetProposalOutput(proposal, quote, this.deps.now?.() ?? new Date());
   }
 }

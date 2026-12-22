@@ -1,28 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { z } from "zod";
-import {
-  acceptProposalOutputSchema,
-  counterProposalOutputSchema,
-  declineProposalOutputSchema,
-  getProposalOutputSchema,
-  type AcceptProposalOutput,
-  type CounterProposalOutput,
-  type GetProposalOutput,
-} from "@/application/dtos/proposals";
+import { useEffect, useState, type FormEvent } from "react";
+import { getProposalOutputSchema, type GetProposalOutput } from "@/application/dtos/proposals";
 import { Alert } from "../ui/alert";
 import { Badge, type BadgeTone } from "../ui/badge";
 import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
-import { cn } from "../ui/cn";
-import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
-import { Textarea } from "../ui/textarea";
+import { formatCurrency, formatDateTime } from "./proposal-display-format";
+import { ProposalResponsePanel } from "./proposal-response-panel";
 
 type LoadState = "loading" | "ready" | "pin" | "not-found" | "error";
-type PaymentChoice = "PIX" | "CREDIT_CARD";
 type ProposalStatusValue = GetProposalOutput["status"];
 
 const STATUS_META: Record<
@@ -39,37 +28,9 @@ const STATUS_META: Record<
   CANCELLED: { label: "Cancelada", tone: "muted" },
 };
 
-const PAYMENT_OPTIONS: Array<{
-  value: PaymentChoice;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "PIX",
-    label: "Pix",
-    description: "Confirmação imediata do sinal.",
-  },
-  {
-    value: "CREDIT_CARD",
-    label: "Cartão de crédito",
-    description: "Cobrança na fatura do cartão.",
-  },
-];
-
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-const emailSchema = z.email("Informe um e-mail válido.");
-
 interface ApiErrorBody {
   error?: string;
   message?: string;
-}
-
-function formatCurrency(cents: number): string {
-  return currencyFormatter.format(cents / 100);
 }
 
 function formatEventDate(value: string): string {
@@ -80,16 +41,6 @@ function formatEventDate(value: string): string {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
-  }).format(date);
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "America/Sao_Paulo",
   }).format(date);
 }
 
@@ -119,14 +70,6 @@ function includedItems(eventType: string): string[] {
   ];
 }
 
-function createIdempotencyKey(proposalId: string): string {
-  const random =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `proposal-${proposalId}-${random}`.slice(0, 200);
-}
-
 export function ProposalView({ proposalId }: { proposalId: string }) {
   const [proposal, setProposal] = useState<GetProposalOutput | null>(null);
   const [state, setState] = useState<LoadState>("loading");
@@ -134,21 +77,6 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
   const [attempt, setAttempt] = useState(0);
   const [pinInput, setPinInput] = useState("");
   const [pin, setPin] = useState("");
-
-  const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [accepting, setAccepting] = useState(false);
-  const [acceptError, setAcceptError] = useState<string | null>(null);
-  const [accepted, setAccepted] = useState<AcceptProposalOutput | null>(null);
-  const [counterMessage, setCounterMessage] = useState("");
-  const [counterSending, setCounterSending] = useState(false);
-  const [counterError, setCounterError] = useState<string | null>(null);
-  const [counterResult, setCounterResult] =
-    useState<CounterProposalOutput | null>(null);
-  const [declineConfirmOpen, setDeclineConfirmOpen] = useState(false);
-  const [declining, setDeclining] = useState(false);
-  const [declineError, setDeclineError] = useState<string | null>(null);
-  const idempotencyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -216,77 +144,6 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     setAttempt((value) => value + 1);
   }
 
-  async function handleAccept() {
-    if (!proposal || !pin || counterSending) return;
-
-    const email = customerEmail.trim();
-    if (email && !emailSchema.safeParse(email).success) {
-      setAcceptError("Informe um e-mail válido ou deixe o campo em branco.");
-      return;
-    }
-
-    if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = createIdempotencyKey(proposal.id);
-    }
-
-    setAccepting(true);
-    setAcceptError(null);
-
-    try {
-      const response = await fetch("/api/proposals/accept", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
-        body: JSON.stringify({
-          proposalId: proposal.id,
-          paymentMethod,
-          idempotencyKey: idempotencyKeyRef.current,
-          ...(email ? { customerEmail: email } : {}),
-        }),
-      });
-
-      const body: unknown = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        const errorBody = (body ?? {}) as ApiErrorBody;
-        if (response.status === 410) {
-          setProposal((current) =>
-            current ? { ...current, expired: true } : current,
-          );
-        }
-        setAcceptError(
-          errorBody.message ??
-            "Não foi possível registrar o aceite agora. Tente novamente.",
-        );
-        return;
-      }
-
-      const parsed = acceptProposalOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        setAcceptError(
-          "Recebemos uma resposta inesperada do servidor. Tente novamente.",
-        );
-        return;
-      }
-
-      setAccepted(parsed.data);
-      setProposal((current) =>
-        current
-          ? {
-              ...current,
-              status: parsed.data.proposalStatus,
-              acceptedAt: new Date().toISOString(),
-            }
-          : current,
-      );
-    } catch {
-      setAcceptError(
-        "Falha de conexão ao registrar o aceite. Verifique sua internet e tente novamente.",
-      );
-    } finally {
-      setAccepting(false);
-    }
-  }
-
   if (state === "loading") {
     return (
       <Card className="flex items-center gap-2 p-6 font-body text-body-sm text-on-surface-muted">
@@ -294,87 +151,6 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
         Carregando proposta comercial...
       </Card>
     );
-  }
-
-  async function handleCounter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!proposal || !pin || accepting) return;
-    const message = counterMessage.trim();
-    if (message.length < 10) {
-      setCounterError("Descreva o ajuste desejado com pelo menos 10 caracteres.");
-      return;
-    }
-    setCounterSending(true);
-    setCounterError(null);
-    try {
-      const response = await fetch("/api/proposals/counter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
-        body: JSON.stringify({ publicCode: proposal.publicCode, message }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        if (response.status === 410) {
-          setProposal({ ...proposal, expired: true });
-        }
-        setCounterError((body as ApiErrorBody | null)?.message ?? "Não foi possível enviar a contraproposta.");
-        return;
-      }
-      const parsed = counterProposalOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        setCounterError("Resposta inesperada ao enviar a contraproposta.");
-        return;
-      }
-      setCounterResult(parsed.data);
-      setCounterMessage("");
-      setProposal({
-        ...proposal,
-        status: parsed.data.status,
-        counterProposalMessage: parsed.data.message,
-        counterProposedAt: parsed.data.counterProposedAt,
-      });
-    } catch {
-      setCounterError("Falha de conexão ao enviar a contraproposta. Tente novamente.");
-    } finally {
-      setCounterSending(false);
-    }
-  }
-
-  async function handleDecline() {
-    if (!proposal || !pin || declining || accepting || counterSending) return;
-    setDeclining(true);
-    setDeclineError(null);
-    try {
-      const response = await fetch("/api/proposals/decline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
-        body: JSON.stringify({ proposalId: proposal.id }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setDeclineError(
-          (body as ApiErrorBody | null)?.message ??
-            "Não foi possível registrar a recusa agora. Tente novamente.",
-        );
-        setDeclineConfirmOpen(false);
-        return;
-      }
-      const parsed = declineProposalOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        setDeclineError("Resposta inesperada ao registrar a recusa.");
-        setDeclineConfirmOpen(false);
-        return;
-      }
-      setProposal({ ...proposal, status: parsed.data.status });
-      setDeclineConfirmOpen(false);
-    } catch {
-      setDeclineError(
-        "Falha de conexão ao registrar a recusa. Verifique sua internet e tente novamente.",
-      );
-      setDeclineConfirmOpen(false);
-    } finally {
-      setDeclining(false);
-    }
   }
 
   if (state === "pin") {
@@ -440,18 +216,11 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     );
   }
 
-  const statusMeta = STATUS_META[proposal.status];
+  const statusMeta = STATUS_META[proposal.expired ? "EXPIRED" : proposal.status];
   const remainingCents = Math.max(
     0,
     proposal.totalCents - proposal.depositCents,
   );
-  const canCounter = Boolean(pin) && !proposal.expired &&
-    (proposal.status === "SENT" || proposal.status === "VIEWED");
-  const canAccept = canCounter && proposal.depositCents > 0;
-  const awaitingCounterReview = proposal.status === "COUNTER_PROPOSAL";
-  const adminPreview = !pin && (proposal.status === "SENT" || proposal.status === "VIEWED");
-  const isAccepted = proposal.status === "ACCEPTED";
-  const isDeclined = proposal.status === "DECLINED";
   const eventType = proposal.event?.type ?? "Ensaio";
   const serviceType = proposal.serviceType || eventType;
   const items =
@@ -677,261 +446,12 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
           ) : null}
         </div>
 
-        <aside className="flex flex-col gap-4 lg:col-span-5 lg:sticky lg:top-28">
-          <Card className="flex flex-col gap-5 p-6">
-            <div className="flex flex-col gap-1">
-              <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
-                Investimento
-              </p>
-              <p className="font-display text-headline-lg text-on-surface tabular-nums">
-                {formatCurrency(proposal.totalCents)}
-              </p>
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Sinal de {formatCurrency(proposal.depositCents)} para confirmar
-                a reserva.
-              </p>
-            </div>
-
-            {isAccepted ? (
-              <div className="flex flex-col gap-4 border-t border-border pt-5">
-                <Alert tone="info" title="Aceite confirmado">
-                  <p>
-                    {proposal.acceptedAt
-                      ? `Sua proposta foi aceita em ${formatDateTime(proposal.acceptedAt)}.`
-                      : "Sua proposta já foi aceita."}{" "}
-                    O estúdio entrará em contato com os próximos passos da
-                    reserva.
-                  </p>
-                </Alert>
-
-                {accepted ? (
-                  <>
-                    <dl className="flex flex-col gap-2 font-body text-body-sm text-on-surface-muted">
-                      <div className="flex items-center justify-between gap-3">
-                        <dt>Pedido</dt>
-                        <dd className="break-all text-on-surface tabular-nums">
-                          {accepted.orderId}
-                        </dd>
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <dt>Transação</dt>
-                        <dd className="break-all text-on-surface tabular-nums">
-                          {accepted.transactionId}
-                        </dd>
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <dt>Sinal</dt>
-                        <dd className="text-on-surface tabular-nums">
-                          {formatCurrency(accepted.amountCents)}
-                        </dd>
-                      </div>
-                    </dl>
-                    {accepted.duplicate ? (
-                      <p className="font-body text-body-sm text-on-surface-muted">
-                        Este aceite já havia sido registrado — nenhuma nova
-                        cobrança foi gerada.
-                      </p>
-                    ) : null}
-                    {accepted.checkoutUrl ? (
-                      <ButtonLink
-                        href={accepted.checkoutUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        size="lg"
-                        fullWidth
-                      >
-                        Ir para o pagamento
-                      </ButtonLink>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-            ) : canAccept ? (
-              <div className="flex flex-col gap-4 border-t border-border pt-5">
-                <fieldset className="flex flex-col gap-3">
-                  <legend className="font-title text-title-md text-on-surface">
-                    Forma de pagamento do sinal
-                  </legend>
-                  <div className="flex flex-col gap-2">
-                    {PAYMENT_OPTIONS.map((option) => {
-                      const selected = paymentMethod === option.value;
-                      return (
-                        <label
-                          key={option.value}
-                          className={cn(
-                            "flex min-h-[44px] cursor-pointer items-start gap-3 rounded-sm border p-3 transition-colors duration-200 focus-within:ring-2 focus-within:ring-primary",
-                            selected
-                              ? "border-primary bg-soft-highlight"
-                              : "border-border bg-surface hover:border-primary",
-                          )}
-                        >
-                          <input
-                            type="radio"
-                            name="paymentMethod"
-                            value={option.value}
-                            checked={selected}
-                            onChange={() => {
-                              setPaymentMethod(option.value);
-                              setAcceptError(null);
-                            }}
-                            className="mt-0.5 size-4 accent-primary"
-                          />
-                          <span className="flex flex-col">
-                            <span className="font-title text-title-md text-on-surface">
-                              {option.label}
-                            </span>
-                            <span className="font-body text-body-sm text-on-surface-muted">
-                              {option.description}
-                            </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                <Input
-                  label="E-mail para recibo (opcional)"
-                  name="customerEmail"
-                  type="email"
-                  value={customerEmail}
-                  onChange={(event) => {
-                    setCustomerEmail(event.target.value);
-                    setAcceptError(null);
-                  }}
-                  autoComplete="email"
-                  placeholder="voce@email.com"
-                  hint="Usado apenas para enviar o comprovante do sinal."
-                />
-
-                {acceptError ? (
-                  <Alert tone="error">
-                    <p>{acceptError}</p>
-                  </Alert>
-                ) : null}
-
-                <Button
-                  size="lg"
-                  fullWidth
-                  loading={accepting}
-                  disabled={counterSending}
-                  onClick={handleAccept}
-                >
-                  {accepting
-                    ? "Registrando aceite..."
-                    : `Aceitar e pagar ${formatCurrency(proposal.depositCents)}`}
-                </Button>
-                <p className="font-body text-body-sm text-on-surface-muted">
-                  Ao aceitar, você concorda com os termos desta proposta e
-                  autoriza a emissão da cobrança do sinal.
-                </p>
-              </div>
-            ) : awaitingCounterReview || adminPreview ? null : (
-              <div className="border-t border-border pt-5">
-                {proposal.expired || proposal.status === "EXPIRED" ? (
-                  <Alert tone="error" title="Proposta expirada">
-                    <p>
-                      Esta proposta expirou em{" "}
-                      {formatDateTime(proposal.expiresAt)}. Fale com o estúdio
-                      para emitir uma nova versão.
-                    </p>
-                  </Alert>
-                ) : isDeclined ? (
-                  <Alert tone="error" title="Proposta recusada">
-                    <p>
-                      Sua recusa foi registrada e o estúdio foi informado. Se
-                      quiser retomar, fale com a Mariana para emitir uma nova
-                      proposta.
-                    </p>
-                  </Alert>
-                ) : proposal.depositCents === 0 ? (
-                  <Alert tone="info" title="Proposta sem sinal">
-                    <p>
-                      Esta proposta não possui sinal configurado. Combine o
-                      aceite diretamente com o estúdio.
-                    </p>
-                  </Alert>
-                ) : proposal.status === "DRAFT" ? (
-                  <Alert tone="info" title="Proposta em preparação">
-                    <p>
-                      Esta proposta ainda está em preparação e não pode ser
-                      aceita neste momento.
-                    </p>
-                  </Alert>
-                ) : (
-                  <Alert tone="info" title="Proposta indisponível">
-                    <p>
-                      Esta proposta não está mais disponível para aceite. Fale
-                      com o estúdio para mais detalhes.
-                    </p>
-                  </Alert>
-                )}
-              </div>
-            )}
-          </Card>
-          {awaitingCounterReview ? (
-            <Alert tone="info" title="Contraproposta enviada">
-              <p>{counterResult?.message ?? proposal.counterProposalMessage}</p>
-              <p>O estúdio vai analisar seu pedido.</p>
-            </Alert>
-          ) : canCounter ? (
-            <Card className="p-6">
-              <form className="flex flex-col gap-4" onSubmit={handleCounter}>
-                <Textarea
-                  label="Ajustes solicitados"
-                  name="counterProposalMessage"
-                  required
-                  minLength={10}
-                  maxLength={2000}
-                  value={counterMessage}
-                  onChange={(event) => {
-                    setCounterMessage(event.target.value);
-                    setCounterError(null);
-                  }}
-                />
-                <Button type="submit" variant="secondary" loading={counterSending} disabled={accepting}>
-                  Enviar contraproposta
-                </Button>
-              </form>
-            </Card>
-          ) : null}
-          {counterError ? <Alert tone="error">{counterError}</Alert> : null}
-          {declineError ? <Alert tone="error">{declineError}</Alert> : null}
-          {canCounter && !awaitingCounterReview ? (
-            <Card className="flex flex-col gap-3 p-6">
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Não deseja seguir com esta proposta? Registre sua recusa e o
-                estúdio será avisado imediatamente.
-              </p>
-              <Button
-                variant="danger"
-                className="min-h-11"
-                disabled={accepting || counterSending || declining}
-                onClick={() => {
-                  setDeclineError(null);
-                  setDeclineConfirmOpen(true);
-                }}
-              >
-                Recusar proposta
-              </Button>
-            </Card>
-          ) : null}
-        </aside>
+        <ProposalResponsePanel key={proposal.id} proposal={proposal} pin={pin}
+          onUpdate={(changes) => setProposal((current) =>
+            current?.id === proposal.id ? { ...current, ...changes } : current,
+          )}
+        />
       </div>
-
-      <ConfirmDialog
-        open={declineConfirmOpen}
-        title="Recusar proposta?"
-        description="Ao recusar, a proposta será marcada como recusada e o lead será movido para Perdido no CRM do estúdio."
-        confirmLabel="Confirmar recusa"
-        cancelLabel="Cancelar"
-        tone="danger"
-        loading={declining}
-        onConfirm={() => void handleDecline()}
-        onCancel={() => {
-          if (!declining) setDeclineConfirmOpen(false);
-        }}
-      />
     </div>
   );
 }

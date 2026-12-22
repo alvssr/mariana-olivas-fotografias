@@ -1,40 +1,22 @@
-import type {
-  AdminPortfolioCollection,
-  AdminPortfolioItem,
-  AdminTestimonial,
+import {
+  sortOrderSchema,
+  type AdminPortfolioCollection,
+  type AdminPortfolioItem,
+  type AdminTestimonial,
 } from "@/application/dtos/content";
+import { contentImageUrlSchema } from "@/application/dtos/common";
 import { MAX_PORTFOLIO_IMAGES } from "@/domain/entities/portfolio-item";
-
-const MEDIA_PATH = /^\/api\/media\/[A-Za-z0-9._/-]+$/;
 
 /**
  * Valida URLs de imagem editorial aceitas pelo servidor: URL pública
  * http(s) herdada ou caminho interno `/api/media/...` gerado pelo upload.
  */
 export function isValidContentImageUrl(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return false;
-  if (trimmed.startsWith("/api/media/")) {
-    return (
-      MEDIA_PATH.test(trimmed) &&
-      !trimmed.includes("..") &&
-      !trimmed.includes("//")
-    );
-  }
-  try {
-    const url = new URL(trimmed);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
+  return contentImageUrlSchema.safeParse(value).success;
 }
 
 function parseSortOrder(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return 0;
-  const value = Number(trimmed);
-  if (!Number.isInteger(value) || value < 0) return null;
-  return value;
+  return sortOrderSchema.safeParse(raw).data ?? null;
 }
 
 function uniqueImages(images: readonly string[]): string[] {

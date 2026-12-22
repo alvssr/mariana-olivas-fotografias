@@ -709,6 +709,27 @@ describe("SendProposalUseCase com rascunho e PIN", () => {
 });
 
 describe("DeclineProposalUseCase", () => {
+  it.each([-1, 0, 1])("retorna a validade à tela e protege a recusa em %i ms", async (offset) => {
+    const harness = createHarness();
+    const proposal = aProposal({ status: ProposalStatus.SENT });
+    harness.repositories.proposals.seed(proposal);
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+    const now = () => new Date(proposal.expiresAt.getTime() + offset);
+    const get = new GetProposalUseCase({ ...harness, now });
+    const decline = new DeclineProposalUseCase({ ...harness, now });
+
+    const view = await get.execute({ id: proposal.id }, { pin: PROPOSAL_PIN });
+    expect(view.expired).toBe(offset >= 0);
+    const response = decline.execute({ proposalId: proposal.id }, PROPOSAL_PIN);
+    if (offset < 0) {
+      await expect(response).resolves.toMatchObject({ status: ProposalStatus.DECLINED });
+    } else {
+      await expect(response).rejects.toMatchObject({ code: "PROPOSAL_EXPIRED" });
+      expect(harness.repositories.proposals.all()[0]?.status).toBe(ProposalStatus.SENT);
+      expect(harness.repositories.quoteRequests.all()[0]?.status).toBe(QuoteRequestStatus.PROPOSAL_SENT);
+    }
+  });
+
   it("registra recusa pelo PIN, marca proposta como recusada e lead como perdido", async () => {
     const harness = createHarness();
     harness.repositories.quoteRequests.seed(

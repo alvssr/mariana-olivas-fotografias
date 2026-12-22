@@ -3,29 +3,18 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { cartCheckoutInputSchema, cartCheckoutOutputSchema, cartOrderOutputSchema, type CartOrderOutput } from "@/application/dtos/cart";
-import { downloadTokenSchema } from "@/application/dtos/common";
 import { estimateAlbum, type CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 import { Alert } from "../ui/alert";
 import { Button, ButtonLink } from "../ui/button";
 import { Input } from "../ui/input";
 import { PhoneInput } from "../ui/phone-input";
+import { consumeEmailedOrder, recoverLegacyOrders, restoreTrackedOrder, trackOrder } from "./cart-order-recovery";
 import { CartSummary, CartTotals, CartTrust, sumCartTotals } from "./cart-summary";
 import { OrderDownloads } from "./order-downloads";
 
-const TRACKED_ORDER = "mo-current-order";
 const POLL_INTERVAL_MS = 5_000;
 const MAX_STATUS_ERRORS = 3;
 const responseError = z.object({ message: z.string(), error: z.string().optional() });
-
-/** Conserva só o comprovante do checkout em andamento, na aba atual. */
-function trackOrder(token: string | null) {
-  try {
-    if (token) sessionStorage.setItem(TRACKED_ORDER, token);
-    else sessionStorage.removeItem(TRACKED_ORDER);
-  } catch {
-    // O comprovante continua disponível enquanto esta página estiver aberta.
-  }
-}
 
 function createDownloadToken(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
@@ -56,6 +45,7 @@ export function CartCheckout({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
+  const [legacyOrders, setLegacyOrders] = useState<string[]>([]);
   const [token, setToken] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<CartOrderOutput | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"PIX" | "CREDIT_CARD">("PIX");
@@ -78,12 +68,11 @@ export function CartCheckout({
 
   useEffect(() => {
     function restore() {
-      const emailed = downloadTokenSchema.safeParse(new URLSearchParams(location.hash.slice(1)).get("pedido"));
-      if (emailed.success) {
-        history.replaceState(history.state, "", location.pathname + location.search);
-        if (emailed.data !== activeOrderToken()) {
+      const emailed = consumeEmailedOrder();
+      if (emailed) {
+        if (emailed !== activeOrderToken()) {
           statusRequest.current += 1;
-          setToken(emailed.data);
+          setToken(emailed);
           setReceipt(null);
           setPolling(true);
           setCheckoutPins(new Map());
@@ -94,18 +83,7 @@ export function CartCheckout({
       }
     }
     const restoreTimer = setTimeout(() => {
-      try {
-        localStorage.removeItem("mo-album-orders");
-        for (const key of Object.keys(localStorage)) {
-          if (key.startsWith("mo-gallery-downloaded:")) localStorage.removeItem(key);
-        }
-      } catch { /* Armazenamento indisponível. */ }
-      try {
-        for (const key of Object.keys(sessionStorage)) {
-          if (key.startsWith("album-download:")) sessionStorage.removeItem(key);
-        }
-        setTrackedOrder(downloadTokenSchema.safeParse(sessionStorage.getItem(TRACKED_ORDER)).data ?? null);
-      } catch { /* Armazenamento indisponível. */ }
+      setTrackedOrder(restoreTrackedOrder());
       restore();
     }, 0);
     window.addEventListener("hashchange", restore);
@@ -117,8 +95,16 @@ export function CartCheckout({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (open && dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
+    if (!open || !dialog) return;
+    if (!dialog.open) dialog.showModal();
+    const timer = setTimeout(() => {
+      const recovered = recoverLegacyOrders();
+      if (recovered.length) setLegacyOrders(recovered);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      dialog.close();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -271,6 +257,26 @@ export function CartCheckout({
           <Button variant="ghost" size="sm" onClick={closeCart} aria-label="Fechar carrinho">Fechar</Button>
         </header>
         <CartTrust emailAvailable={emailAvailable} />
+        {legacyOrders.length > 0 && (
+          <label className="flex flex-col gap-2 text-body-sm">
+            Pedidos anteriores
+            <select className="min-h-11 rounded-sm border border-border bg-surface px-3"
+              value={showReceipt && token && legacyOrders.includes(token) ? legacyOrders.indexOf(token) : ""}
+              disabled={busy}
+              onChange={(event) => {
+                const selected = legacyOrders[Number(event.target.value)];
+                if (selected) {
+                  if (selected === token) setViewSavedOrder(true);
+                  else selectOrder(selected);
+                }
+              }}>
+              <option value="" disabled>Selecione um pedido</option>
+              {legacyOrders.map((orderToken, index) => (
+                <option key={orderToken} value={index}>Pedido anterior {index + 1}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {!showReceipt && (trackedOrder || token) && (
           <Button variant="secondary" disabled={busy} onClick={() => {
             if (trackedOrder && trackedOrder !== token) selectOrder(trackedOrder);

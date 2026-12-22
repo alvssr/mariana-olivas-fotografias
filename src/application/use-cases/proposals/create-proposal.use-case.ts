@@ -1,5 +1,5 @@
 import { Proposal, ProposalItem } from "@/domain/entities/proposal";
-import { BusinessRuleError, ValidationError } from "@/domain/errors/domain-error";
+import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Money } from "@/domain/value-objects/money";
 import {
   createProposalInputSchema,
@@ -55,18 +55,6 @@ export class CreateProposalUseCase {
           unitPrice: Money.fromCents(item.unitPriceCents),
         }),
       );
-      const subtotalCents = items.reduce(
-        (total, item) => total + item.subtotal.toCents(),
-        0,
-      );
-      if (input.discountCents > subtotalCents) {
-        throw new ValidationError("Desconto não pode exceder o subtotal.");
-      }
-      const totalCents =
-        items.length > 0
-          ? subtotalCents - input.discountCents
-          : input.totalCents!;
-
       let publicCode = randomPublicCode();
       for (let attempt = 0; attempt < PUBLIC_CODE_ATTEMPTS; attempt += 1) {
         if (!(await tx.proposals.findByPublicCode(publicCode))) break;
@@ -84,7 +72,9 @@ export class CreateProposalUseCase {
         id,
         quoteRequestId: quote.id,
         title: input.title,
-        total: Money.fromCents(totalCents),
+        total: items.length === 0 && input.totalCents !== undefined
+          ? Money.fromCents(input.totalCents)
+          : undefined,
         depositAmount: Money.fromCents(input.depositCents),
         expiresAt: input.expiresAt,
         createdAt: now,

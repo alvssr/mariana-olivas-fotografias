@@ -10,7 +10,6 @@ import {
 } from "@/application/dtos/proposals";
 import type { Proposal, ProposalItem } from "@/domain/entities/proposal";
 import type { QuoteRequest } from "@/domain/entities/quote-request";
-import { ProposalStatus } from "@/domain/enums/proposal-status";
 
 /** Converte um item da proposta para o formato contratual de saída. */
 export function toProposalItemOutput(item: ProposalItem): ProposalItemOutput {
@@ -80,11 +79,12 @@ export function toAdminProposal(proposal: Proposal): AdminProposal {
 export function toGetProposalOutput(
   proposal: Proposal,
   quote: QuoteRequest | null,
+  now: Date,
 ): GetProposalOutput {
   return getProposalOutputSchema.parse({
     ...toProposalContractFields(proposal),
     acceptedAt: proposal.acceptedAt?.toISOString() ?? null,
-    expired: proposal.isExpired || proposal.status === ProposalStatus.EXPIRED,
+    expired: proposal.isExpired(now),
     counterProposalMessage: proposal.counterProposalMessage,
     counterProposedAt: proposal.counterProposedAt?.toISOString() ?? null,
     event: quote
