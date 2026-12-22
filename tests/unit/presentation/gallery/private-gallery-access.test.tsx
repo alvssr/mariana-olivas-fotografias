@@ -114,6 +114,22 @@ describe("acesso à galeria privada em /galeria-privada", () => {
     expect(url.href).not.toContain("PRIVATE6");
   });
 
+  it("mostra e oculta o PIN sem alterar o valor ou enviar o formulário", async () => {
+    const pin = container.querySelector<HTMLInputElement>('input[name="pin"]')!;
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-controls="pin"]')!;
+    await act(async () => setInputValue(pin, "Dom007"));
+    expect(pin.type).toBe("password");
+    expect(toggle.getAttribute("aria-label")).toContain("Mostrar");
+
+    await act(async () => toggle.click());
+    expect(pin.type).toBe("text");
+    expect(toggle.getAttribute("aria-label")).toContain("Ocultar");
+    await act(async () => toggle.click());
+    expect(pin.type).toBe("password");
+    expect(pin.value).toBe("Dom007");
+    expect(unlockBodies).toHaveLength(0);
+  });
+
   it("valida campos e abre a galeria após desbloquear com evento e PIN", async () => {
     await submit();
     expect(container.textContent).toContain("Informe o nome do evento ou o código da galeria.");

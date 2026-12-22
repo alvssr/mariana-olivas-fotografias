@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const changeAdminPasswordInputSchema = z.object({
-  currentPassword: z.string().min(1).max(1024),
+  currentPassword: z.string().min(1, "Informe a senha atual.").max(1024),
   newPassword: z.string()
     .min(8, "Use ao menos 8 caracteres na nova senha.")
     .max(1024)

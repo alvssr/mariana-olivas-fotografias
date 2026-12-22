@@ -10,14 +10,8 @@ import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 import { AdminHttpError, assertAdminResponse, HTTP_UNAUTHORIZED } from "./admin-http";
-
-type FormKind = "contact" | "password";
-
-const ENDPOINTS: Record<FormKind, string> = {
-  contact: "/api/admin/site-content",
-  password: "/api/admin/profile/password",
-};
 
 /** Formata o WhatsApp sem remover o DDI exigido pelo cadastro. */
 function formatStudioWhatsApp(value: string): string {
@@ -30,78 +24,105 @@ function formatStudioWhatsApp(value: string): string {
   return `+${digits}`;
 }
 
-/** Mantém as edições de contato e a troca de senha em ações independentes. */
+async function saveProfileSection(path: string, values: Record<string, unknown>, fallback: string) {
+  const response = await fetch(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  await assertAdminResponse(response, fallback);
+}
+
+/** Salva o contato e, quando solicitada, a nova senha pelo mesmo formulário. */
 export function AdminProfileForm({ studio }: { studio: SiteContentOutput["studio"] }) {
   const router = useRouter();
   const [whatsapp, setWhatsApp] = useState(() => formatStudioWhatsApp(studio.whatsapp ?? ""));
-  const [saving, setSaving] = useState<FormKind | null>(null);
-  const [feedback, setFeedback] = useState<{ form: FormKind; error: boolean; message: string } | null>(null);
+  const [savedContact, setSavedContact] = useState(() => ({
+    studioName: studio.name,
+    studioEmail: studio.email,
+    studioWhatsApp: whatsapp,
+  }));
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
 
-  async function save(event: FormEvent<HTMLFormElement>, form: FormKind) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const element = event.currentTarget;
-    const values = Object.fromEntries(new FormData(element));
-    if (form === "password") {
-      const parsed = changeAdminPasswordInputSchema.safeParse(values);
-      if (!parsed.success) {
-        setFeedback({ form, error: true, message: parsed.error.issues[0]?.message ?? "Senha inválida." });
-        return;
-      }
+    if (saving) return;
+    const form = event.currentTarget;
+    const {
+      studioName, studioEmail, studioWhatsApp, currentPassword, newPassword, confirmNewPassword,
+    } = Object.fromEntries(new FormData(form));
+    const contact = {
+      studioName: String(studioName ?? "").trim(),
+      studioEmail: String(studioEmail ?? "").trim(),
+      studioWhatsApp: String(studioWhatsApp ?? ""),
+    };
+    const password = newPassword || confirmNewPassword
+      ? changeAdminPasswordInputSchema.safeParse({ currentPassword, newPassword, confirmNewPassword })
+      : null;
+    if (password && !password.success) {
+      setFeedback({ error: true, message: password.error.issues[0]?.message ?? "Senha inválida." });
+      return;
     }
-    setSaving(form);
+
+    const contactChanged = contact.studioName !== savedContact.studioName
+      || contact.studioEmail !== savedContact.studioEmail
+      || contact.studioWhatsApp !== savedContact.studioWhatsApp;
+    setSaving(true);
     setFeedback(null);
-    const fallback = form === "password" ? "Não foi possível trocar a senha." : "Não foi possível salvar o contato.";
+    let fallback = "Não foi possível salvar o contato.";
+    let contactSaved = false;
     try {
-      const response = await fetch(ENDPOINTS[form], {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      });
-      await assertAdminResponse(response, fallback);
-      if (form === "password") {
-        element.reset();
+      if (contactChanged) {
+        await saveProfileSection("/api/admin/site-content", contact, fallback);
+        setSavedContact(contact);
+        contactSaved = true;
+      }
+      // shortcut: o contato pode ser salvo antes da senha; use uma transação se o perfil exigir gravação atômica.
+      if (password) {
+        fallback = "Não foi possível trocar a senha.";
+        await saveProfileSection("/api/admin/profile/password", password.data, fallback);
+        form.reset();
         router.replace("/admin/login");
         router.refresh();
         return;
       }
-      setFeedback({ form, error: false, message: "Contato atualizado." });
+      setFeedback({ error: false, message: contactSaved ? "Perfil atualizado." : "Nenhuma alteração para salvar." });
     } catch (cause) {
       if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
         router.replace("/admin/login");
         router.refresh();
         return;
       }
-      setFeedback({ form, error: true, message: cause instanceof AdminHttpError ? cause.message : fallback });
+      const message = cause instanceof AdminHttpError ? cause.message : fallback;
+      setFeedback({ error: true, message: contactSaved ? `Contato atualizado. ${message}` : message });
     } finally {
-      setSaving(null);
+      setSaving(false);
     }
   }
 
   return (
-    <div className="grid max-w-5xl items-start gap-gutter-md p-5 md:p-8 lg:grid-cols-2">
-      <Card className="p-gutter-lg">
-        <form method="post" onSubmit={(event) => void save(event, "contact")} className="flex flex-col gap-4">
-          <h2 className="font-headline text-headline-md">Contato do estúdio</h2>
-          <Input label="Nome do estúdio" name="studioName" defaultValue={studio.name} required maxLength={SITE_CONTENT_LIMITS.studioName} />
-          <Input label="E-mail público" name="studioEmail" type="email" defaultValue={studio.email} required maxLength={SITE_CONTENT_LIMITS.studioEmail} />
-          <Input label="WhatsApp" name="studioWhatsApp" type="tel" autoComplete="tel"
-            value={whatsapp} onChange={(event) => setWhatsApp(formatStudioWhatsApp(event.target.value))}
-            maxLength={30} hint="Inclua o código do país e o DDD. Ex.: +55 (11) 91234-5678." />
-          {feedback?.form === "contact" && <Alert tone={feedback.error ? "error" : "info"}>{feedback.message}</Alert>}
-          <Button type="submit" disabled={saving !== null} loading={saving === "contact"} className="self-start">Salvar contato</Button>
-        </form>
+    <form method="post" onSubmit={save} className="grid max-w-5xl items-start gap-gutter-md p-5 md:p-8 lg:grid-cols-2">
+      <Card className="flex flex-col gap-4 p-gutter-lg">
+        <h2 className="font-headline text-headline-md">Contato do estúdio</h2>
+        <Input label="Nome do estúdio" name="studioName" defaultValue={studio.name} required maxLength={SITE_CONTENT_LIMITS.studioName} />
+        <Input label="E-mail público" name="studioEmail" type="email" defaultValue={studio.email} required maxLength={SITE_CONTENT_LIMITS.studioEmail} />
+        <Input label="WhatsApp" name="studioWhatsApp" type="tel" autoComplete="tel"
+          value={whatsapp} onChange={(event) => setWhatsApp(formatStudioWhatsApp(event.target.value))}
+          maxLength={30} hint="Inclua o código do país e o DDD. Ex.: +55 (11) 91234-5678." />
       </Card>
-      <Card className="p-gutter-lg">
-        <form method="post" onSubmit={(event) => void save(event, "password")} className="flex flex-col gap-4">
-          <h2 className="font-headline text-headline-md">Senha de acesso</h2>
-          <Input label="Senha atual" name="currentPassword" type="password" autoComplete="current-password" required maxLength={1024} />
-          <Input label="Nova senha" name="newPassword" type="password" autoComplete="new-password" required minLength={8} maxLength={1024}
-            hint="Use ao menos 8 caracteres, incluindo um número, uma letra e um símbolo. Após a troca, entre novamente com a nova senha." />
-          <Input label="Confirme a nova senha" name="confirmNewPassword" type="password" autoComplete="new-password" required maxLength={1024} />
-          {feedback?.form === "password" && <Alert tone="error">{feedback.message}</Alert>}
-          <Button type="submit" disabled={saving !== null} loading={saving === "password"} className="self-start">Trocar senha</Button>
-        </form>
+      <Card className="flex flex-col gap-4 p-gutter-lg">
+        <h2 className="font-headline text-headline-md">Senha de acesso</h2>
+        <p className="font-body text-body-sm text-on-surface-muted">Preencha estes campos apenas se quiser trocar a senha.</p>
+        <PasswordInput label="Senha atual" name="currentPassword" autoComplete="current-password" maxLength={1024} />
+        <PasswordInput label="Nova senha" name="newPassword" autoComplete="new-password" minLength={8} maxLength={1024}
+          hint="Use ao menos 8 caracteres, incluindo um número, uma letra e um símbolo. Após a troca, entre novamente com a nova senha." />
+        <PasswordInput label="Confirmação da nova senha" name="confirmNewPassword" autoComplete="new-password" maxLength={1024} />
       </Card>
-    </div>
+      <div className="flex flex-col gap-4 lg:col-span-2">
+        {feedback && <Alert tone={feedback.error ? "error" : "info"}>{feedback.message}</Alert>}
+        <Button type="submit" loading={saving} className="self-start">Salvar</Button>
+      </div>
+    </form>
   );
 }

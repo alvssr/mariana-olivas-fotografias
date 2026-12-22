@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 
 /** Diálogo de desbloqueio com identificação opcional do álbum. */
 export function GalleryPinDialog({
@@ -18,7 +19,6 @@ export function GalleryPinDialog({
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  const [showPin, setShowPin] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -51,10 +51,9 @@ export function GalleryPinDialog({
             required
           />
         ) : null}
-        <Input
+        <PasswordInput
           label="PIN de acesso"
           name="pin"
-          type={showPin ? "text" : "password"}
           inputMode="text"
           autoComplete="one-time-code"
           value={pin}
@@ -67,13 +66,6 @@ export function GalleryPinDialog({
             <p>Aguarde {Math.ceil(rateLimitSeconds / 60)} minuto(s) e tente novamente.</p>
           </Alert>
         ) : null}
-        <button
-          type="button"
-          onClick={() => setShowPin((value) => !value)}
-          className="min-h-11 self-start rounded-xs font-label text-label-md text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          {showPin ? "Ocultar PIN" : "Mostrar PIN"}
-        </button>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancelar

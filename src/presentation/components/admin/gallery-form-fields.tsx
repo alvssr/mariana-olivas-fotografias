@@ -2,6 +2,7 @@
 
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 import {
   sanitizePinInput,
   type GalleryFormState,
@@ -168,7 +169,7 @@ export function GalleryFormFields({
       />
 
       {values.type === GalleryType.PRIVATE ? (
-        <Input
+        <PasswordInput
           label="PIN de acesso privado"
           name="gallery-pin"
           value={values.pin}

@@ -6,7 +6,7 @@ import { requestOriginalDownloadOutputSchema } from "@/application/dtos/gallerie
 import { fetchOriginal, saveOriginal } from "../gallery/save-original";
 import { Alert } from "../ui/alert";
 import { Button, ButtonLink } from "../ui/button";
-import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 import { CartTotals } from "./cart-summary";
 
 type DeliveryGroup = CartOrderOutput["groups"][number];
@@ -102,8 +102,8 @@ export function OrderDownloads({ groups, token, initialPins, autoDownload }: {
           {"totalCents" in group && <CartTotals {...group} />}
           {!files.length ? <p className="text-body-sm">Nenhum original disponível neste álbum.</p> : (
             <>
-              {isPrivate && <Input label="PIN do álbum privado" name={`delivery-pin-${group.albumId}`}
-                type="password" autoComplete="off" value={pin} onChange={(event) => {
+              {isPrivate && <PasswordInput label="PIN do álbum privado" name={`delivery-pin-${group.albumId}`}
+                autoComplete="off" value={pin} onChange={(event) => {
                   setPins(new Map(pins).set(group.albumId, event.target.value));
                 }} />}
               <ul className="space-y-2">

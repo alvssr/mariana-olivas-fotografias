@@ -12,6 +12,7 @@ import { CartCheckout } from "../store/cart-checkout";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 import { PrivateGallery } from "./private-gallery";
 
 interface ApiErrorBody {
@@ -43,16 +44,6 @@ function LockIcon() {
   );
 }
 
-function EyeIcon({ hidden }: { hidden: boolean }) {
-  return (
-    <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
-      <circle cx="12" cy="12" r="2.5" />
-      {hidden ? <path d="M4 4l16 16" /> : null}
-    </svg>
-  );
-}
-
 interface PrivateGalleryAccessProps {
   coverImageUrl: string;
   coverImageAlt: string;
@@ -73,7 +64,6 @@ export function PrivateGalleryAccess({
 }: PrivateGalleryAccessProps) {
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
-  const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rateLimitSeconds, setRateLimitSeconds] = useState<number | null>(null);
   const [unlocking, setUnlocking] = useState(false);
@@ -286,10 +276,9 @@ export function PrivateGalleryAccess({
               leadingIcon={<AlbumIcon />}
               required
             />
-            <Input
+            <PasswordInput
               label="PIN ou senha de acesso"
               name="pin"
-              type={showPin ? "text" : "password"}
               inputMode="text"
               autoComplete="one-time-code"
               value={pin}
@@ -300,17 +289,6 @@ export function PrivateGalleryAccess({
               placeholder="Digite o PIN enviado pelo estúdio"
               hint="O PIN está disponível no e-mail de entrega da sua prévia."
               leadingIcon={<LockIcon />}
-              trailingSlot={
-                <button
-                  type="button"
-                  onClick={() => setShowPin((value) => !value)}
-                  aria-label={showPin ? "Ocultar PIN" : "Mostrar PIN"}
-                  aria-pressed={showPin}
-                  className="inline-flex size-9 items-center justify-center rounded-xs text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <EyeIcon hidden={showPin} />
-                </button>
-              }
               required
             />
             <Button type="submit" size="lg" fullWidth loading={unlocking}>

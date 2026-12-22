@@ -6,7 +6,7 @@ import { Alert } from "../ui/alert";
 import { Badge, type BadgeTone } from "../ui/badge";
 import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
-import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 import { Spinner } from "../ui/spinner";
 import { formatCurrency, formatDateTime } from "./proposal-display-format";
 import { ProposalResponsePanel } from "./proposal-response-panel";
@@ -157,9 +157,8 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     return (
       <Card className="p-6 md:p-8">
         <form className="flex flex-col gap-4" onSubmit={submitPin}>
-          <Input
+          <PasswordInput
             label="PIN da proposta"
-            type="password"
             name="proposalPin"
             autoComplete="off"
             required

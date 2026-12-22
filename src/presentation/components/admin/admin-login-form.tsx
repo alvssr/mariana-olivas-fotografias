@@ -5,6 +5,7 @@ import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
+import { PasswordInput } from "../ui/password-input";
 import { redirectToAdmin, requestAdminLogin } from "./admin-login-client";
 
 export function AdminLoginForm() {
@@ -66,10 +67,9 @@ export function AdminLoginForm() {
           autoComplete="username"
           required
         />
-        <Input
+        <PasswordInput
           label="Senha"
           name="password"
-          type="password"
           value={password}
           onChange={(event) => {
             setPassword(event.target.value);
