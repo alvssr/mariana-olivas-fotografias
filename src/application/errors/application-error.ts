@@ -50,6 +50,20 @@ export class PaymentAmountMismatchError extends ApplicationError {
   }
 }
 
+/** Requires reconciliation before changing a locally cancelled or remotely settled charge. */
+export class PaymentReconciliationRequiredError extends ApplicationError {
+  constructor() {
+    super("O Asaas indica pagamento para esta cobrança. Concilie o pedido antes de prosseguir.", "PAYMENT_RECONCILIATION_REQUIRED");
+  }
+}
+
+/** The provider did not confirm that the charge was removed. */
+export class PaymentCancellationUnconfirmedError extends ApplicationError {
+  constructor() {
+    super("O Asaas não confirmou o cancelamento. O pedido e a reserva foram mantidos.", "PAYMENT_CANCELLATION_UNCONFIRMED");
+  }
+}
+
 export class CheckoutPendingError extends ApplicationError {
   constructor() {
     super("A cobrança está em processamento. Tente novamente com a mesma chave.", "CHECKOUT_PENDING");

@@ -67,6 +67,33 @@ describe("gateway Asaas em retentativas", () => {
 });
 
 describe("contratos e falhas do gateway Asaas", () => {
+  it("confirma cancelamento somente com a exclusão do ID solicitado", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ id: "pay-1", status: "PENDING", deleted: false }))
+      .mockResolvedValueOnce(Response.json({ id: "wrong-id", deleted: true }))
+      .mockResolvedValueOnce(Response.json({ id: "pay-1", status: "PENDING", deleted: false }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.cancelCharge("pay-1")).rejects.toMatchObject({ code: "PAYMENT_CANCELLATION_UNCONFIRMED" });
+    expect(fetch).toHaveBeenNthCalledWith(2, expect.stringMatching(/\/payments\/pay-1$/), expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it.each([
+    [{ id: "pay-1", deleted: true }, undefined],
+    [{ id: "pay-1", status: "CONFIRMED" }, "PAYMENT_RECONCILIATION_REQUIRED"],
+  ] as const)("reconcilia o estado após perder a resposta de cancelamento (%o)", async (current, code) => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ id: "pay-1", status: "PENDING" }))
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(Response.json(current));
+    vi.stubGlobal("fetch", fetch);
+    if (code) {
+      await expect(gateway.cancelCharge("pay-1")).rejects.toMatchObject({ code });
+    } else {
+      await expect(gateway.cancelCharge("pay-1")).resolves.toBeUndefined();
+    }
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("assina a criação do cliente e a cobrança com chaves de idempotência distintas", async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ data: [] }))

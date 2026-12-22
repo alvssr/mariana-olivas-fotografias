@@ -49,7 +49,7 @@ describe("paginação de fotos do álbum público", () => {
       width: 100,
       height: 100,
       displayOrder: index,
-      previewUrl: null,
+      previewUrl: index === 1 ? null : "https://r2.example/preview.jpg",
       previewExpiresAt: null,
     }));
     const fetchMock = vi.fn(async (input: string) => {
@@ -118,6 +118,10 @@ describe("paginação de fotos do álbum público", () => {
       expect(select().value).toBe("30");
       expect(articles()).toHaveLength(30);
       expect(localContainer.textContent).toContain("Página 1 de 2 · 35 foto(s)");
+      const unprocessed = articles()[1]!.querySelector("button");
+      expect(unprocessed).toMatchObject({ disabled: true, textContent: "Indisponível" });
+      await act(async () => unprocessed!.click());
+      expect(localContainer.textContent).toContain("Nenhuma foto selecionada");
 
       await act(async () => button("Próxima").click());
       expect(articles()).toHaveLength(5);

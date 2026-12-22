@@ -23,6 +23,7 @@ import { Money } from "@/domain/value-objects/money";
 import { albumDeliveryDeadline } from "@/domain/services/album-delivery";
 import { loadSelection, type FinalizeSelectionCheckoutDeps } from "../galleries/finalize-selection-checkout.use-case";
 import { UnlockGalleryByPinUseCase, type UnlockGalleryByPinDeps } from "../galleries/unlock-gallery-by-pin.use-case";
+import { loadPurchasablePublicPhotos } from "../public-store/load-purchasable-public-photos";
 import { isCheckoutRecord, type StoredCheckout } from "./checkout-contracts";
 import { fingerprint } from "./checkout-fingerprint";
 import { canDeliverOrder, findOrderByDeliveryLink, issueOrderDeliveryLink } from "./order-delivery-link";
@@ -81,11 +82,7 @@ export class CartCheckoutUseCase {
           const gallery = await loadPurchasableAlbum(tx, group);
           const isPrivate = group.kind === "PRIVATE_EXTRA";
           const selection = isPrivate ? await loadSelection(tx, gallery.id, group.photoIds, now) : null;
-          const publicPhotos = selection ? [] : await tx.galleries.findPhotosByGalleryId(gallery.id, group.photoIds);
-          if (!selection && (publicPhotos.length !== group.photoIds.length ||
-              publicPhotos.some(({ mediaType }) => mediaType !== GalleryMediaType.PHOTO))) {
-            throw new BusinessRuleError("Uma ou mais fotos não pertencem ao álbum informado.");
-          }
+          const publicPhotos = isPrivate ? [] : await loadPurchasablePublicPhotos(tx.galleries, gallery.id, group.photoIds);
           const photoIds = selection?.extraPhotoIds ?? publicPhotos.map(({ id }) => id);
           const videoIds = selection?.extraVideoIds ?? [];
           const price = gallery.priceSelection(photoIds.length, videoIds.length);
@@ -127,6 +124,11 @@ export class CartCheckoutUseCase {
       },
       beforeRetry: async (tx) => {
         for (const group of requiredGroups) await loadPurchasableAlbum(tx, group);
+      },
+      beforeChargeRetry: async (tx) => {
+        for (const group of requiredGroups) {
+          if (group.kind === "PUBLIC_ALBUM") await loadPurchasablePublicPhotos(tx.galleries, group.albumId, group.photoIds);
+        }
       },
       afterReservation: async (tx, order) => {
         const purchased = new Set(order.photoIds);

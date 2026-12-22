@@ -165,18 +165,21 @@ describe("checkout unificado", () => {
       ...credentials, orderId, email: input.clientEmail, resend: true, delivery: false,
     });
 
-    // A retentativa registra a cobrança já criada para que o webhook possa conciliá-la.
-    await expect(checkout.execute(input)).resolves.toMatchObject({ orderId });
-    expect(gateway).toHaveBeenCalledTimes(1);
-    const transaction = harness.repositories.transactions.all()[0]!;
+    const charge = await harness.payments.findCharge({ orderId, amountCents: 2002 });
+    expect(charge).not.toBeNull();
     const webhook = new HandlePaymentWebhookUseCase({ ...harness, sendOrderRecoveryMail });
-    await webhook.execute({
+    const event = {
       gatewayEventId: "evt-ambiguous-cart",
       eventType: "PAYMENT_CONFIRMED",
-      gatewayPaymentId: transaction.externalId,
+      orderId,
+      gatewayPaymentId: charge!.externalId,
       amountCents: 2002,
       occurredAt: harness.now().toISOString(),
-    });
+    };
+    await expect(webhook.execute({ ...event, gatewayPaymentId: "wrong-charge" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(webhook.execute({ ...event, amountCents: 2003 })).rejects.toMatchObject({ code: "PAYMENT_AMOUNT_MISMATCH" });
+    expect(harness.repositories.transactions.all()).toHaveLength(0);
+    const settled = await webhook.execute(event);
 
     const paid = await checkout.recover(credentials);
     expect(paid).toMatchObject({
@@ -193,6 +196,26 @@ describe("checkout unificado", () => {
     expect(resent.downloadToken).not.toBe(input.downloadToken);
     await expect(checkout.recover({ downloadToken: resent.downloadToken }))
       .resolves.toMatchObject({ orderId, status: "PAID", deliveryOnly: true, canResend: false });
+
+    await expect(checkout.execute(input)).resolves.toMatchObject({ orderId, checkoutUrl: charge!.checkoutUrl });
+    expect(gateway).toHaveBeenCalledTimes(1);
+    expect(harness.repositories.transactions.all()).toEqual([
+      expect.objectContaining({ id: settled.transactionId, status: "PAID" }),
+    ]);
+  });
+
+  it("bloqueia cobrança do carrinho até a foto pública ter uma prévia processada", async () => {
+    const { harness, galleries, checkout, input } = setup();
+    const photo = aPhoto({ id: "public-1", galleryId: "public", previewKey: undefined });
+    galleries.seedPhotos(photo);
+    await expect(checkout.execute(input)).rejects.toThrow("ainda estão sendo processadas");
+    expect(await galleries.findPhotoById("private-1")).toMatchObject({ includedInPackage: false });
+    expect(harness.payments.charges).toHaveLength(0);
+
+    photo.attachPreview("galleries/public/previews/public-1.jpg");
+    await galleries.savePhotos([photo]);
+    await expect(checkout.execute(input)).resolves.toMatchObject({ checkoutUrl: expect.any(String) });
+    expect(harness.payments.charges).toHaveLength(1);
   });
 
   it("recupera um checkout reexecutável como indisponível após rejeição definitiva", async () => {

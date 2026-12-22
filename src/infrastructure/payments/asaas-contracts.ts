@@ -12,6 +12,7 @@ export interface AsaasPayment {
   externalReference?: string | null;
   status?: string;
   invoiceUrl?: string;
+  deleted?: boolean;
 }
 
 export interface AsaasPaymentPage {
@@ -19,7 +20,7 @@ export interface AsaasPaymentPage {
   hasMore?: boolean;
 }
 
-export type AsaasHttpMethod = "GET" | "POST";
+export type AsaasHttpMethod = "GET" | "POST" | "DELETE";
 
 export interface AsaasRequestOptions {
   method?: AsaasHttpMethod;

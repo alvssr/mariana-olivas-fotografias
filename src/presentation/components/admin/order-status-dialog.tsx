@@ -68,7 +68,8 @@ export function OrderStatusDialog({ entry, onClose, onSaved }: {
       <form onSubmit={confirm} className="flex flex-col gap-gutter-md">
         <h2 id={titleId} className="font-headline text-headline-md">Alterar status do pedido</h2>
         <p id={descriptionId} className="break-words font-body text-body-sm text-on-surface-muted">
-          Pedido {entry.orderId}. Esta ação registra a alteração no painel e não movimenta valores no Asaas.
+          Pedido {entry.orderId}. O cancelamento só é registrado após confirmação do Asaas.
+          As opções Pago e Reembolsado registram a conciliação no painel sem movimentar valores no Asaas.
         </p>
         <label className="flex flex-col gap-1.5 font-label text-label-md">
           Novo status

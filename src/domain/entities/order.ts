@@ -287,4 +287,9 @@ export class Order {
   markDisputed(at: Date = new Date()): void {
     this.disputedAtValue = requireValidDate(at, "Data de disputa");
   }
+
+  /** Restores delivery after settlement of the active chargeback. */
+  clearDispute(): void {
+    this.disputedAtValue = null;
+  }
 }

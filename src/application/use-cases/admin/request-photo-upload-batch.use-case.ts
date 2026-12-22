@@ -77,6 +77,7 @@ export class RequestPhotoUploadBatchUseCase {
 
       const photoId = idFactory("photo");
       const key = `galleries/${gallery.id}/originals/${photoId}-${fileName}`;
+      // Only derivative processing attaches a preview and makes a public photo purchasable.
       const photo = GalleryPhoto.create({
         id: photoId,
         galleryId: gallery.id,

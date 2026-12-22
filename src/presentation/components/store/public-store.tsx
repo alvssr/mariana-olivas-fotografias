@@ -194,7 +194,9 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
     setCart((current) => {
       const albumId = selectedAlbum.galleryId;
       const items = current.find((group) => group.albumId === albumId)?.items ?? [];
-      const next = items.some(({ photoId }) => photoId === photo.photoId)
+      const inCart = items.some(({ photoId }) => photoId === photo.photoId);
+      if (!inCart && !photo.previewUrl) return current;
+      const next = inCart
         ? items.filter(({ photoId }) => photoId !== photo.photoId)
         : [...items, photo];
       const otherGroups = current.filter((group) => group.albumId !== albumId);
@@ -528,16 +530,17 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
                             </span>
                             <button
                               type="button"
-                               onClick={() => toggleCart(photo)}
+                              onClick={() => toggleCart(photo)}
                               aria-pressed={inCart}
+                              disabled={!inCart && !photo.previewUrl}
                               className={cn(
-                                "inline-flex min-h-[44px] shrink-0 items-center rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200",
+                                "inline-flex min-h-[44px] shrink-0 items-center rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200 disabled:opacity-60",
                                 inCart
                                   ? "bg-primary text-on-primary hover:bg-primary-hover"
                                   : "border border-border bg-surface text-on-surface hover:border-primary",
                               )}
                             >
-                              {inCart ? "No carrinho" : "Adicionar"}
+                              {inCart ? "No carrinho" : photo.previewUrl ? "Adicionar" : "Indisponível"}
                             </button>
                           </div>
                         </article>

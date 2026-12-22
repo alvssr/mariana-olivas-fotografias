@@ -34,5 +34,7 @@ export type ChargeReference = Pick<CreateChargeInput, "orderId" | "amountCents">
 export interface PaymentGatewayPort {
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
   findCharge(reference: ChargeReference): Promise<ChargeResult | null>;
+  /** Resolves only after the provider confirms removal of an unpaid charge. */
+  cancelCharge(externalId: string): Promise<void>;
   refund(input: RefundInput): Promise<void>;
 }

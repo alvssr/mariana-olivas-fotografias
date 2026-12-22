@@ -5,8 +5,9 @@ import { OrderType } from "@/domain/enums/order-type";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import type { PaymentWebhookInput } from "@/application/dtos/billing";
-import { PhotoReservationConflictError, UnsupportedWebhookEventError } from "@/application/errors/application-error";
+import { PaymentReconciliationRequiredError, PhotoReservationConflictError, UnsupportedWebhookEventError } from "@/application/errors/application-error";
 import type { UnitOfWorkContext } from "@/application/ports/unit-of-work.port";
+import { applyDisputeEvent } from "./payment-dispute";
 
 /** Pedidos com cobrança pendente podem ser conciliados manualmente. */
 export function canOverrideOrderStatus(
@@ -63,7 +64,7 @@ async function applyRefundedPayment(
   tx: UnitOfWorkContext,
   transaction: Transaction,
   order: Order,
-  input: Pick<PaymentWebhookInput, "paymentMethod" | "occurredAt">,
+  input: Pick<PaymentWebhookInput, "paymentMethod" | "occurredAt" | "paymentConfirmedAt">,
 ): Promise<void> {
   // A confirmação pode chegar depois do estorno pelo envio não sequencial.
   if (order.status !== OrderStatus.REFUNDED && !order.isPaid) {
@@ -71,7 +72,7 @@ async function applyRefundedPayment(
       transaction,
       order,
       input.paymentMethod,
-      input.occurredAt,
+      input.paymentConfirmedAt ?? input.occurredAt,
     );
   }
   if (transaction.status === TransactionStatus.PAID) {
@@ -98,19 +99,22 @@ export async function applyPaymentWebhookEvent(
   tx: UnitOfWorkContext,
   transaction: Transaction,
   order: Order,
-  input: Pick<PaymentWebhookInput, "eventType" | "paymentMethod" | "occurredAt">,
+  input: Omit<PaymentWebhookInput, "gatewayEventId" | "gatewayPaymentId" | "amountCents" | "orderId">,
   processedAt: Date,
 ): Promise<boolean> {
   const audit = order.statusOverride;
-  if (audit && (audit.status === OrderStatus.CANCELLED || audit.transactionId !== transaction.id)) {
+  if (order.status === OrderStatus.CANCELLED || transaction.status === TransactionStatus.CANCELLED) {
+    if (input.eventType !== "PAYMENT_FAILED") throw new PaymentReconciliationRequiredError();
     return false;
   }
+  if (audit && audit.transactionId !== transaction.id) return false;
   if (input.eventType === "PAYMENT_CONFIRMED") {
+    const disputeChanged = await applyDisputeEvent(tx, order, transaction.id, input, processedAt);
     if (
       order.status === OrderStatus.REFUNDED ||
       (order.isPaid && transaction.status === TransactionStatus.PAID)
     ) {
-      return false;
+      return disputeChanged;
     }
     applyConfirmedPayment(transaction, order, input.paymentMethod, processedAt);
     if (
@@ -132,9 +136,9 @@ export async function applyPaymentWebhookEvent(
     await applyRefundedPayment(tx, transaction, order, input);
     return true;
   }
-  if (input.eventType === "PAYMENT_CHARGEBACK_REQUESTED") {
-    order.markDisputed(processedAt);
-    return true;
+  if (input.eventType === "PAYMENT_CHARGEBACK_REQUESTED" ||
+      input.eventType === "PAYMENT_AWAITING_CHARGEBACK_REVERSAL") {
+    return applyDisputeEvent(tx, order, transaction.id, input, processedAt);
   }
   throw new UnsupportedWebhookEventError(input.eventType);
 }

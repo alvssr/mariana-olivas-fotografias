@@ -23,7 +23,6 @@ export class CounterProposalUseCase {
 
   async execute(rawInput: unknown, pin?: string): Promise<CounterProposalOutput> {
     const input = counterProposalInputSchema.parse(rawInput);
-    const now = this.deps.now?.() ?? new Date();
 
     const proposal = await this.deps.unitOfWork.run(async (tx) => {
       const byCode = await tx.proposals.findByPublicCode(input.publicCode.toUpperCase());
@@ -35,7 +34,7 @@ export class CounterProposalUseCase {
       }
       const quote = await tx.quoteRequests.findById(found.quoteRequestId);
       if (!quote) throw new NotFoundError("Solicitação de orçamento");
-      found.counterPropose(input.message, now);
+      found.counterPropose(input.message, this.deps.now?.() ?? new Date());
       if (quote.status !== QuoteRequestStatus.IN_REVIEW) {
         quote.updateStatus(QuoteRequestStatus.IN_REVIEW);
         await tx.quoteRequests.save(quote);

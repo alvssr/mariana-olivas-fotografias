@@ -1,7 +1,9 @@
 import type { Env } from "@/infrastructure/config/env";
 import {
   PaymentAmountMismatchError,
+  PaymentCancellationUnconfirmedError,
   PaymentChargeNotCreatedError,
+  PaymentReconciliationRequiredError,
 } from "@/application/errors/application-error";
 import type {
   ChargeReference,
@@ -27,6 +29,12 @@ import {
 import { BILLING_TYPE, toChargeResult } from "./asaas-payment-mappers";
 
 const REJECTED_CHARGE_STATUSES = new Set([400, 401, 403, 422]);
+const CANCELLABLE_STATUSES = new Set(["PENDING", "OVERDUE", "AWAITING_RISK_ANALYSIS"]);
+const SETTLEMENT_STATUSES = new Set([
+  "RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH", "REFUNDED", "REFUND_REQUESTED",
+  "REFUND_IN_PROGRESS", "CHARGEBACK_REQUESTED", "CHARGEBACK_DISPUTE",
+  "AWAITING_CHARGEBACK_REVERSAL",
+]);
 const DEFAULT_CUSTOMER_EMAIL = "cliente@marianaolivas.local";
 const DEFAULT_CUSTOMER_NAME = "Cliente Mariana Olivas Fotografias";
 const LOOKUP_PAGE_LIMIT = "2";
@@ -110,6 +118,29 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
       throw new PaymentAmountMismatchError();
     }
     return toChargeResult(payment);
+  }
+
+  /** Confirms deletion by ID, including when a prior DELETE lost its response. */
+  async cancelCharge(externalId: string): Promise<void> {
+    const path = `/payments/${encodeURIComponent(externalId)}`;
+    const readPayment = async () => {
+      const payment = await this.client.request<AsaasPayment | null>(path).catch(() => null);
+      if (payment?.id !== externalId) throw new PaymentCancellationUnconfirmedError();
+      if (payment.status && SETTLEMENT_STATUSES.has(payment.status)) {
+        throw new PaymentReconciliationRequiredError();
+      }
+      return payment;
+    };
+
+    const payment = await readPayment();
+    if (payment.deleted === true) return;
+    if (!payment.status || !CANCELLABLE_STATUSES.has(payment.status)) {
+      throw new PaymentCancellationUnconfirmedError();
+    }
+    const deleted = await this.client.request<AsaasPayment | null>(path, { method: "DELETE" })
+      .catch(() => null);
+    if (deleted?.id === externalId && deleted.deleted === true) return;
+    if ((await readPayment()).deleted !== true) throw new PaymentCancellationUnconfirmedError();
   }
 
   async refund(input: RefundInput): Promise<void> {

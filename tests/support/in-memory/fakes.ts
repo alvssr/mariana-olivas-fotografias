@@ -1,4 +1,5 @@
 import type { LoggerPort, LogContext, LogLevel } from "@/application/ports/logger.port";
+import { PaymentAmountMismatchError } from "@/application/errors/application-error";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { HasherPort } from "@/application/ports/hasher.port";
 import type {
@@ -136,8 +137,9 @@ export class FakeLogger implements LoggerPort {
 export class FakePaymentGateway implements PaymentGatewayPort {
   readonly charges: CreateChargeInput[] = [];
   readonly refunds: RefundInput[] = [];
+  readonly cancellations: string[] = [];
   private counter = 0;
-  private readonly created = new Map<string, ChargeResult>();
+  private readonly created = new Map<string, { charge: ChargeResult; amountCents: number }>();
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     this.charges.push(input);
@@ -148,12 +150,18 @@ export class FakePaymentGateway implements PaymentGatewayPort {
       checkoutUrl: `https://checkout.test/${input.orderId}`,
       rawStatus: "PENDING",
     };
-    this.created.set(input.orderId, result);
+    this.created.set(input.orderId, { charge: result, amountCents: input.amountCents });
     return result;
   }
 
-  async findCharge(reference: { orderId: string }): Promise<ChargeResult | null> {
-    return this.created.get(reference.orderId) ?? null;
+  async findCharge(reference: { orderId: string; amountCents: number }): Promise<ChargeResult | null> {
+    const payment = this.created.get(reference.orderId);
+    if (payment && payment.amountCents !== reference.amountCents) throw new PaymentAmountMismatchError();
+    return payment?.charge ?? null;
+  }
+
+  async cancelCharge(externalId: string): Promise<void> {
+    this.cancellations.push(externalId);
   }
 
   async refund(input: RefundInput): Promise<void> {

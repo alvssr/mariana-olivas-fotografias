@@ -1,4 +1,3 @@
-import { Transaction } from "@/domain/entities/transaction";
 import { CheckoutPendingError } from "@/application/errors/application-error";
 import { resolveCheckoutCharge } from "./checkout-charge";
 import {
@@ -9,6 +8,7 @@ import {
 import { fingerprint } from "./checkout-fingerprint";
 import { CheckoutIdempotency } from "./checkout-idempotency";
 import { prepareCheckout } from "./checkout-preparation";
+import { saveCheckoutTransaction } from "./save-checkout-transaction";
 
 export { matchesCheckoutOrder } from "./checkout-order-match";
 
@@ -57,16 +57,10 @@ export async function runCheckout<T extends CheckoutResult>(
       return { ...current.output, duplicate: true };
     }
 
-    const transaction = Transaction.create({
-      id: options.newTransactionId(),
-      orderId: order.id,
-      amount: order.total,
-      method,
-      externalId: charge.externalId,
-      createdAt: order.createdAt,
-    });
-    await tx.transactions.save(transaction);
-    await options.beforeFinish?.(tx, order);
+    const lockedOrder = await tx.orders.findByIdForUpdate(order.id);
+    if (!lockedOrder) throw new CheckoutPendingError();
+    const transaction = await saveCheckoutTransaction(tx, lockedOrder, charge.externalId, options.newTransactionId);
+    await options.beforeFinish?.(tx, lockedOrder);
     return idempotency.finish(
       tx,
       options.parseOutput({

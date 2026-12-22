@@ -9,6 +9,7 @@ export const paymentWebhookEventTypeSchema = z.enum([
   "PAYMENT_FAILED",
   "PAYMENT_REFUNDED",
   "PAYMENT_CHARGEBACK_REQUESTED",
+  "PAYMENT_AWAITING_CHARGEBACK_REVERSAL",
 ]);
 
 export type PaymentWebhookEventType = z.infer<
@@ -21,6 +22,9 @@ export const paymentWebhookInputSchema = z.object({
   gatewayPaymentId: z.string().trim().min(1).max(200),
   amountCents: positiveCentsSchema,
   occurredAt: dateInputSchema,
+  providerEventAt: dateInputSchema.optional(),
+  paymentConfirmedAt: dateInputSchema.optional(),
+  chargebackReversed: z.boolean().optional(),
   orderId: idSchema.optional(),
   paymentMethod: paymentMethodSchema.optional(),
 });

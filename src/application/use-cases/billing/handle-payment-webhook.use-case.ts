@@ -7,10 +7,12 @@
 import {
   NotFoundError,
   PaymentAmountMismatchError,
+  PaymentReconciliationRequiredError,
 } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
+import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
 import type { Order } from "@/domain/entities/order";
@@ -20,11 +22,13 @@ import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { canDeliverOrder, issueOrderDeliveryLink } from "./order-delivery-link";
 import { resolveProcessedWebhookEvent } from "./payment-webhook-duplicate";
 import { applyPaymentWebhookEvent, canOverrideOrderStatus } from "./payment-webhook-transitions";
+import { saveCheckoutTransaction } from "./save-checkout-transaction";
 
 const WEBHOOK_PROVIDER = "asaas";
 
 export interface HandlePaymentWebhookDeps {
   unitOfWork: UnitOfWorkPort;
+  payments: PaymentGatewayPort;
   logger: LoggerPort;
   sendOrderRecoveryMail?: SendOrderRecoveryMail;
   idFactory?: () => string;
@@ -60,24 +64,38 @@ export class HandlePaymentWebhookUseCase {
       const matched = await tx.transactions.findByExternalId(
         input.gatewayPaymentId,
       );
-      if (!matched || (input.orderId && matched.orderId !== input.orderId)) {
+      const orderId = matched?.orderId ?? input.orderId;
+      if (!orderId || (input.orderId && input.orderId !== orderId)) {
         throw new NotFoundError("Transação");
       }
-      const order = await tx.orders.findByIdForUpdate(matched.orderId);
+      const order = await tx.orders.findByIdForUpdate(orderId);
       if (!order) {
         throw new NotFoundError("Pedido");
       }
-      const transaction = await tx.transactions.findById(matched.id);
-      if (!transaction) throw new NotFoundError("Transação");
-
-      if (transaction.amount.toCents() !== input.amountCents) {
+      const amountCents = order.total.toCents();
+      if (amountCents !== input.amountCents) {
         throw new PaymentAmountMismatchError();
       }
+      let transaction = await tx.transactions.findByExternalId(input.gatewayPaymentId);
+      if (!transaction) {
+        const charge = await this.deps.payments.findCharge({ orderId, amountCents });
+        if (charge?.externalId !== input.gatewayPaymentId) throw new NotFoundError("Cobrança do pedido");
+        transaction = await saveCheckoutTransaction(tx, order, charge.externalId, () => idFactory("transaction"));
+      }
+      if (transaction.orderId !== orderId) throw new NotFoundError("Transação");
+      if (!transaction.amount.equals(order.total)) throw new PaymentAmountMismatchError();
 
-      const wasPaid = order.isPaid;
-      if (await applyPaymentWebhookEvent(tx, transaction, order, input, now)) {
-        await tx.transactions.save(transaction);
-        await tx.orders.save(order);
+      const couldDeliver = canDeliverOrder(order);
+      try {
+        if (await applyPaymentWebhookEvent(tx, transaction, order, input, now)) {
+          await tx.transactions.save(transaction);
+          await tx.orders.save(order);
+        }
+      } catch (error) {
+        if (error instanceof PaymentReconciliationRequiredError) {
+          this.deps.logger.warn("payment.reconciliation_required", { orderId, transactionId: transaction.id });
+        }
+        throw error;
       }
 
       return {
@@ -89,7 +107,7 @@ export class HandlePaymentWebhookUseCase {
           orderStatus: order.status,
           transactionStatus: transaction.status,
         }),
-        delivery: wasPaid ? undefined : await this.prepareDelivery(tx, order, now),
+        delivery: couldDeliver ? undefined : await this.prepareDelivery(tx, order, now),
       };
     });
 
@@ -126,6 +144,10 @@ export class HandlePaymentWebhookUseCase {
       }
       if (!order.total.equals(transaction.amount)) throw new PaymentAmountMismatchError();
 
+      if (input.status === OrderStatus.CANCELLED) {
+        if (!transaction.externalId) throw new NotFoundError("Cobrança do pedido");
+        await this.deps.payments.cancelCharge(transaction.externalId);
+      }
       const now = this.deps.now?.() ?? new Date();
       if (input.status === OrderStatus.CANCELLED) {
         order.cancel(now);

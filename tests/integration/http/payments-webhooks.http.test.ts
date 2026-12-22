@@ -328,7 +328,7 @@ it("ignora evento fora do escopo com 200 e rejeita payload suportado inválido c
   expect(h.repositories.webhookEvents.all()).toHaveLength(0);
 });
 
-it("suspende originais durante chargeback ativo e mantém revogado após estorno", async () => {
+it("restaura a entrega só após a liquidação do ciclo de disputa atual e revoga após estorno", async () => {
   const h = getHarness();
   h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
   h.repositories.galleries.seedPhotos(aPhoto());
@@ -345,15 +345,16 @@ it("suspende originais durante chargeback ativo e mantém revogado após estorno
   }));
   expect(response.status).toBe(200);
   const order = await response.json();
-  const event = (id: string, type: string) => webhook(post({
-    id, event: type, payment: { id: order.externalId, value: order.amountCents / 100 },
+  const event = (id: string, type: string, dateCreated = "2026-05-02 12:00:00", chargeback?: { status: string }) => webhook(post({
+    id, event: type, dateCreated,
+    payment: { id: order.externalId, value: order.amountCents / 100, confirmedDate: "2026-05-02", chargeback },
   }, asaasWebhookHeaders));
   const downloadOriginal = () => download(post({ ...item, downloadToken }));
 
   expect((await event("chargeback-paid", "PAYMENT_RECEIVED")).status).toBe(200);
   expect((await downloadOriginal()).status).toBe(200);
 
-  const disputed = await event("chargeback-1", "PAYMENT_CHARGEBACK_REQUESTED");
+  const disputed = await event("chargeback-1", "PAYMENT_CHARGEBACK_REQUESTED", "2026-05-03 12:00:00");
   expect(disputed.status).toBe(200);
   expect(await disputed.json()).toMatchObject({
     processed: true, duplicate: false, orderStatus: "PAID",
@@ -361,11 +362,25 @@ it("suspende originais durante chargeback ativo e mantém revogado após estorno
   expect(h.repositories.orders.all()[0]?.isDisputed).toBe(true);
   expect((await downloadOriginal()).status).toBe(403);
 
-  const duplicate = await event("chargeback-1", "PAYMENT_CHARGEBACK_REQUESTED");
+  const duplicate = await event("chargeback-1", "PAYMENT_CHARGEBACK_REQUESTED", "2026-05-03 12:00:00");
   expect(await duplicate.json()).toMatchObject({ duplicate: true });
   expect((await downloadOriginal()).status).toBe(403);
 
-  const refunded = await event("chargeback-refund", "PAYMENT_REFUNDED");
+  // Recebido fora de ordem: a liquidação só é reconhecida quando chega o aviso anterior do Asaas.
+  expect((await event("settlement", "PAYMENT_RECEIVED", "2026-05-06 12:00:00")).status).toBe(200);
+  expect((await downloadOriginal()).status).toBe(403);
+  expect((await event("reversal-pending", "PAYMENT_AWAITING_CHARGEBACK_REVERSAL", "2026-05-05 12:00:00")).status).toBe(200);
+  expect(h.repositories.orders.all()[0]?.disputedAt).toBeNull();
+  expect((await downloadOriginal()).status).toBe(200);
+
+  expect((await event("chargeback-2", "PAYMENT_CHARGEBACK_REQUESTED", "2026-05-07 12:00:00")).status).toBe(200);
+  expect((await event("old-reversal", "PAYMENT_CONFIRMED", "2026-05-06 18:00:00", { status: "REVERSED" })).status).toBe(200);
+  expect((await event("late-original-confirm", "PAYMENT_CONFIRMED")).status).toBe(200);
+  expect((await downloadOriginal()).status).toBe(403);
+  expect((await event("current-reversal", "PAYMENT_CONFIRMED", "2026-05-08 12:00:00", { status: "REVERSED" })).status).toBe(200);
+  expect((await downloadOriginal()).status).toBe(200);
+
+  const refunded = await event("chargeback-refund", "PAYMENT_REFUNDED", "2026-05-09 12:00:00");
   expect(await refunded.json()).toMatchObject({
     orderStatus: "REFUNDED", transactionStatus: "REFUNDED",
   });

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
-import { PaymentAmountMismatchError } from "@/application/errors/application-error";
+import { PaymentAmountMismatchError, PaymentCancellationUnconfirmedError, PaymentReconciliationRequiredError } from "@/application/errors/application-error";
 import { HandlePaymentWebhookUseCase } from "@/application/use-cases/billing/handle-payment-webhook.use-case";
 import {
   FIXED_NOW,
@@ -26,12 +26,7 @@ function setup() {
   harness.repositories.transactions.seed(transaction);
   harness.repositories.galleries.seedPhotos(aPhoto({ id: "photo-1" }));
 
-  const useCase = new HandlePaymentWebhookUseCase({
-    unitOfWork: harness.unitOfWork,
-    logger: harness.logger,
-    idFactory: harness.idFactory,
-    now: harness.now,
-  });
+  const useCase = new HandlePaymentWebhookUseCase(harness);
 
   const confirmedInput = {
     gatewayEventId: "evt_1",
@@ -60,9 +55,15 @@ describe("HandlePaymentWebhookUseCase", () => {
 
       await useCase.executeManual(input, "studio");
       await useCase.executeManual({ ...input, reason: "nova tentativa" }, "outro-admin");
-      const late = await useCase.execute(confirmedInput);
+      const late = useCase.execute(confirmedInput);
 
-      expect(late).toMatchObject({ orderStatus: status, transactionStatus: status });
+      if (status === OrderStatus.CANCELLED) {
+        await expect(late).rejects.toBeInstanceOf(PaymentReconciliationRequiredError);
+        expect(harness.payments.cancellations).toEqual(["pay_ext_1"]);
+        expect(harness.logger.has("warn", "payment.reconciliation_required")).toBe(true);
+      } else {
+        await expect(late).resolves.toMatchObject({ orderStatus: status, transactionStatus: status });
+      }
       expect(order.statusOverride).toEqual({
         manualOverride: true,
         reason: "recibo 123",
@@ -77,6 +78,28 @@ describe("HandlePaymentWebhookUseCase", () => {
       if (status !== OrderStatus.PAID) {
         expect(harness.repositories.galleries.allPhotos()[0]).toMatchObject({ orderId: null, paid: false });
       }
+    },
+  );
+
+  it.each([PaymentReconciliationRequiredError, PaymentCancellationUnconfirmedError])(
+    "mantém o pedido e a reserva se o Asaas rejeitar ou não confirmar o cancelamento (%s)",
+    async (PaymentError) => {
+      const { harness, order, useCase, confirmedInput } = setup();
+      const galleries = harness.repositories.galleries;
+      galleries.seedPhotos(aPhoto({ orderId: order.id, selected: true }));
+      vi.spyOn(harness.payments, "cancelCharge").mockRejectedValueOnce(new PaymentError());
+      await expect(useCase.executeManual({
+        orderId: order.id,
+        transactionId: "transaction-1",
+        status: OrderStatus.CANCELLED,
+        reason: "Cancelamento solicitado",
+      }, "studio")).rejects.toBeInstanceOf(PaymentError);
+
+      expect(order.status).toBe(OrderStatus.AWAITING_PAYMENT);
+      expect(order.statusOverride).toBeNull();
+      expect(await galleries.findPhotoById("photo-1")).toMatchObject({ orderId: order.id, paid: false });
+      await expect(useCase.execute(confirmedInput)).resolves.toMatchObject({ orderStatus: OrderStatus.PAID });
+      expect(await galleries.findPhotoById("photo-1")).toMatchObject({ orderId: order.id, paid: true });
     },
   );
 
@@ -190,6 +213,10 @@ describe("HandlePaymentWebhookUseCase", () => {
 
     expect(output.orderStatus).toBe(OrderStatus.REFUNDED);
     expect(output.transactionStatus).toBe(TransactionStatus.REFUNDED);
+    expect(harness.repositories.orders.all()[0]).toMatchObject({
+      paidAt: FIXED_NOW,
+      refundedAt: new Date("2026-05-03T12:00:00.000Z"),
+    });
   });
 
   it("marca disputa no pedido ao receber chargeback sem alterar o status pago", async () => {

@@ -16,7 +16,11 @@ O endpoint administrativo `POST /api/admin/proposals/send` registra a transiçã
 
 Detalhes, desbloqueio, seleção, compra e download recusam galerias a partir de `expiresAt` com HTTP 403. Álbuns públicos expirados ficam fora da vitrine. O download privado usa a mesma verificação de PIN do desbloqueio, com uma única chamada ao hasher após a consulta da cota no Redis. Essas regras aplicam a mediação completa e a limitação de tentativas do OWASP ASVS.
 
-O webhook verifica o token Asaas antes de interpretar o corpo. Dentro da transação, o PostgreSQL serializa a consulta por evento com um bloqueio consultivo até o commit.
+O webhook verifica o token Asaas antes de interpretar o corpo. O PostgreSQL reivindica o ID do evento por chave única; webhook e checkout bloqueiam o pedido antes de gravar ou reutilizar a transação. Se o checkout perdeu a resposta, o webhook consulta a cobrança por referência do pedido e confere ID e valor antes de registrar a transação. Essa serialização preserva a idempotência descrita por Kleppmann.
+
+O cancelamento administrativo só atualiza o pedido e libera as reservas depois de o Asaas confirmar a remoção da cobrança. Pagamento já registrado no Asaas ou um evento financeiro incompatível com cancelamento local exige conciliação explícita (HTTP 409). A chamada ao provedor ocorre sob o bloqueio do pedido; se a resposta se perder, a leitura do mesmo ID confirma a remoção ou mantém a reserva.
+
+O chargeback suspende a entrega. Somente uma confirmação posterior do ciclo atual a restabelece: o Asaas deve indicar reversão ou ter emitido o aviso de repasse pendente antes da liquidação. A ordem é determinada pelo horário da notificação no provedor, não pelo horário de chegada nem pela data de pagamento original. Links vigentes voltam a autorizar a entrega dentro do prazo original.
 
 ## Embasamento teórico e científico
 
@@ -24,7 +28,7 @@ Martin, Clean Architecture (2017), fundamenta a separação de adaptadores. A me
 
 ## Referência open-source e mercado
 
-Next.js App Router, Zod, jose, Redis e Drizzle com PostgreSQL já integram o projeto.
+Next.js App Router, Zod, jose, Redis e Drizzle com PostgreSQL já integram o projeto. O contrato do provedor está documentado em [eventos de pagamento](https://docs.asaas.com/docs/payment-events) e [remoção de cobrança](https://docs.asaas.com/reference/delete-payment) do Asaas.
 
 ## Consequências e trade-offs
 

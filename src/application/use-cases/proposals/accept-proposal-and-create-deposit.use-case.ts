@@ -43,7 +43,6 @@ export class AcceptProposalAndCreateDepositUseCase {
 
   async execute(rawInput: unknown, pin?: string): Promise<AcceptProposalOutput> {
     const input = acceptProposalInputSchema.parse(rawInput);
-    const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
 
     const customerEmail = input.customerEmail ? Email.create(input.customerEmail) : undefined;
@@ -63,6 +62,7 @@ export class AcceptProposalAndCreateDepositUseCase {
         const proposal = await authorizeProposalClient(
           await tx.proposals.findByIdForUpdate(input.proposalId), pin, this.deps,
         );
+        const now = this.deps.now?.() ?? new Date();
         if (!proposal.depositAmount.isPositive()) {
           throw new BusinessRuleError(
             "Proposta sem sinal não gera cobrança de depósito.",
@@ -102,7 +102,7 @@ export class AcceptProposalAndCreateDepositUseCase {
       afterReservation: async (tx) => {
         const proposal = await tx.proposals.findByIdForUpdate(input.proposalId);
         if (!proposal) throw new NotFoundError("Proposta");
-        proposal.assertCanAccept(now);
+        proposal.assertCanAccept(this.deps.now?.() ?? new Date());
         const quote = await tx.quoteRequests.findById(proposal.quoteRequestId);
         if (!quote) throw new NotFoundError("Solicitação de orçamento");
         if (quote.status === QuoteRequestStatus.LOST) {

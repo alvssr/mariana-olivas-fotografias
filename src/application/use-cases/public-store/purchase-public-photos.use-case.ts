@@ -3,7 +3,6 @@ import { OrderItem } from "@/domain/entities/order-item";
 import { Money } from "@/domain/value-objects/money";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
-import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
@@ -19,6 +18,7 @@ import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.por
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
 import { matchesCheckoutOrder, runCheckout } from "../billing/run-checkout";
+import { loadPurchasablePublicPhotos } from "./load-purchasable-public-photos";
 
 const SCOPE = "public-store-checkout";
 
@@ -56,6 +56,9 @@ export class PurchasePublicPhotosUseCase {
       parseOutput: (value) => purchasePublicPhotosOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       beforeRetry: async (tx) => { await loadActiveGallery(tx); },
+      beforeChargeRetry: async (tx) => {
+        await loadPurchasablePublicPhotos(tx.galleries, input.galleryId, input.photoIds);
+      },
       prepare: async (tx) => {
         const gallery = await loadActiveGallery(tx);
         if (gallery.type !== GalleryType.PUBLIC_EVENT) {
@@ -72,18 +75,7 @@ export class PurchasePublicPhotosUseCase {
           );
         }
 
-        const photos = await tx.galleries.findPhotosByGalleryId(
-          gallery.id,
-          input.photoIds,
-        );
-        if (
-          photos.length !== input.photoIds.length ||
-          photos.some((photo) => photo.mediaType !== GalleryMediaType.PHOTO)
-        ) {
-          throw new BusinessRuleError(
-            "Uma ou mais fotos não pertencem à galeria informada.",
-          );
-        }
+        const photos = await loadPurchasablePublicPhotos(tx.galleries, gallery.id, input.photoIds);
 
         const price = gallery.priceSelection(photos.length);
         const unitPrice = Money.fromCents(price.photoUnitPriceCents);

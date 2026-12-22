@@ -71,8 +71,9 @@ async function retryRejectedCheckout<T extends CheckoutResult>(
   idempotency: CheckoutIdempotency<T>,
   stored: PendingCheckout<T>,
 ): Promise<CheckoutPreparation<T>> {
+  await options.beforeChargeRetry?.(tx);
   await idempotency.claimResource(tx);
-  const order = await tx.orders.findById(stored.orderId);
+  const order = await tx.orders.findByIdForUpdate(stored.orderId);
   if (!order?.paymentMethod) throw new CheckoutPendingError();
   order.requestPayment(options.paymentMethod ?? order.paymentMethod);
   await tx.orders.save(order);

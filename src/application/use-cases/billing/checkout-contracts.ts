@@ -73,6 +73,8 @@ export interface CheckoutOptions<T extends CheckoutResult> {
   beforeFinish?(tx: UnitOfWorkContext, order: Order): Promise<void>;
   replayLegacy(tx: UnitOfWorkContext, value: unknown): Promise<T>;
   beforeRetry?(tx: UnitOfWorkContext): Promise<void>;
+  /** Revalidates legacy reservations before sending another charge creation request. */
+  beforeChargeRetry?(tx: UnitOfWorkContext): Promise<void>;
   beforeReplay?(tx: UnitOfWorkContext, output: T): Promise<void>;
   parseOutput(value: unknown): T;
   newTransactionId(): string;

@@ -16,6 +16,7 @@ const EVENT_MAP: Readonly<Record<string, PaymentWebhookInput["eventType"]>> = {
   PAYMENT_DECLINED: "PAYMENT_FAILED",
   PAYMENT_FAILED: "PAYMENT_FAILED",
   PAYMENT_CHARGEBACK_REQUESTED: "PAYMENT_CHARGEBACK_REQUESTED",
+  PAYMENT_AWAITING_CHARGEBACK_REVERSAL: "PAYMENT_AWAITING_CHARGEBACK_REVERSAL",
 };
 
 const METHOD_MAP: Readonly<Record<string, PaymentMethod>> = {
@@ -58,6 +59,18 @@ function externalReferenceOrderId(value: unknown): string | undefined {
     : undefined;
 }
 
+/** Reads the notification timestamp, distinct from the charge and original payment dates. */
+function readEventTimestamp(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const date = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)
+    ? `${value.replace(" ", "T")}-03:00`
+    : value.replace(" ", "T");
+  if (!/T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(date)) return undefined;
+  const timestamp = Date.parse(date);
+  if (!Number.isFinite(timestamp)) return undefined;
+  return new Date(timestamp).toISOString();
+}
+
 /**
  * Normaliza o payload do Asaas para o DTO canônico da aplicação. Eventos fora
  * do escopo retornam `null` (a rota responde 200 para evitar retentativas
@@ -83,6 +96,9 @@ export function normalizeWebhookPayload(
       gatewayPaymentId: parsed.data.gatewayPaymentId,
       amountCents: parsed.data.amountCents,
       occurredAt: parsed.data.occurredAt.toISOString(),
+      providerEventAt: parsed.data.providerEventAt?.toISOString() ?? parsed.data.occurredAt.toISOString(),
+      paymentConfirmedAt: parsed.data.paymentConfirmedAt?.toISOString(),
+      chargebackReversed: parsed.data.chargebackReversed,
       orderId: parsed.data.orderId,
       paymentMethod: parsed.data.paymentMethod,
     };
@@ -110,7 +126,7 @@ export function normalizeWebhookPayload(
   }
 
   const rawOccurredAt =
-    payment.confirmedDate ?? payment.paymentDate ?? payment.dateCreated;
+    payment.confirmedDate ?? payment.paymentDate;
   if (
     rawOccurredAt !== undefined &&
     rawOccurredAt !== null &&
@@ -119,15 +135,20 @@ export function normalizeWebhookPayload(
     throw new InvalidWebhookPayloadError();
   }
 
+  const providerEventAt = readEventTimestamp(payload.dateCreated);
+  const chargeback = payment.chargeback;
   return {
     gatewayEventId: id,
     eventType,
     gatewayPaymentId: payment.id,
     amountCents: Math.round(value * CENTS_FACTOR),
-    occurredAt:
-      rawOccurredAt === undefined || rawOccurredAt === null
-        ? new Date().toISOString()
-        : rawOccurredAt,
+    occurredAt: providerEventAt ?? (
+      eventType === "PAYMENT_REFUNDED" ? new Date().toISOString()
+        : rawOccurredAt ?? new Date().toISOString()
+    ),
+    providerEventAt,
+    paymentConfirmedAt: eventType === "PAYMENT_REFUNDED" ? rawOccurredAt ?? undefined : undefined,
+    chargebackReversed: isRecord(chargeback) && chargeback.status === "REVERSED",
     orderId: externalReferenceOrderId(payment.externalReference),
     paymentMethod: mapPaymentMethod(payment.billingType),
   };

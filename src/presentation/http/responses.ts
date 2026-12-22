@@ -7,6 +7,8 @@ import {
   InvalidWebhookPayloadError,
   NotFoundError,
   PaymentAmountMismatchError,
+  PaymentCancellationUnconfirmedError,
+  PaymentReconciliationRequiredError,
   PaymentChargeNotCreatedError,
   PhotoReservationConflictError,
   RateLimitExceededError,
@@ -122,11 +124,11 @@ export function toErrorResponse(
     return build(409, error.code, error.message, { "Retry-After": "2" });
   }
 
-  if (error instanceof PaymentChargeNotCreatedError) {
+  if (error instanceof PaymentChargeNotCreatedError || error instanceof PaymentCancellationUnconfirmedError) {
     return build(502, error.code, error.message);
   }
 
-  if (error instanceof PaymentAmountMismatchError) {
+  if (error instanceof PaymentAmountMismatchError || error instanceof PaymentReconciliationRequiredError) {
     return build(409, error.code, error.message);
   }
 

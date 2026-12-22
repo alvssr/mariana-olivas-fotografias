@@ -7,6 +7,7 @@ import { POST as checkout } from "@/app/api/galleries/checkout/route";
 import { GET as details } from "@/app/api/galleries/details/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
 import { POST as uploads } from "@/app/api/admin/uploads/route";
+import { POST as derivatives } from "@/app/api/admin/derivatives/route";
 import { DELETE as deleteGallery, GET as archivePreview, PATCH as updateGallery } from "@/app/api/admin/galleries/[id]/route";
 import { POST as createGallery } from "@/app/api/admin/galleries/route";
 import { DELETE as deleteGalleryMedia } from "@/app/api/admin/galleries/[id]/media/route";
@@ -328,6 +329,34 @@ it.each([false, true])("retoma a limpeza parcial com DELETE repetido (somente m�
   expect((await handler(await galleryDeletionRequest(requestedIds))).status).toBe(mediaOnly ? 404 : 200);
   expect(deleteObject).toHaveBeenCalledExactlyOnceWith(first.originalKey);
   expect(await h.repositories.galleries.listPendingMediaCleanup("gallery-1")).toEqual([]);
+});
+
+it("impede compra avulsa entre a emissão do upload e a publicação da prévia", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  const galleryId = "gallery-1";
+  const headers = await adminHeaders();
+  const ticket = await uploads(post({
+    galleryId,
+    files: [{ fileName: "evento.jpg", contentType: "image/jpeg", sizeBytes: 1024, width: 80, height: 60 }],
+  }, headers));
+  expect(ticket.status).toBe(200);
+  const { uploads: [{ photoId }] } = await ticket.json();
+  const input = {
+    galleryId, photoIds: [photoId], phone: "11987654321", cpfCnpj: "00000000000", paymentMethod: "PIX",
+    idempotencyKey: "processed-purchase", downloadToken: "e".repeat(64),
+  };
+  const blocked = await purchase(post(input));
+  expect(blocked.status).toBe(409);
+  expect(await blocked.json()).toMatchObject({ message: expect.stringContaining("ainda estão sendo processadas") });
+  expect(h.payments.charges).toHaveLength(0);
+  expect(h.repositories.orders.all()).toHaveLength(0);
+
+  const processed = await derivatives(post({ galleryId, photoIds: [photoId] }, headers));
+  expect(processed.status).toBe(200);
+  expect(await processed.json()).toMatchObject({ processed: 1 });
+  expect((await purchase(post(input))).status).toBe(200);
+  expect(h.payments.charges).toHaveLength(1);
 });
 
 it("persiste e permite limpar a data de expiração por configuração do Admin", async () => {

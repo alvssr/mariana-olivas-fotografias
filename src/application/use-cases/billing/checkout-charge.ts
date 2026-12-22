@@ -82,6 +82,11 @@ async function reconcileMissingCharge<T extends CheckoutResult>(
     ) {
       throw new CheckoutPendingError();
     }
+    if (!await tx.orders.findByIdForUpdate(order.id) ||
+        (await tx.transactions.findByOrderId(order.id)).length > 0) {
+      throw new CheckoutPendingError();
+    }
+    await options.beforeChargeRetry?.(tx);
     // A consulta voltou vazia após a janela de conciliação. Apenas quem
     // renova a reserva pode reenviar a criação com a mesma referência.
     await idempotency.save(tx, { ...current, chargeAttemptAt: now });
@@ -133,8 +138,9 @@ async function markChargeRetryable<T extends CheckoutResult>(
     ) {
       return;
     }
-    const failedOrder = await tx.orders.findById(current.orderId);
+    const failedOrder = await tx.orders.findByIdForUpdate(current.orderId);
     if (!failedOrder) throw new CheckoutPendingError();
+    if ((await tx.transactions.findByOrderId(failedOrder.id)).length > 0) return;
     failedOrder.fail();
     await tx.orders.save(failedOrder);
     await options.afterChargeRejected?.(tx, failedOrder);

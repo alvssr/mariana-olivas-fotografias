@@ -7,7 +7,7 @@ import { fingerprint } from "./checkout-fingerprint";
 const SCOPE = "order-delivery-link";
 const linkSchema = z.object({ orderId: idSchema, expiresAt: z.number().int(), requiresEmail: z.boolean().default(true) });
 
-/** Restringe a entrega a pedidos de mídia liquidados e sem disputa. */
+/** Blocks delivery while a dispute is active and restores it once the same cycle settles. */
 export function canDeliverOrder(order: Order): boolean {
   return order.isPaid && !order.isDisputed && order.photoIds.length > 0;
 }
