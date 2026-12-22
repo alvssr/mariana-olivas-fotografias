@@ -9,6 +9,7 @@ import { cn } from "./cn";
 const NAV_ITEMS = [
   { label: "Portfólio", href: "/portfolio" },
   { label: "Como funciona", href: "/#como-funciona" },
+  { label: "Agenda", href: "/#agenda" },
   { label: "Depoimentos", href: "/#depoimentos" },
   { label: "Sobre", href: "/#sobre" },
   { label: "Galeria", href: "/galeria" },

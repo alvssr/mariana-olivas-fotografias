@@ -204,7 +204,7 @@ function HomeDetails() {
         </div>
       </section>
 
-      <section id="agenda" className="border-t border-border bg-soft-highlight py-section-sm lg:py-section-lg">
+      <section id="agenda" className="scroll-mt-24 border-t border-border bg-soft-highlight py-section-sm lg:py-section-lg">
         <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-6 px-5 md:px-8 lg:flex-row lg:items-center lg:px-12">
           <div className="flex max-w-2xl flex-col items-start gap-4">
             <h2 className="text-balance font-headline text-headline-lg-mobile text-on-soft-highlight md:text-headline-lg">
