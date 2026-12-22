@@ -24,7 +24,7 @@ function splitParagraphs(text: string): string[] {
 }
 
 function HomeFallback() {
-  return <div className="min-h-[clamp(23rem,55svh,36rem)] lg:min-h-[clamp(38rem,80svh,54rem)]" aria-hidden="true" />;
+  return <div className="min-h-[clamp(23rem,55svh,36rem)] lg:min-h-[calc(80svh-5rem)]" aria-hidden="true" />;
 }
 
 export default function Home() {
@@ -51,7 +51,7 @@ async function HomeMain() {
   return (
     <>
       <section className="border-b border-border bg-surface">
-        <div className="mx-auto grid max-w-[1320px] grid-cols-1 items-stretch lg:min-h-[calc(100svh_-_5rem)] lg:grid-cols-12">
+        <div className="mx-auto grid max-w-[1640px] grid-cols-1 items-stretch lg:min-h-[calc(80svh-5rem)] lg:grid-cols-12">
           <div className="flex flex-col justify-center gap-8 px-5 py-section-sm md:px-8 lg:col-span-5 lg:px-12 lg:py-section-lg">
             <div className="flex flex-col gap-6">
               <p className="font-label text-label-md uppercase tracking-[0.2em] text-on-surface-muted">
@@ -84,7 +84,7 @@ async function HomeMain() {
                 unoptimized={shouldBypassImageOptimization(
                   content.hero.imageUrl,
                 )}
-                sizes="(min-width: 1320px) 770px, (min-width: 1024px) 58vw, 100vw"
+                sizes="(min-width: 1640px) 957px, (min-width: 1024px) 58.33vw, 100vw"
                 style={siteImageStyle(content.hero.framing ?? DEFAULT_SITE_IMAGE_FRAMING.hero)}
               />
             </div>

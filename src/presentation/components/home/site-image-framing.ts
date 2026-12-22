@@ -15,8 +15,8 @@ export const DEFAULT_SITE_IMAGE_FRAMING: Record<SiteImageSection, SiteImageFrami
 };
 
 export const SITE_IMAGE_ASPECT: Record<SiteImageSection, string> = {
-  // Match the Hero's full-bleed desktop frame (viewport minus header) and mobile frame.
-  hero: "aspect-[tan(atan2(100vw,clamp(23rem,55svh,36rem)))] lg:aspect-[tan(atan2(calc(min(100vw,1320px)*7/12),calc(100svh_-_5rem)))]",
+  // Match the Hero's desktop frame at its minimum height and its mobile frame.
+  hero: "aspect-[tan(atan2(100vw,clamp(23rem,55svh,36rem)))] lg:aspect-[tan(atan2(calc(min(100vw,1640px)*7/12),calc(80svh-5rem)))]",
   about: "aspect-[4/5]",
 };
 
