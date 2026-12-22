@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AvailabilityStatus, MonthlyAvailability } from "@/application/use-cases/availability/list-monthly-availability.use-case";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
@@ -13,6 +13,35 @@ const legend = {
 } satisfies Record<AvailabilityStatus, { label: string; color: string }>;
 
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+const subscribeToNothing = () => () => {};
+
+function getCurrentMonth() {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+  }).format(new Date());
+}
+
+export function CurrentAvailabilityCalendar() {
+  const initialMonth = useSyncExternalStore<string | null>(
+    subscribeToNothing,
+    getCurrentMonth,
+    () => null,
+  );
+
+  if (!initialMonth) {
+    return (
+      <div
+        className="w-full max-w-md rounded-sm border border-border bg-surface p-3 sm:p-5"
+        aria-hidden="true"
+      />
+    );
+  }
+
+  return <AvailabilityCalendar initialMonth={initialMonth} />;
+}
 
 export function AvailabilityCalendar({ initialMonth }: { initialMonth: string }) {
   const [month, setMonth] = useState(initialMonth);

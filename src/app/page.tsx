@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { Suspense } from "react";
 import { DEFAULT_SITE_IMAGE_FRAMING, SITE_IMAGE_ASPECT, siteImageStyle } from "@/presentation/components/home/site-image-framing";
-import { AvailabilityCalendar } from "@/presentation/components/home/availability-calendar";
+import { CurrentAvailabilityCalendar } from "@/presentation/components/home/availability-calendar";
 import {
   PROCESS_STEPS,
   shouldBypassImageOptimization,
@@ -218,11 +218,16 @@ function HomeDetails() {
               Solicitar orçamento
             </ButtonLink>
           </div>
-          <AvailabilityCalendar initialMonth={new Intl.DateTimeFormat("sv-SE", {
-            timeZone: "America/Sao_Paulo",
-            year: "numeric",
-            month: "2-digit",
-          }).format(new Date())} />
+          <Suspense
+            fallback={
+              <div
+                className="w-full max-w-md rounded-sm border border-border bg-surface p-3 sm:p-5"
+                aria-hidden="true"
+              />
+            }
+          >
+            <CurrentAvailabilityCalendar />
+          </Suspense>
         </div>
       </section>
     </>
