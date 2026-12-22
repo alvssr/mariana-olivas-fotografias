@@ -43,6 +43,7 @@ export class CreateGalleryUseCase {
       id: idFactory("gallery"),
       type: input.type,
       title: input.title,
+      expiresAt: input.expiresAt ?? undefined,
       pinHash,
       includedPhotos,
       includedVideos,
@@ -77,6 +78,7 @@ export class CreateGalleryUseCase {
       coverPhotoId: gallery.coverPhotoId,
       extraPhotoUnitPriceCents: gallery.photoPrice.toCents(),
       createdAt: gallery.createdAt.toISOString(),
+      expiresAt: gallery.expiresAt?.toISOString() ?? null,
     });
   }
 }

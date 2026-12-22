@@ -91,3 +91,5 @@ Regras:
 O estúdio pode alterar metadados de álbuns publicados. A criação e a troca de PIN usam o formato alfanumérico descrito em RULES. O desbloqueio também aceita credenciais numéricas antigas, que não podem ser convertidas a partir do hash.
 
 O desconto inteiro de 0 a 99% incide no preço unitário das fotos cobradas. A cota privada continua sendo medida em fotos. O pedido registra o preço no momento da compra, seguindo o padrão Money de Fowler. A migração 0004 atribui desconto zero aos álbuns existentes.
+
+Até a migração dos estados, a ação administrativa **Publicar galeria** grava diretamente `DELIVERED`, valor legado que já habilita o checkout e a entrega. O link público seleciona o álbum em `/galeria?album=…`; o privado usa `/galeria/[id]`. O WhatsApp recebe apenas a mensagem com o link: o PIN é enviado separadamente para não expor a credencial na URL. Nome e telefone usados nessa mensagem ficam apenas no formulário administrativo (Privacy by Design, Cavoukian).

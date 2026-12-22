@@ -14,7 +14,10 @@ import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Email } from "@/domain/value-objects/email";
+import { albumDeliveryDeadline, planAlbumMediaRemoval } from "@/domain/services/album-delivery";
 import type {
+  GalleryArchiveOptions,
+  GalleryArchiveResult,
   GalleryDeletionResult,
   GalleryRepository,
   PhotoCursorPage,
@@ -223,6 +226,13 @@ export class InMemoryGalleryRepository
     return this.photos.get(photoId) ?? null;
   }
 
+  async findPhotosByIds(photoIds: readonly string[]): Promise<GalleryPhoto[]> {
+    return photoIds.flatMap((id) => {
+      const photo = this.photos.get(id);
+      return photo ? [photo] : [];
+    });
+  }
+
   async findPhotosByGalleryId(
     galleryId: string,
     photoIds?: readonly string[],
@@ -244,14 +254,23 @@ export class InMemoryGalleryRepository
         (a, b) =>
           a.displayOrder - b.displayOrder || a.id.localeCompare(b.id),
       );
+    const delivery = options.delivery;
 
     let start = 0;
     if (options.cursor) {
       const index = sorted.findIndex((photo) => photo.id === options.cursor);
       start = index >= 0 ? index + 1 : 0;
     }
-    const items = sorted.slice(start, start + options.limit);
-    const hasMore = start + options.limit < sorted.length;
+    const orders = delivery ? new Map(this.listOrders().map((order) => [order.id, order])) : null;
+    const remaining = sorted.slice(start).filter((photo) => {
+      if (!delivery) return true;
+      const order = photo.orderId && orders?.get(photo.orderId);
+      return order && photo.paid && order.isPaid && !order.isDisputed &&
+        (order.isAlbumCart ? order.photoIds.includes(photo.id) : order.galleryId === galleryId) &&
+        delivery.now.getTime() < albumDeliveryDeadline(order, delivery.closedAt);
+    });
+    const items = remaining.slice(0, options.limit);
+    const hasMore = options.limit < remaining.length;
     return {
       items,
       nextCursor: hasMore ? items[items.length - 1]!.id : null,
@@ -306,28 +325,67 @@ export class InMemoryGalleryRepository
     return this.deleteMedia(galleryId, photoIds);
   }
 
-  async deleteGallery(galleryId: string): Promise<GalleryDeletionResult> {
-    return this.deleteMedia(galleryId);
+  async archiveGallery(galleryId: string, options: GalleryArchiveOptions): Promise<GalleryArchiveResult> {
+    const gallery = this.galleries.get(galleryId);
+    if (!gallery) return { status: "gallery-not-found" };
+    const { now, dryRun, expiredOnly, confirmedOrderCount } = options;
+    if (expiredOnly && (!gallery.expiresAt || gallery.expiresAt > now)) return { status: "not-expired" };
+    const media = this.allPhotos().filter((photo) => photo.galleryId === galleryId);
+    const mediaIds = new Set(media.map((photo) => photo.id));
+    const orderIds = new Set(media.map((photo) => photo.orderId));
+    const linked = this.listOrders().filter((order) => order.galleryId === galleryId || orderIds.has(order.id) ||
+      (order.isAlbumCart && order.photoIds.some((id) => mediaIds.has(id))));
+    const closedAt = gallery.expiresAt && gallery.expiresAt < now ? gallery.expiresAt : now;
+    const removable = planAlbumMediaRemoval(media, linked, closedAt, now);
+    const retainedPhotoCount = media.length - removable.length;
+    const newlyArchived = gallery.status !== GalleryStatus.ARCHIVED;
+    if (!dryRun && !expiredOnly && newlyArchived && (linked.length || retainedPhotoCount) &&
+        linked.length !== confirmedOrderCount) return { status: "confirmation-required" };
+    if (!dryRun) {
+      if (newlyArchived) {
+        gallery.updateDetails({ expiresAt: closedAt, coverPhotoId: null });
+        gallery.archive();
+      }
+      const ids = new Set(removable.map(({ id }) => id));
+      const retainedKeys = new Set(media.filter(({ id }) => !ids.has(id))
+        .flatMap(({ originalKey, previewKey }) => [originalKey, previewKey]));
+      const keys = new Set(this.pendingMedia.get(galleryId));
+      for (const photo of removable) {
+        if (!retainedKeys.has(photo.originalKey)) keys.add(photo.originalKey);
+        if (photo.previewKey && !retainedKeys.has(photo.previewKey)) keys.add(photo.previewKey);
+        this.photos.delete(photo.id);
+      }
+      if (keys.size) this.pendingMedia.set(galleryId, [...keys]);
+    }
+    return { status: "archived", title: gallery.title, newlyArchived, retainedPhotoCount,
+      linkedOrderCount: linked.length, removedPhotoCount: removable.length };
   }
 
-  private deleteMedia(galleryId: string, photoIds?: readonly string[]): GalleryDeletionResult {
+  async listGalleryCleanupIds(now: Date): Promise<string[]> {
+    const expiredIds = [...this.galleries.values()].filter((gallery) => gallery.expiresAt && gallery.expiresAt <= now &&
+      (gallery.status !== GalleryStatus.ARCHIVED || this.allPhotos().some((photo) => photo.galleryId === gallery.id)))
+      .map(({ id }) => id);
+    return [...new Set([...expiredIds, ...this.pendingMedia.keys()])];
+  }
+
+  private deleteMedia(galleryId: string, photoIds: readonly string[]): GalleryDeletionResult {
     const gallery = this.galleries.get(galleryId);
     if (!gallery) return { status: "gallery-not-found" };
 
-    const selection = photoIds ? new Set(photoIds) : null;
+    const selection = new Set(photoIds);
     const photos = this.allPhotos().filter((photo) =>
-      photo.galleryId === galleryId && (!selection || selection.has(photo.id)),
+      photo.galleryId === galleryId && selection.has(photo.id),
     );
-    if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
+    if (photos.length !== photoIds.length) return { status: "media-not-found" };
     if (photos.some((photo) =>
-      photo.paid || photo.orderId !== null || (photoIds !== undefined && photo.includedInPackage),
+      photo.paid || photo.orderId !== null || photo.includedInPackage,
     )) {
       return { status: "conflict" };
     }
 
     const ids = new Set(photos.map((photo) => photo.id));
     if (this.listOrders().some((order) =>
-      order.galleryId === galleryId && order.type === OrderType.ALBUM &&
+      (order.galleryId === galleryId || order.isAlbumCart) && order.type === OrderType.ALBUM &&
       order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.REFUNDED &&
       order.photoIds.some((id) => ids.has(id)),
     )) return { status: "conflict" };
@@ -339,9 +397,7 @@ export class InMemoryGalleryRepository
       this.photos.delete(photo.id);
     }
     if (keys.size) this.pendingMedia.set(galleryId, [...keys]);
-    if (!photoIds) {
-      this.galleries.delete(galleryId);
-    } else if (gallery.coverPhotoId && ids.has(gallery.coverPhotoId)) {
+    if (gallery.coverPhotoId && ids.has(gallery.coverPhotoId)) {
       gallery.updateDetails({ coverPhotoId: null });
     }
     return { status: "deleted", title: gallery.title, removedPhotoCount: photos.length };
@@ -394,6 +450,13 @@ export class InMemoryGalleryRepository
   }
 
   async confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean> {
+    if (galleryId === null) {
+      for (const id of photoIds) {
+        const photo = this.photos.get(id);
+        if (photo?.orderId === orderId) this.updatePhoto(photo, { paid: true, selected: true });
+      }
+      return true;
+    }
     return this.assignOrderPhotos(galleryId, photoIds, orderId, true);
   }
 
@@ -600,6 +663,7 @@ export class InMemoryTransactionRepository
       .map((transaction) => ({
         transaction,
         origin: orderById.get(transaction.orderId)?.type ?? null,
+        orderStatus: orderById.get(transaction.orderId)?.status ?? null,
       }))
       .filter((row) => !filter?.origin || row.origin === filter.origin)
       .sort(

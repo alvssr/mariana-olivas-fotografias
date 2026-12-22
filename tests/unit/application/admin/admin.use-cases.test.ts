@@ -106,6 +106,7 @@ describe("GetFinancialDashboardUseCase", () => {
         origin: OrderType.EXTRA_PHOTOS,
         method: PaymentMethod.PIX,
         status: TransactionStatus.REFUNDED,
+        canOverrideStatus: false,
         amountCents: 1000,
         amountFormatted: "R$ 10,00",
       },
@@ -416,6 +417,7 @@ describe("RequestPhotoUploadBatchUseCase", () => {
     harness.repositories.galleries.seedGallery(aGallery());
     const useCase = new RequestPhotoUploadBatchUseCase({
       galleries: harness.repositories.galleries,
+      unitOfWork: harness.unitOfWork,
       storage: harness.storage,
       logger: harness.logger,
       idFactory: harness.idFactory,
@@ -452,6 +454,7 @@ describe("RequestPhotoUploadBatchUseCase", () => {
     harness.repositories.galleries.seedGallery(aGallery());
     const useCase = new RequestPhotoUploadBatchUseCase({
       galleries: harness.repositories.galleries,
+      unitOfWork: harness.unitOfWork,
       storage: harness.storage,
       logger: harness.logger,
     });
@@ -481,7 +484,7 @@ describe("ProcessPhotoDerivativesUseCase", () => {
       ...Array.from({ length: 51 }, (_, index) => aPhoto({ id: `photo-${index}` })),
     );
     const useCase = new ProcessPhotoDerivativesUseCase({
-      galleries: harness.repositories.galleries,
+      unitOfWork: harness.unitOfWork,
       watermark: harness.watermark,
       logger: harness.logger,
     });
@@ -497,7 +500,7 @@ describe("ProcessPhotoDerivativesUseCase", () => {
       aPhoto({ previewKey: undefined }),
     );
     const useCase = new ProcessPhotoDerivativesUseCase({
-      galleries: harness.repositories.galleries,
+      unitOfWork: harness.unitOfWork,
       watermark: harness.watermark,
       logger: harness.logger,
     });
@@ -517,7 +520,7 @@ describe("ProcessPhotoDerivativesUseCase", () => {
     harness.repositories.galleries.seedGallery(aGallery());
     harness.repositories.galleries.seedPhotos(aPhoto());
     const useCase = new ProcessPhotoDerivativesUseCase({
-      galleries: harness.repositories.galleries,
+      unitOfWork: harness.unitOfWork,
       watermark: harness.watermark,
       logger: harness.logger,
     });

@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { generateGalleryPin } from "@/application/shared/access-pin";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import {
   MAX_MEDIA_SELECTION,
-  clientPreviewHref,
+  buildGalleryShareMessage,
+  gallerySharePath,
   emptyGalleryForm,
   isMediaSelectable,
   selectAllMedia,
@@ -10,6 +12,7 @@ import {
   type GalleryFormState,
   type SelectableMediaLike,
 } from "@/presentation/components/admin/gallery-manager-helpers";
+import { buildProposalWhatsAppUrl } from "@/presentation/components/admin/proposal-sharing";
 
 function publicForm(overrides: Partial<GalleryFormState> = {}): GalleryFormState {
   return {
@@ -116,13 +119,39 @@ describe("seleção em lote de mídias", () => {
   });
 });
 
-describe("clientPreviewHref", () => {
-  it("abre a galeria privada direta e a vitrine unificada para álbum público", () => {
-    expect(clientPreviewHref({ id: "album 1", type: GalleryType.PRIVATE })).toBe(
+describe("compartilhamento de álbuns", () => {
+  it("monta links distintos sem incluir credenciais", () => {
+    expect(gallerySharePath({ id: "album 1", type: GalleryType.PRIVATE })).toBe(
       "/galeria/album%201",
     );
-    expect(clientPreviewHref({ id: "album 1", type: GalleryType.PUBLIC_EVENT })).toBe(
-      "/galeria",
+    expect(gallerySharePath({ id: "album 1", type: GalleryType.PUBLIC_EVENT })).toBe(
+      "/galeria?album=album%201",
     );
+  });
+
+  it("descarta PINs fracos e o PIN anterior ao regenerar", () => {
+    const random = vi.spyOn(crypto, "getRandomValues")
+      .mockReturnValueOnce(Uint8Array.of(0, 0, 0, 0, 0, 0))
+      .mockReturnValueOnce(Uint8Array.of(24, 25, 26, 27, 28, 29))
+      .mockReturnValueOnce(Uint8Array.of(0, 1, 2, 24, 25, 26))
+      .mockReturnValueOnce(Uint8Array.of(3, 4, 5, 27, 28, 29));
+    try {
+      expect(generateGalleryPin("ABC234")).toBe("DEF567");
+      expect(random).toHaveBeenCalledTimes(4);
+    } finally {
+      random.mockRestore();
+    }
+    expect(generateGalleryPin()).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  });
+
+  it("personaliza a mensagem e codifica o link do álbum no WhatsApp", () => {
+    const link = "https://fotos.example/galeria/album";
+    const message = buildGalleryShareMessage(" Ana & João ", link);
+    const whatsapp = new URL(buildProposalWhatsAppUrl("(41) 98765-4321", message));
+    expect(message).toContain("Olá, Ana & João!");
+    expect(message).toContain(`Acesse: ${link}`);
+    expect(message).toContain("mensagem separada");
+    expect(whatsapp.origin + whatsapp.pathname).toBe("https://wa.me/5541987654321");
+    expect(whatsapp.searchParams.get("text")).toBe(message);
   });
 });

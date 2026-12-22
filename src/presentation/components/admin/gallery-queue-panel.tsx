@@ -19,8 +19,7 @@ export interface GalleryQueuePanelProps {
   localSelection: string[];
   setLocalSelection: Dispatch<SetStateAction<string[]>>;
   queueAllSelected: boolean;
-  pendingCount: number;
-  doneCount: number;
+  progress: { done: number; total: number; stage: string };
   cover: string | null;
   setCover: Dispatch<SetStateAction<string | null>>;
   busy: boolean;
@@ -34,16 +33,32 @@ export function GalleryQueuePanel({
   localSelection,
   setLocalSelection,
   queueAllSelected,
-  pendingCount,
-  doneCount,
+  progress,
   cover,
   setCover,
   busy,
   onRetry,
   onConfirmRemoveLocal,
 }: GalleryQueuePanelProps) {
+  const percent = progress.total ? Math.floor(100 * progress.done / progress.total) : 0;
+  const progressText = `${progress.done}/${progress.total} concluídas · ${percent}%`;
+
   return (
     <div className="flex flex-col gap-gutter-md">
+      {progress.total > 0 && (
+        <div className="flex flex-col gap-1 font-body text-body-sm text-on-surface-muted">
+          <p className="tabular-nums">{progressText}</p>
+          <progress
+            role="progressbar"
+            aria-label="Progresso do envio"
+            aria-valuetext={`${progressText} · ${progress.stage}`}
+            value={progress.done}
+            max={progress.total}
+            className="h-2 w-full accent-primary"
+          />
+          <p role="status">{progress.stage}</p>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -79,12 +94,11 @@ export function GalleryQueuePanel({
           </Button>
         </div>
         <span className="font-body text-body-sm text-on-surface-muted tabular-nums">
-          {doneCount} concluído(s) · {pendingCount} aguardando envio ·{" "}
           {MAX_TICKET_FILES} arquivos por lote
         </span>
       </div>
 
-      {queue.length === 0 ? (
+      {queue.length === 0 && progress.total === 0 ? (
         <p className="font-body text-body-md text-on-surface-muted">
           Nenhum arquivo selecionado ainda.
         </p>
@@ -170,7 +184,7 @@ export function GalleryQueuePanel({
                     disabled={busy}
                     className="min-h-11 self-start font-label text-label-sm text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Recolocar na fila
+                    Tentar novamente
                   </button>
                 ) : null}
                 <button

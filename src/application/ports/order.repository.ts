@@ -30,6 +30,7 @@ export interface OrderRepository {
   findByDownloadToken(token: string): Promise<Order | null>;
   findByDownloadTokenForUpdate(token: string): Promise<Order | null>;
   setDownloadToken(orderId: string, token: string): Promise<void>;
+  /** Bloqueia os pedidos durante a anonimização para preservar conciliações concorrentes. */
   findByClientEmail(email: string): Promise<Order[]>;
   list(filter?: OrderListFilter): Promise<Order[]>;
   summarizeForDashboard(filter?: OrderListFilter): Promise<OrderDashboardTotals>;

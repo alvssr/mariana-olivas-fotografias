@@ -8,12 +8,17 @@ export const metadata: Metadata = {
   description: "Encontre as fotos do seu evento e acesse os álbuns de Mariana Olivas Fotografias.",
 };
 
-export default function GaleriaIndexPage() {
+export default async function GaleriaIndexPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ album?: string | string[] }>;
+}) {
+  const { album } = await searchParams;
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Header />
       <main className="flex-1">
-        <PublicStore />
+        <PublicStore initialAlbumId={typeof album === "string" ? album : undefined} />
       </main>
       <Footer />
     </div>

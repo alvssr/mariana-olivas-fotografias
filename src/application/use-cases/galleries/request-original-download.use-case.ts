@@ -1,4 +1,5 @@
-import { AccessDeniedError } from "@/domain/errors/domain-error";
+import { AccessDeniedError, GalleryExpiredError } from "@/domain/errors/domain-error";
+import { albumDeliveryDeadline } from "@/domain/services/album-delivery";
 import { MediaAccessPolicy } from "@/domain/services/media-access-policy";
 import {
   requestOriginalDownloadInputSchema,
@@ -16,6 +17,7 @@ import { OrderType } from "@/domain/enums/order-type";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
 import type { StoragePort } from "@/application/ports/storage.port";
 import { UnlockGalleryByPinUseCase } from "./unlock-gallery-by-pin.use-case";
+import { findOrderByDeliveryLink } from "../billing/order-delivery-link";
 
 const DOWNLOAD_TTL_SECONDS = 120;
 
@@ -40,8 +42,6 @@ export class RequestOriginalDownloadUseCase {
       throw new NotFoundError("Galeria");
     }
 
-    gallery.assertNotExpired(this.deps.now?.());
-
     const hasValidPin = gallery.isPrivate && input.pin
       ? (await new UnlockGalleryByPinUseCase(this.deps).execute({
           galleryId: gallery.id,
@@ -50,66 +50,72 @@ export class RequestOriginalDownloadUseCase {
         })).unlocked
       : false;
 
-    const photo = await this.deps.galleries.findPhotoById(input.photoId);
-    if (!photo || photo.galleryId !== gallery.id) {
-      // Negação uniforme evita enumeração de recursos (OWASP API1 — IDOR).
-      throw new AccessDeniedError("Recurso de mídia indisponível.");
-    }
+    const signed = await this.deps.unitOfWork.run(async (tx) => {
+      // O arquivamento e a emissão de originais compartilham o bloqueio do álbum.
+      const current = await tx.galleries.findById(gallery.id, "for-purchase");
+      if (!current || current.type !== gallery.type || current.pinHash !== gallery.pinHash) {
+        throw new AccessDeniedError("Recurso de mídia indisponível.");
+      }
+      const now = this.deps.now?.() ?? new Date();
+      const expired = current.isExpired(now);
+      const closedAt = current.expiresAt;
+      if (expired && (!closedAt || (!current.isPrivate && !input.downloadToken))) throw new GalleryExpiredError();
+      const photo = await tx.galleries.findPhotoById(input.photoId);
+      if (!photo || photo.galleryId !== current.id) throw new AccessDeniedError("Recurso de mídia indisponível.");
 
-    const includedInPackage = gallery.isPrivate && photo.includedInPackage;
-    const authorizeAndSign = (order?: Order) => {
-      gallery.assertNotExpired(this.deps.now?.());
+      const includedInPackage = !expired && current.isPrivate && photo.includedInPackage;
+      let order: Order | null = null;
+      if (!includedInPackage) {
+        if (current.isPrivate) {
+          const orderId = input.orderId ?? photo.orderId;
+          if (!orderId || orderId !== photo.orderId) throw new AccessDeniedError("Recurso de mídia indisponível.");
+          order = await tx.orders.findByIdForUpdate(orderId);
+        } else {
+          order = input.downloadToken
+            ? await tx.orders.findByDownloadTokenForUpdate(input.downloadToken) ??
+              await findOrderByDeliveryLink(tx, input.downloadToken, now, true)
+            : null;
+          if (!order || order.type !== OrderType.ALBUM || !order.photoIds.includes(photo.id)) {
+            throw new AccessDeniedError("Recurso de mídia indisponível.");
+          }
+        }
+        if (!order || (order.isAlbumCart ? !order.photoIds.includes(photo.id) : order.galleryId !== current.id)) {
+          throw new AccessDeniedError("Recurso de mídia indisponível.");
+        }
+      }
+      const deadline = expired && closedAt && order ? albumDeliveryDeadline(order, closedAt)
+        : closedAt?.getTime() ?? Infinity;
+      const expiresInSeconds = Math.min(DOWNLOAD_TTL_SECONDS, Math.floor((deadline - now.getTime()) / 1000));
+      if (expiresInSeconds < 1) throw new GalleryExpiredError();
       MediaAccessPolicy.assertCanAccess({
-        galleryType: gallery.type,
-        galleryStatus: gallery.status,
+        galleryType: current.type,
+        galleryStatus: current.status,
         hasValidPin,
         includedInPackage,
         photoBelongsToOrder: !!order,
         orderStatus: order?.status,
         orderDisputed: order?.isDisputed ?? false,
+        paidDeliveryOnly: expired,
       });
-      return this.deps.storage.createDownloadUrl({
+      const url = await this.deps.storage.createDownloadUrl({
         key: photo.originalKey,
-        expiresInSeconds: DOWNLOAD_TTL_SECONDS,
+        expiresInSeconds,
       });
-    };
-    const signed = includedInPackage
-      ? await authorizeAndSign()
-      : await this.deps.unitOfWork.run(async (tx) => {
-          // Assinatura local serializada com o estorno do mesmo pedido.
-          let order: Order | null;
-          if (gallery.isPrivate) {
-            const orderId = input.orderId ?? photo.orderId;
-            if (!orderId || orderId !== photo.orderId) {
-              throw new AccessDeniedError("Recurso de mídia indisponível.");
-            }
-            order = await tx.orders.findByIdForUpdate(orderId);
-          } else {
-            order = input.downloadToken
-              ? await tx.orders.findByDownloadTokenForUpdate(input.downloadToken)
-              : null;
-            if (!order || order.type !== OrderType.ALBUM || !order.photoIds.includes(photo.id)) {
-              throw new AccessDeniedError("Recurso de mídia indisponível.");
-            }
-          }
-          if (!order || order.galleryId !== gallery.id) {
-            throw new AccessDeniedError("Recurso de mídia indisponível.");
-          }
-          return authorizeAndSign(order);
-        });
+      return { ...url, expiresInSeconds };
+    });
 
     this.deps.logger.info(
       "media.download.authorized",
       sanitizeLogContext({
         galleryId: gallery.id,
-        photoId: photo.id,
+        photoId: input.photoId,
       }),
     );
 
     return requestOriginalDownloadOutputSchema.parse({
       url: signed.url,
       expiresAt: signed.expiresAt.toISOString(),
-      expiresInSeconds: DOWNLOAD_TTL_SECONDS,
+      expiresInSeconds: signed.expiresInSeconds,
     });
   }
 }

@@ -16,13 +16,15 @@
 | `DRAFT` | Rascunho interno; não visível ao cliente. |
 | `PROCESSING` | Upload/processamento interno; não visível ao cliente. |
 | `PUBLISHED` | **Único status de ativação.** Álbum ativo e visível conforme a privacidade do tipo. |
-| `ARCHIVED` | Fora de operação; preservado para histórico. |
-| `EXPIRED` | Prazo encerrado; acesso, compra e download bloqueados. |
+| `ARCHIVED` | Fora da vitrine e de novos checkouts; histórico preservado. |
+| `EXPIRED` | Prazo encerrado; vitrine e novos checkouts bloqueados até o arquivamento. |
 
 - `PUBLISHED` unifica "publicar" e "entregar": não existe segundo estado de entrega.
 - Em álbum público, `PUBLISHED` significa listado na descoberta unificada.
 - Em álbum privado, `PUBLISHED` significa disponível para desbloqueio por PIN, sem exposição pública do conteúdo.
 - `READY` e `DELIVERED` são estados legados e devem ser tratados como `PUBLISHED` durante a migração; não podem originar novos fluxos de negócio.
+- O arquivamento manual confirma os pedidos vinculados e preserva seus snapshots financeiros. Álbuns vencidos são arquivados pela rotina de limpeza.
+- Compras confirmadas mantêm a entrega autorizada por sete dias a partir do fechamento do álbum ou do pagamento, o que ocorrer por último. A limpeza preserva essas mídias e as de pedidos em aberto (ADR-0019).
 
 ### 1.2 Álbuns públicos de eventos
 

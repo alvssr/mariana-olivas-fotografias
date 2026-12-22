@@ -1,6 +1,7 @@
 import type { QuoteRequest } from "@/domain/entities/quote-request";
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
+import { Money } from "@/domain/value-objects/money";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { OrderType } from "@/domain/enums/order-type";
@@ -74,6 +75,7 @@ export class AcceptProposalAndCreateDepositUseCase {
         const order = Order.create({
           id: orderId,
           type: OrderType.PACKAGE,
+          discount: Money.zero(),
           items: [
             OrderItem.create({
               id: idFactory("item"),

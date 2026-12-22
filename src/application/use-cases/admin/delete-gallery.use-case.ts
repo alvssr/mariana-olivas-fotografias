@@ -15,32 +15,41 @@ export interface DeleteGalleryDeps {
   galleries: GalleryRepository;
   storage: StoragePort;
   logger: LoggerPort;
+  now?: () => Date;
 }
 
 export class DeleteGalleryUseCase {
   constructor(private readonly deps: DeleteGalleryDeps) {}
 
-  async execute(rawInput: unknown): Promise<DeleteGalleryOutput> {
+  /** O mesmo plano é usado na prévia e na confirmação, com revalidação na escrita. */
+  async execute(rawInput: unknown, dryRun = false): Promise<DeleteGalleryOutput> {
     const input = deleteGalleryInputSchema.parse(rawInput);
-    const result = await this.deps.galleries.deleteGallery(input.galleryId);
-    if (result.status === "conflict") {
+    const now = this.deps.now?.() ?? new Date();
+    const result = await this.deps.galleries.archiveGallery(input.galleryId, {
+      dryRun, confirmedOrderCount: input.confirmedOrderCount, now,
+    });
+    if (result.status === "confirmation-required") {
       throw new BusinessRuleError(
-        "Galeria com mídias vinculadas a pedidos ou já pagas não pode ser excluída.",
+        "Confira o histórico atualizado e confirme o arquivamento do álbum.",
       );
     }
 
-    await cleanupDeletedGalleryMedia(this.deps, input.galleryId);
-    if (result.status !== "deleted") throw new NotFoundError("Galeria");
+    if (!dryRun) await cleanupDeletedGalleryMedia(this.deps, input.galleryId, now);
+    if (result.status !== "archived") throw new NotFoundError("Galeria");
 
-    this.deps.logger.info(
-      "admin.gallery.deleted",
-      sanitizeLogContext({ galleryId: input.galleryId, photoCount: result.removedPhotoCount }),
-    );
+    if (!dryRun && (result.newlyArchived || result.removedPhotoCount)) {
+      this.deps.logger.info("admin.gallery.archived", sanitizeLogContext({
+        galleryId: input.galleryId, removedPhotoCount: result.removedPhotoCount,
+        linkedOrderCount: result.linkedOrderCount, retainedPhotoCount: result.retainedPhotoCount,
+      }));
+    }
 
     return deleteGalleryOutputSchema.parse({
       id: input.galleryId,
       title: result.title,
       removedPhotoCount: result.removedPhotoCount,
+      retainedPhotoCount: result.retainedPhotoCount,
+      linkedOrderCount: result.linkedOrderCount,
     });
   }
 }

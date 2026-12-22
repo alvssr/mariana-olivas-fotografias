@@ -16,6 +16,8 @@ export interface ConfirmationRequest {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "primary" | "danger";
+  /** Fecha o diálogo no início de ações com progresso exibido fora dele. */
+  closeOnConfirm?: boolean;
   action: () => void | Promise<void>;
 }
 
@@ -164,6 +166,7 @@ export function useConfirmDialog(): ConfirmDialogController {
     running.current = true;
     pending.current = null;
     setLoading(true);
+    if (next.closeOnConfirm) setRequest(null);
     void Promise.resolve()
       .then(next.action)
       .catch(() => undefined)

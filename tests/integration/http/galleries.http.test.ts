@@ -7,22 +7,27 @@ import { POST as checkout } from "@/app/api/galleries/checkout/route";
 import { GET as details } from "@/app/api/galleries/details/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
 import { POST as uploads } from "@/app/api/admin/uploads/route";
-import { DELETE as deleteGallery } from "@/app/api/admin/galleries/[id]/route";
+import { DELETE as deleteGallery, GET as archivePreview, PATCH as updateGallery } from "@/app/api/admin/galleries/[id]/route";
+import { POST as createGallery } from "@/app/api/admin/galleries/route";
 import { DELETE as deleteGalleryMedia } from "@/app/api/admin/galleries/[id]/media/route";
 import { GET as publicGalleries } from "@/app/api/store/galleries/route";
 import { GET as publicPhotos } from "@/app/api/store/photos/route";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { OrderType } from "@/domain/enums/order-type";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { ExpireGalleriesUseCase } from "@/application/use-cases/admin/expire-galleries.use-case";
+import { ALBUM_DELIVERY_WINDOW_MS } from "@/domain/services/album-delivery";
 import { aDeliveredGallery, aGallery, aPhoto, anOrder, aPaidOrder } from "../../support/in-memory";
 
 const getHarness = setupHttpHarness();
 
-async function galleryDeletionRequest(mediaIds?: string[]) {
+async function galleryDeletionRequest(mediaIds?: string[], confirmedOrderCount?: number) {
   return new Request(`https://studio.test/api/admin/galleries/gallery-1${mediaIds ? "/media" : ""}`, {
     method: "DELETE",
     headers: await adminHeaders(),
-    body: mediaIds ? JSON.stringify({ photoIds: mediaIds }) : undefined,
+    body: mediaIds ? JSON.stringify({ photoIds: mediaIds }) :
+      confirmedOrderCount === undefined ? undefined : JSON.stringify({ confirmedOrderCount }),
   });
 }
 
@@ -67,7 +72,7 @@ it("não expõe álbum privado nem assina capa na vitrine pública antes do PIN"
   const response = await publicGalleries(new Request("https://studio.test/api/store/galleries"));
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body).toEqual({ items: [] });
+  expect(body).toMatchObject({ items: [], hasPublishedPrivateAlbums: true });
   expect(JSON.stringify(body)).not.toContain("Ensaio Sigiloso");
   expect(JSON.stringify(body)).not.toContain("gallery-1");
   expect(h.storage.downloads).toEqual([]);
@@ -88,7 +93,7 @@ it("omite álbum público expirado da vitrine e bloqueia prévias e compra", asy
   h.repositories.galleries.seedPhotos(aPhoto());
 
   expect(await (await publicGalleries(new Request("https://studio.test/api/store/galleries"))).json())
-    .toEqual({ items: [] });
+    .toMatchObject({ items: [], hasPublishedPrivateAlbums: false });
   expect((await publicPhotos(new Request("https://studio.test/api/store/photos?galleryId=gallery-1"))).status)
     .toBe(403);
   expect((await purchase(post({
@@ -241,7 +246,7 @@ it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("confirma a exclusão d
   h.repositories.galleries.seedGallery(gallery);
   h.repositories.galleries.seedPhotos(photo);
   const deleteObject = vi.spyOn(h.storage, "deleteObject").mockImplementation(async (key) => {
-    expect(await h.repositories.galleries.findById(gallery.id)).toBeNull();
+    expect((await h.repositories.galleries.findById(gallery.id))?.status).toBe(GalleryStatus.ARCHIVED);
     expect(await h.repositories.galleries.findPhotoById(photo.id)).toBeNull();
     expect(await h.repositories.galleries.listPendingMediaCleanup(gallery.id)).toContain(key);
     h.storage.deleted.push(key);
@@ -250,7 +255,7 @@ it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("confirma a exclusão d
   const response = await deleteGallery(await galleryDeletionRequest());
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ id: gallery.id, title: gallery.title, removedPhotoCount: 1 });
+  expect(await response.json()).toMatchObject({ id: gallery.id, title: gallery.title, removedPhotoCount: 1 });
   expect(deleteObject).toHaveBeenCalledTimes(2);
   expect(h.storage.deleted).toEqual(expect.arrayContaining([photo.originalKey, photo.previewKey]));
   expect(await h.repositories.galleries.listPendingMediaCleanup(gallery.id)).toEqual([]);
@@ -270,17 +275,32 @@ it.each([
   expect(h.storage.deleted).toEqual([]);
 });
 
-it("preserva mídias de álbum público registradas em pedido pago", async () => {
+it("arquiva álbum público vendido mediante confirmação e mantém pedido e originais comprados", async () => {
   const h = getHarness();
-  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
-  h.repositories.galleries.seedPhotos(aPhoto());
-  h.repositories.orders.seed(aPaidOrder({
+  const gallery = aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT });
+  const paid = aPhoto();
+  const unused = aPhoto({ id: "unused", originalKey: "galleries/gallery-1/originals/unused.jpg", previewKey: undefined });
+  h.repositories.galleries.seedGallery(gallery);
+  h.repositories.galleries.seedPhotos(paid, unused);
+  const order = aPaidOrder({
     type: OrderType.ALBUM, galleryId: "gallery-1", photoIds: ["photo-1"],
-  }));
+  });
+  h.repositories.orders.seed(order);
+  const token = "a".repeat(64);
+  await h.repositories.orders.setDownloadToken(order.id, token);
 
+  const preview = await archivePreview(new Request("https://studio.test/api/admin/galleries/gallery-1", {
+    headers: await adminHeaders(),
+  }));
+  expect(await preview.json()).toMatchObject({ linkedOrderCount: 1, removedPhotoCount: 1, retainedPhotoCount: 1 });
   expect((await deleteGallery(await galleryDeletionRequest())).status).toBe(409);
-  expect(await h.repositories.galleries.findPhotoById("photo-1")).not.toBeNull();
   expect(h.storage.deleted).toEqual([]);
+  expect((await deleteGallery(await galleryDeletionRequest(undefined, 1))).status).toBe(200);
+  expect(gallery.status).toBe(GalleryStatus.ARCHIVED);
+  expect(await h.repositories.orders.findById(order.id)).toBe(order);
+  expect(h.storage.deleted).toEqual([unused.originalKey]);
+  expect(await (await publicGalleries(new Request("https://studio.test/api/store/galleries"))).json()).toMatchObject({ items: [] });
+  expect((await download(post({ galleryId: gallery.id, photoId: paid.id, downloadToken: token }))).status).toBe(200);
 });
 
 it.each([false, true])("retoma a limpeza parcial com DELETE repetido (somente mídias: %s)", async (mediaOnly) => {
@@ -298,13 +318,62 @@ it.each([false, true])("retoma a limpeza parcial com DELETE repetido (somente m�
 
   expect((await handler(await galleryDeletionRequest(requestedIds))).status).toBe(200);
   expect(await h.repositories.galleries.findPhotosByGalleryId("gallery-1")).toEqual([]);
-  expect(Boolean(await h.repositories.galleries.findById("gallery-1"))).toBe(mediaOnly);
+  expect((await h.repositories.galleries.findById("gallery-1"))?.status)
+    .toBe(mediaOnly ? GalleryStatus.DRAFT : GalleryStatus.ARCHIVED);
   expect(await h.repositories.galleries.listPendingMediaCleanup("gallery-1")).toEqual([first.originalKey]);
   expect(h.storage.deleted).toEqual(expect.arrayContaining([second.originalKey, first.previewKey]));
 
   deleteObject.mockClear();
   deleteObject.mockImplementation(async (key) => { h.storage.deleted.push(key); });
-  expect((await handler(await galleryDeletionRequest(requestedIds))).status).toBe(404);
+  expect((await handler(await galleryDeletionRequest(requestedIds))).status).toBe(mediaOnly ? 404 : 200);
   expect(deleteObject).toHaveBeenCalledExactlyOnceWith(first.originalKey);
   expect(await h.repositories.galleries.listPendingMediaCleanup("gallery-1")).toEqual([]);
+});
+
+it("persiste e permite limpar a data de expiração por configuração do Admin", async () => {
+  const h = getHarness();
+  const headers = await adminHeaders();
+  const expiresAt = new Date(h.now().getTime() + 60_000).toISOString();
+  const response = await createGallery(post({ title: "Evento", type: GalleryType.PUBLIC_EVENT, photoPriceCents: 1000, expiresAt }, headers));
+  const created = await response.json();
+  expect(created).toMatchObject({ expiresAt });
+  const edit = (value: string | null) => updateGallery(new Request(`https://studio.test/api/admin/galleries/${created.id}`, {
+    method: "PATCH", headers, body: JSON.stringify({ expiresAt: value }),
+  }));
+  expect((await edit("inválida")).status).toBe(400);
+  expect(await (await edit(null)).json()).toMatchObject({ expiresAt: null });
+  expect(await (await edit(expiresAt)).json()).toMatchObject({ expiresAt });
+});
+
+it("simula e repete a limpeza sem tocar pedidos em aberto nem entregas privadas válidas", async () => {
+  const h = getHarness();
+  const gallery = aGallery({ status: GalleryStatus.DELIVERED, expiresAt: h.now() });
+  const paid = aPhoto({ paid: true, orderId: "paid" });
+  const pending = aPhoto({ id: "pending-photo", orderId: "pending", originalKey: "galleries/gallery-1/originals/pending.jpg" });
+  const unused = aPhoto({ id: "unused", originalKey: "galleries/gallery-1/originals/unused.jpg", previewKey: undefined });
+  h.repositories.galleries.seedGallery(gallery);
+  h.repositories.galleries.seedPhotos(paid, pending, unused);
+  const paidOrder = aPaidOrder({ id: "paid", photoIds: [paid.id] });
+  const pendingOrder = anOrder({ id: "pending", photoIds: [pending.id], status: OrderStatus.AWAITING_PAYMENT });
+  h.repositories.orders.seed(paidOrder, pendingOrder);
+  const job = new ExpireGalleriesUseCase({ ...h, galleries: h.repositories.galleries });
+  expect(await job.execute(true)).toMatchObject({ archived: 1, removedMedia: 1, retainedMedia: 2 });
+  expect(h.storage.deleted).toEqual([]);
+  expect(gallery.status).toBe(GalleryStatus.DELIVERED);
+  expect(await job.execute(false)).toMatchObject({ archived: 1, removedMedia: 1, retainedMedia: 2, failures: 0 });
+  expect(h.storage.deleted).toEqual([unused.originalKey]);
+  expect(gallery.status).toBe(GalleryStatus.ARCHIVED);
+  const read = await details(new Request("https://studio.test/api/galleries/details?galleryId=gallery-1", {
+    headers: { "x-gallery-pin": galleryCredentials.pin },
+  }));
+  expect(await read.json()).toMatchObject({ deliveryOnly: true, items: [{ photoId: paid.id, previewUrl: null }] });
+  expect((await download(post({ ...galleryCredentials, photoId: paid.id }))).status).toBe(200);
+
+  h.clock.date = new Date(h.now().getTime() + ALBUM_DELIVERY_WINDOW_MS);
+  expect((await download(post({ ...galleryCredentials, photoId: paid.id }))).status).toBe(403);
+  expect(await job.execute(false)).toMatchObject({ archived: 0, removedMedia: 1, retainedMedia: 1, failures: 0 });
+  expect(await job.execute(false)).toMatchObject({ archived: 0, removedMedia: 0, retainedMedia: 1, failures: 0 });
+  expect(await h.repositories.galleries.findPhotoById(pending.id)).not.toBeNull();
+  expect(await h.repositories.orders.findById(paidOrder.id)).toBe(paidOrder);
+  expect(await h.repositories.orders.findById(pendingOrder.id)).toBe(pendingOrder);
 });

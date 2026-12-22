@@ -44,6 +44,11 @@ export const envSchema = z.object({
     .transform((url) => url.trim().replace(/\/+$/, "") || "https://api-sandbox.asaas.com/v3")
     .pipe(z.enum(["https://api-sandbox.asaas.com/v3", "https://api.asaas.com/v3"]))
     .default("https://api-sandbox.asaas.com/v3"),
+  RESEND_API_KEY: z.string().trim().min(1).optional(),
+  ORDER_EMAIL_FROM: z.email().optional(),
+}).refine((env) => Boolean(env.RESEND_API_KEY) === Boolean(env.ORDER_EMAIL_FROM), {
+  path: ["ORDER_EMAIL_FROM"],
+  message: "Configure RESEND_API_KEY e ORDER_EMAIL_FROM juntos.",
 });
 
 const runtimeEnvSchema = envSchema.refine((env) => env.S3_ENDPOINT || env.R2_ACCOUNT_ID, {

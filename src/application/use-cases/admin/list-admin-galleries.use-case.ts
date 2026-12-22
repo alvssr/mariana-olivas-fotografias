@@ -5,6 +5,7 @@ import {
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
 
 export interface ListAdminGalleriesDeps {
   galleries: GalleryRepository;
@@ -19,6 +20,7 @@ export class ListAdminGalleriesUseCase {
       const galleries = await this.deps.galleries.listAll();
       const items = await Promise.all(
         galleries
+          .filter(({ status }) => status !== GalleryStatus.ARCHIVED)
           .sort(
             (a, b) => b.createdAt.getTime() - a.createdAt.getTime() ||
               a.id.localeCompare(b.id),
@@ -40,6 +42,7 @@ export class ListAdminGalleriesUseCase {
             photoCount: await this.deps.galleries.countPhotos(gallery.id),
             videoCount: await this.deps.galleries.countVideos(gallery.id),
             createdAt: gallery.createdAt.toISOString(),
+            expiresAt: gallery.expiresAt?.toISOString() ?? null,
           })),
       );
       return listAdminGalleriesOutputSchema.parse({ items });

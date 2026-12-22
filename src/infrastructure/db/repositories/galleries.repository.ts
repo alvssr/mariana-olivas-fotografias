@@ -7,6 +7,8 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
+  lte,
   notInArray,
   or,
   sql,
@@ -18,7 +20,11 @@ import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
+import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { ALBUM_DELIVERY_WINDOW_MS, planAlbumMediaRemoval } from "@/domain/services/album-delivery";
 import type {
+  GalleryArchiveOptions,
+  GalleryArchiveResult,
   GalleryDeletionResult,
   GalleryRepository,
   PhotoCursorPage,
@@ -38,7 +44,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
 
   async findById(id: string, lock?: "for-purchase"): Promise<Gallery | null> {
     const query = this.db.select().from(galleries).where(eq(galleries.id, id)).limit(1);
-    const [row] = await (lock === "for-purchase" ? query.for("key share") : query);
+    const [row] = await (lock === "for-purchase" ? query.for("share") : query);
     return row ? galleryFromRow(row) : null;
   }
 
@@ -101,6 +107,13 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     return row ? galleryPhotoFromRow(row) : null;
   }
 
+  async findPhotosByIds(photoIds: readonly string[]): Promise<GalleryPhoto[]> {
+    if (!photoIds.length) return [];
+    const rows = await this.db.select().from(galleryPhotos)
+      .where(inArray(galleryPhotos.id, photoIds));
+    return rows.map(galleryPhotoFromRow);
+  }
+
   async findPhotosByGalleryId(
     galleryId: string,
     photoIds?: readonly string[],
@@ -127,8 +140,17 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     galleryId: string,
     options: PhotoCursorPageOptions,
   ): Promise<PhotoCursorPage> {
-    const galleryCondition = eq(galleryPhotos.galleryId, galleryId);
-    let where: typeof galleryCondition | undefined = galleryCondition;
+    const album = eq(galleryPhotos.galleryId, galleryId);
+    const delivery = options.delivery;
+    const galleryCondition = delivery ? and(album, eq(galleryPhotos.paid, true), sql`exists (
+      select 1 from ${orders} where ${orders.id} = ${galleryPhotos.orderId}
+      and (${orders.galleryId} = ${galleryId} or
+        (${orders.galleryId} is null and ${orders.type} = ${OrderType.ALBUM} and ${orders.photoIds} ? ${galleryPhotos.id}))
+      and ${inArray(orders.status, [OrderStatus.PAID, OrderStatus.DELIVERED])} and ${orders.disputedAt} is null
+      and (${delivery.closedAt.getTime() > delivery.now.getTime() - ALBUM_DELIVERY_WINDOW_MS}
+        or ${orders.paidAt} > ${new Date(delivery.now.getTime() - ALBUM_DELIVERY_WINDOW_MS)})
+    )`) : album;
+    let where = galleryCondition;
 
     if (options.cursor) {
       const [cursor] = await this.db
@@ -137,7 +159,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
           displayOrder: galleryPhotos.displayOrder,
         })
         .from(galleryPhotos)
-        .where(and(galleryCondition, eq(galleryPhotos.id, options.cursor)))
+        .where(and(album, eq(galleryPhotos.id, options.cursor)))
         .limit(1);
 
       if (cursor) {
@@ -171,11 +193,12 @@ export class DrizzleGalleryRepository implements GalleryRepository {
 
   async save(gallery: Gallery): Promise<void> {
     const row = galleryToRow(gallery);
-    await this.db
+    const saved = await this.db
       .insert(galleries)
       .values(row)
       .onConflictDoUpdate({
         target: galleries.id,
+        setWhere: notInArray(galleries.status, [GalleryStatus.ARCHIVED]),
         set: {
           type: row.type,
           title: row.title,
@@ -192,10 +215,11 @@ export class DrizzleGalleryRepository implements GalleryRepository {
           deliveredAt: row.deliveredAt,
           expiresAt: row.expiresAt,
         },
-      });
+      }).returning({ id: galleries.id });
+    if (!saved.length) throw new BusinessRuleError("Álbum arquivado não pode ser alterado.");
   }
 
-  async savePhotos(photos: readonly GalleryPhoto[]): Promise<void> {
+  async savePhotos(photos: readonly GalleryPhoto[], uploadExpiresAt?: Date): Promise<void> {
     if (!photos.length) return;
     const rowsById = new Map<string, ReturnType<typeof galleryPhotoToRow>>();
     for (const photo of photos) {
@@ -213,7 +237,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
 
     await this.db
       .insert(galleryPhotos)
-      .values([...rowsById.values()])
+      .values([...rowsById.values()].map((row) => ({ ...row, uploadExpiresAt })))
       .onConflictDoUpdate({
         target: galleryPhotos.id,
         set: {
@@ -233,11 +257,93 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     return this.deleteMedia(galleryId, photoIds);
   }
 
-  deleteGallery(galleryId: string): Promise<GalleryDeletionResult> {
-    return this.deleteMedia(galleryId);
+  /** Arquiva sob o mesmo bloqueio que protege novos pedidos e enfileira só mídias elegíveis. */
+  archiveGallery(galleryId: string, options: GalleryArchiveOptions): Promise<GalleryArchiveResult> {
+    return this.db.transaction<GalleryArchiveResult>(async (tx) => {
+      const galleryQuery = tx.select().from(galleries).where(eq(galleries.id, galleryId));
+      const [gallery] = await (options.dryRun ? galleryQuery : galleryQuery.for("update"));
+      if (!gallery) return { status: "gallery-not-found" };
+      const { now, dryRun, expiredOnly, confirmedOrderCount } = options;
+      if (expiredOnly && (!gallery.expiresAt || gallery.expiresAt > now)) return { status: "not-expired" };
+      const closedAt = gallery.expiresAt && gallery.expiresAt < now ? gallery.expiresAt : now;
+      const newlyArchived = gallery.status !== GalleryStatus.ARCHIVED;
+      const photoQuery = tx.select().from(galleryPhotos).where(eq(galleryPhotos.galleryId, galleryId))
+        .orderBy(asc(galleryPhotos.id));
+      const photos = await (dryRun ? photoQuery : photoQuery.for("update"));
+      const linkedOrders = await tx.select({
+        id: orders.id, status: orders.status, paidAt: orders.paidAt, photoIds: orders.photoIds,
+      }).from(orders).where(or(
+        eq(orders.galleryId, galleryId),
+        sql`exists (
+          select 1 from ${galleryPhotos}
+          where ${galleryPhotos.galleryId} = ${galleryId}
+            and (${galleryPhotos.orderId} = ${orders.id}
+              or (${orders.galleryId} is null and ${orders.photoIds} ? ${galleryPhotos.id}))
+        )`,
+      ));
+      const removable = planAlbumMediaRemoval(photos, linkedOrders.map((order) => ({
+        ...order, status: order.status as OrderStatus,
+      })), closedAt, now);
+      const linkedOrderCount = linkedOrders.length;
+      const retainedPhotoCount = photos.length - removable.length;
+      if (!dryRun && !expiredOnly && newlyArchived && (linkedOrderCount || retainedPhotoCount) &&
+          confirmedOrderCount !== linkedOrderCount) return { status: "confirmation-required" };
+
+      if (!dryRun) {
+        const removedIds = new Set(removable.map(({ id }) => id));
+        if (newlyArchived) {
+          await tx.update(galleries).set({ status: GalleryStatus.ARCHIVED, expiresAt: closedAt, coverPhotoId: null })
+            .where(eq(galleries.id, galleryId));
+        }
+        const retainedKeys = new Set(photos.filter(({ id }) => !removedIds.has(id))
+          .flatMap(({ originalKey, previewKey }) => previewKey ? [originalKey, previewKey] : [originalKey]));
+        await this.queueMediaCleanup(tx, galleryId, removable, retainedKeys);
+        const ids = [...removedIds];
+        for (let offset = 0; offset < ids.length; offset += 500) {
+          await tx.delete(galleryPhotos).where(inArray(galleryPhotos.id, ids.slice(offset, offset + 500)));
+        }
+      }
+      return { status: "archived", title: gallery.title, linkedOrderCount, retainedPhotoCount, newlyArchived,
+        removedPhotoCount: removable.length };
+    }, { isolationLevel: "read committed" });
   }
 
-  private deleteMedia(galleryId: string, photoIds?: readonly string[]): Promise<GalleryDeletionResult> {
+  async listGalleryCleanupIds(now: Date): Promise<string[]> {
+    const candidates = await this.db.select({ id: galleries.id }).from(galleries).where(and(
+      lte(galleries.expiresAt, now),
+      or(
+        notInArray(galleries.status, [GalleryStatus.ARCHIVED]),
+        sql`exists (select 1 from ${galleryPhotos} where ${galleryPhotos.galleryId} = ${galleries.id})`,
+      ),
+    )).union(this.db.select({ id: galleryMediaCleanup.galleryId }).from(galleryMediaCleanup)
+      .where(or(isNull(galleryMediaCleanup.notBefore), lte(galleryMediaCleanup.notBefore, now))));
+    return candidates.map(({ id }) => id);
+  }
+
+  private async queueMediaCleanup(
+    tx: Database, galleryId: string,
+    photos: readonly { originalKey: string; previewKey: string | null; uploadExpiresAt: Date | null }[],
+    retainedKeys: ReadonlySet<string> = new Set(),
+  ): Promise<void> {
+    const entries = new Map<string, Date | null>();
+    for (const photo of photos) {
+      // Evita remover um original enquanto o PUT assinado ainda pode ser usado.
+      if (!retainedKeys.has(photo.originalKey)) {
+        const previous = entries.get(photo.originalKey);
+        entries.set(photo.originalKey, previous && (!photo.uploadExpiresAt || previous > photo.uploadExpiresAt)
+          ? previous : photo.uploadExpiresAt);
+      }
+      if (photo.previewKey && !retainedKeys.has(photo.previewKey) && !entries.has(photo.previewKey)) {
+        entries.set(photo.previewKey, null);
+      }
+    }
+    const queued = [...entries].map(([objectKey, notBefore]) => ({ galleryId, objectKey, notBefore }));
+    for (let offset = 0; offset < queued.length; offset += 500) {
+      await tx.insert(galleryMediaCleanup).values(queued.slice(offset, offset + 500)).onConflictDoNothing();
+    }
+  }
+
+  private deleteMedia(galleryId: string, photoIds: readonly string[]): Promise<GalleryDeletionResult> {
     return this.db.transaction<GalleryDeletionResult>(async (tx) => {
       const [gallery] = await tx
         .select({ title: galleries.title })
@@ -248,7 +354,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
 
       const selection = and(
         eq(galleryPhotos.galleryId, galleryId),
-        photoIds && inArray(galleryPhotos.id, photoIds),
+        inArray(galleryPhotos.id, photoIds),
       );
       const photos = await tx
         .select({
@@ -258,16 +364,16 @@ export class DrizzleGalleryRepository implements GalleryRepository {
           orderId: galleryPhotos.orderId,
           originalKey: galleryPhotos.originalKey,
           previewKey: galleryPhotos.previewKey,
+          uploadExpiresAt: galleryPhotos.uploadExpiresAt,
         })
         .from(galleryPhotos)
         .where(selection)
         .orderBy(asc(galleryPhotos.id))
         .for("update");
 
-      if (photoIds && photos.length !== photoIds.length) return { status: "media-not-found" };
-      // A cota protege a remoção avulsa. A exclusão do álbum verifica vínculos com compras.
+      if (photos.length !== photoIds.length) return { status: "media-not-found" };
       if (photos.some((photo) =>
-        photo.paid || photo.orderId !== null || (photoIds !== undefined && photo.includedInPackage),
+        photo.paid || photo.orderId !== null || photo.includedInPackage,
       )) {
         return { status: "conflict" };
       }
@@ -276,7 +382,7 @@ export class DrizzleGalleryRepository implements GalleryRepository {
       // The shared gallery lock on purchase serializes the order insert.
       if (photos.length > 0) {
         const [order] = await tx.select({ id: orders.id }).from(orders).where(and(
-          eq(orders.galleryId, galleryId),
+          or(eq(orders.galleryId, galleryId), isNull(orders.galleryId)),
           eq(orders.type, OrderType.ALBUM),
           notInArray(orders.status, [OrderStatus.CANCELLED, OrderStatus.REFUNDED]),
           sql`exists (
@@ -287,26 +393,18 @@ export class DrizzleGalleryRepository implements GalleryRepository {
         if (order) return { status: "conflict" };
       }
 
-      const keys = new Set(photos.flatMap(({ originalKey, previewKey }) =>
-        previewKey ? [originalKey, previewKey] : [originalKey],
-      ));
-      // Chunk inserts to stay within PostgreSQL's parameter limit for large albums.
-      const queued = Array.from(keys, (objectKey) => ({ galleryId, objectKey }));
-      for (let offset = 0; offset < queued.length; offset += 500) {
-        await tx.insert(galleryMediaCleanup).values(queued.slice(offset, offset + 500))
-          .onConflictDoNothing();
-      }
+      await this.queueMediaCleanup(tx, galleryId, photos);
 
       await tx.delete(galleryPhotos).where(selection);
-      if (!photoIds) await tx.delete(galleries).where(eq(galleries.id, galleryId));
       return { status: "deleted", title: gallery.title, removedPhotoCount: photos.length };
     }, { isolationLevel: "read committed" });
   }
 
-  async listPendingMediaCleanup(galleryId: string): Promise<string[]> {
+  async listPendingMediaCleanup(galleryId: string, now = new Date()): Promise<string[]> {
     const rows = await this.db.select({ key: galleryMediaCleanup.objectKey })
       .from(galleryMediaCleanup)
-      .where(eq(galleryMediaCleanup.galleryId, galleryId));
+      .where(and(eq(galleryMediaCleanup.galleryId, galleryId),
+        or(isNull(galleryMediaCleanup.notBefore), lte(galleryMediaCleanup.notBefore, now))));
     return rows.map((row) => row.key);
   }
 
@@ -383,7 +481,14 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     return this.assignOrderPhotos(galleryId, photoIds, orderId, false);
   }
 
-  confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean> {
+  async confirmPhotoPurchase(galleryId: string | null, photoIds: readonly string[], orderId: string): Promise<boolean> {
+    if (galleryId === null && photoIds.length > 0) {
+      const reserved = and(eq(galleryPhotos.orderId, orderId), inArray(galleryPhotos.id, photoIds));
+      await this.db.select({ id: galleryPhotos.id }).from(galleryPhotos).where(reserved)
+        .orderBy(asc(galleryPhotos.id)).for("update");
+      await this.db.update(galleryPhotos).set({ paid: true, selected: true }).where(reserved);
+      return true;
+    }
     return this.assignOrderPhotos(galleryId, photoIds, orderId, true);
   }
 

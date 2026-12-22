@@ -5,6 +5,7 @@
   "scripts": {
     "seed": "tsx src/infrastructure/db/seed.ts",
     "db:reset": "tsx scripts/reset-database.ts",
+    "albums:cleanup": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/cleanup-expired-albums.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

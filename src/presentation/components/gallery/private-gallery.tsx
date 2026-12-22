@@ -1,12 +1,10 @@
 "use client";
 
-import { PhoneInput } from "../ui/phone-input";
-import { quotePhoneSchema } from "@/application/dtos/quotes";
-
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
-import { z } from "zod";
+import type { CartOrderOutput } from "@/application/dtos/cart";
+import { estimateAlbum, type CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 import {
   finalizeSelectionCheckoutOutputSchema,
   galleryPinSchema,
@@ -40,26 +38,11 @@ type Phase =
   | "not-found"
   | "error";
 type FilterMode = "all" | "selected";
-type PaymentChoice = "PIX" | "CREDIT_CARD";
 
-const emailSchema = z.email("Informe um e-mail válido.");
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-const PAYMENT_OPTIONS: Array<{
-  value: PaymentChoice;
-  label: string;
-  description: string;
-}> = [
-  { value: "PIX", label: "Pix", description: "Confirmação rápida do pagamento." },
-  {
-    value: "CREDIT_CARD",
-    label: "Cartão de crédito",
-    description: "Cobrança na fatura do cartão.",
-  },
-];
 
 interface ApiErrorBody {
   error?: string;
@@ -145,11 +128,15 @@ export function PrivateGallery({
   initialEventName,
   onClose,
   onOpened,
+  onAddToCart,
+  cartOrder,
 }: {
   galleryId?: string;
   initialEventName?: string;
   onClose?: () => void;
   onOpened?: () => void;
+  onAddToCart: (group: CartAlbum) => void;
+  cartOrder?: CartOrderOutput | null;
 }) {
   const router = useRouter();
   const [galleryId, setGalleryId] = useState(initialGalleryId ?? "");
@@ -167,10 +154,6 @@ export function PrivateGallery({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
-  const [phone, setPhone] = useState("");
-  const [cpfCnpj, setCpfCnpj] = useState("");
-  const [clientEmail, setClientEmail] = useState("");
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -178,13 +161,13 @@ export function PrivateGallery({
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutResult, setCheckoutResult] =
     useState<FinalizeSelectionCheckoutOutput | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
   const selectionAnchor = useRef<string | null>(null);
   const [batchDownloading, setBatchDownloading] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const loadRequestRef = useRef(0);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const showAccessDialog = phase === "locked" || phase === "unlocking";
@@ -205,6 +188,7 @@ export function PrivateGallery({
       pinToUse: string,
       options: { keepSelection: boolean; silent?: boolean; openedGalleryId?: string },
     ) => {
+      const requestId = ++loadRequestRef.current;
       if (!options.silent) {
         setPhase("loading");
         setLoadError(null);
@@ -218,6 +202,7 @@ export function PrivateGallery({
           headers: { "x-gallery-pin": pinToUse },
         });
         const body: unknown = await response.json().catch(() => null);
+        if (requestId !== loadRequestRef.current) return;
 
         if (response.status === 404) {
           if (!options.silent) setPhase("not-found");
@@ -251,6 +236,7 @@ export function PrivateGallery({
           data.items.push(...page.items);
           data.nextCursor = page.nextCursor;
         }
+        if (requestId !== loadRequestRef.current) return;
         setGallery(data);
         setUnlockedPin(pinToUse);
         setPinError(null);
@@ -266,7 +252,7 @@ export function PrivateGallery({
         ));
         if (!options.silent) setPhase("ready");
       } catch (error) {
-        if (options.silent) return;
+        if (options.silent || requestId !== loadRequestRef.current) return;
         setLoadError(
           error instanceof Error
             ? error.message
@@ -346,16 +332,21 @@ export function PrivateGallery({
     }
   }
 
-  async function refreshStatus() {
-    if (!unlockedPin) return;
-    setRefreshing(true);
-    await loadGallery(unlockedPin, { keepSelection: true, silent: true });
-    setRefreshing(false);
-  }
+  const orderUpdate = cartOrder?.groups.some(({ albumId }) => albumId === galleryId)
+    ? `${cartOrder.orderId}:${cartOrder.status}`
+    : null;
+  useEffect(() => {
+    if (!unlockedPin || !orderUpdate || phase !== "ready") return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadGallery(unlockedPin, { keepSelection: true, silent: true });
+    });
+    return () => { active = false; };
+  }, [loadGallery, orderUpdate, phase, unlockedPin]);
 
   function changeSelection(targets: GalleryDetailsPhoto[], select: boolean) {
     idempotencyKeyRef.current = null;
-    setCheckoutResult(current => current?.requiresPayment ? current : null);
+    setCheckoutResult(null);
     setCheckoutError(null);
     if (!select && filterMode === "selected" && targets.some(item => item.photoId === lightboxPhotoId)) {
       setLightboxPhotoId(null);
@@ -413,20 +404,6 @@ export function PrivateGallery({
       setCheckoutError("Selecione ao menos uma mídia para finalizar.");
       return;
     }
-    const paidCheckout = extraCount > 0;
-    if (paidCheckout && !quotePhoneSchema.safeParse(phone).success) {
-      setCheckoutError("Informe um telefone válido com DDD.");
-      return;
-    }
-    if (paidCheckout && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj)) {
-      setCheckoutError("Informe o CPF ou CNPJ do pagador para a cobrança.");
-      return;
-    }
-    const email = clientEmail.trim();
-    if (email && !emailSchema.safeParse(email).success) {
-      setCheckoutError("Informe um e-mail válido ou deixe o campo em branco.");
-      return;
-    }
     if (!idempotencyKeyRef.current) {
       idempotencyKeyRef.current = createKey(`gallery-checkout-${galleryId}`);
     }
@@ -441,9 +418,7 @@ export function PrivateGallery({
           pin: unlockedPin,
           photoIds: Array.from(selectedIds),
           idempotencyKey: idempotencyKeyRef.current,
-          paymentMethod,
-          ...(paidCheckout ? { phone, cpfCnpj } : {}),
-          ...(email ? { clientEmail: email } : {}),
+          paymentMethod: "PIX",
         }),
       });
       const body: unknown = await response.json().catch(() => null);
@@ -461,7 +436,7 @@ export function PrivateGallery({
       setCheckoutResult(parsed.data);
       idempotencyKeyRef.current = null;
       setCheckoutOpen(false);
-      await refreshStatus();
+      await loadGallery(unlockedPin, { keepSelection: true, silent: true });
     } catch {
       setCheckoutError(
         "Falha de conexão ao finalizar a seleção. Verifique sua internet e tente novamente.",
@@ -674,15 +649,41 @@ export function PrivateGallery({
     );
   }
 
+  if (gallery.deliveryOnly) {
+    return (
+      <section className="mx-auto max-w-[1320px] space-y-4 px-5 py-12 md:px-8 lg:px-12">
+        <h1 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">{gallery.title}</h1>
+        <p className="font-body text-on-surface-muted">Álbum encerrado. Baixe as mídias compradas ainda em prazo de entrega.</p>
+        {downloadError && <Alert title="Falha no download">{downloadError}</Alert>}
+        <ul className="divide-y divide-border rounded-sm border border-border bg-surface">
+          {gallery.items.map((item) => (
+            <li key={item.photoId} className="flex flex-wrap items-center justify-between gap-3 p-3">
+              <span className="wrap-anywhere">{item.fileName}</span>
+              <Button variant="secondary" className="min-h-11" disabled={downloadingId !== null}
+                onClick={() => void handleDownload([item])}>
+                {downloadingId === item.photoId ? "Baixando…" : "Baixar original"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+
   const selectedCount = selectedIds.size;
   const selectedVideos = gallery.items.filter(item => selectedIds.has(item.photoId) && item.mediaType === "VIDEO").length;
   const selectedPhotos = selectedCount - selectedVideos;
   const includedPhotos = gallery.remainingIncludedPhotos;
   const includedVideos = gallery.remainingIncludedVideos;
-  const extraPhotos = Math.max(0, selectedPhotos - includedPhotos);
-  const extraVideos = Math.max(0, selectedVideos - includedVideos);
+  const cartGroup: CartAlbum = {
+    kind: "PRIVATE_EXTRA", albumId: gallery.galleryId, title: gallery.title, pin: unlockedPin ?? "",
+    items: gallery.items.filter(({ photoId }) => selectedIds.has(photoId)),
+    remainingPhotos: includedPhotos, remainingVideos: includedVideos,
+    photoPriceCents: gallery.photoPriceCents, videoPriceCents: gallery.videoPriceCents,
+    discountMinQuantity: gallery.discountMinQuantity, discountPercent: gallery.discountPercent,
+  };
+  const { photoCount: extraPhotos, videoCount: extraVideos, totalCents: extraAmountCents } = estimateAlbum(cartGroup);
   const extraCount = extraPhotos + extraVideos;
-  const extraAmountCents = extraPhotos * gallery.photoPriceCents + extraVideos * gallery.videoPriceCents;
   const quota = includedPhotos + includedVideos;
   const progressPct = quota
     ? Math.min(100, Math.round(((selectedCount - extraCount) / quota) * 100))
@@ -740,11 +741,14 @@ export function PrivateGallery({
             </div>
 
             <Button
-              onClick={() => setCheckoutOpen(true)}
+              onClick={() => {
+                if (extraCount > 0) onAddToCart(cartGroup);
+                else setCheckoutOpen(true);
+              }}
               disabled={selectedCount === 0}
               className="max-lg:w-full"
             >
-              Finalizar seleção
+              {extraCount > 0 ? "Adicionar seleção ao carrinho" : "Finalizar seleção"}
             </Button>
           </div>
         </div>
@@ -813,42 +817,6 @@ export function PrivateGallery({
         ) : null}
 
         {checkoutResult ? (
-          checkoutResult.requiresPayment ? (
-            <Card className="mb-6 flex flex-col gap-3 border-primary/30 bg-soft-highlight p-5">
-              <div className="flex flex-wrap items-center gap-3">
-                <Badge tone="muted">Pedido registrado</Badge>
-                <span className="font-body text-body-sm text-on-surface-muted">
-                  Pedido {checkoutResult.orderId}
-                </span>
-                <span className="font-title text-title-md text-on-surface tabular-nums">
-                  {formatCurrency(checkoutResult.amountCents)}
-                </span>
-              </div>
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Atualize o status para consultar as mídias liberadas após o pagamento.
-              </p>
-              <div className="flex flex-wrap gap-3">
-                {checkoutResult.checkoutUrl ? (
-                  <ButtonLink
-                    href={checkoutResult.checkoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    size="sm"
-                  >
-                    Ir para o pagamento
-                  </ButtonLink>
-                ) : null}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={refreshing}
-                  onClick={() => void refreshStatus()}
-                >
-                  Atualizar status
-                </Button>
-              </div>
-            </Card>
-          ) : (
             <Alert tone="info" title="Seleção registrada" className="mb-6">
               <p>
                 Sua seleção de {checkoutResult.selectedPhotos + checkoutResult.selectedVideos} mídia(s) está
@@ -856,7 +824,6 @@ export function PrivateGallery({
                 gerada.
               </p>
             </Alert>
-          )
         ) : null}
 
         {downloadError ? (
@@ -1033,69 +1000,6 @@ export function PrivateGallery({
               </div>
             </div>
 
-            {extraCount > 0 ? (
-              <>
-                <fieldset className="flex flex-col gap-3">
-                  <legend className="font-title text-title-md text-on-surface">
-                    Forma de pagamento
-                  </legend>
-                  <div className="flex flex-col gap-2">
-                    {PAYMENT_OPTIONS.map((option) => {
-                      const selected = paymentMethod === option.value;
-                      return (
-                        <label
-                          key={option.value}
-                          className={cn(
-                            "flex min-h-[44px] cursor-pointer items-start gap-3 rounded-sm border p-3 transition-colors duration-200 focus-within:ring-2 focus-within:ring-primary",
-                            selected
-                              ? "border-primary bg-soft-highlight"
-                              : "border-border bg-surface hover:border-primary",
-                          )}
-                        >
-                          <input
-                            type="radio"
-                            name="galleryPaymentMethod"
-                            value={option.value}
-                            checked={selected}
-                            onChange={() => {
-                              setPaymentMethod(option.value);
-                              setCheckoutError(null);
-                            }}
-                            className="mt-0.5 size-4 accent-primary"
-                          />
-                          <span className="flex flex-col">
-                            <span className="font-title text-title-md text-on-surface">
-                              {option.label}
-                            </span>
-                            <span className="font-body text-body-sm text-on-surface-muted">
-                              {option.description}
-                            </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
-                  <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
-                    value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
-                  <Input
-                  label="E-mail para recibo (opcional)"
-                  name="galleryClientEmail"
-                  type="email"
-                  value={clientEmail}
-                  onChange={(event) => {
-                    setClientEmail(event.target.value);
-                    setCheckoutError(null);
-                  }}
-                  autoComplete="email"
-                  placeholder="voce@email.com"
-                  hint="Usado apenas para enviar o comprovante do pedido."
-                />
-              </>
-            ) : null}
-
             {checkoutError ? (
               <Alert tone="error">
                 <p>{checkoutError}</p>
@@ -1108,16 +1012,10 @@ export function PrivateGallery({
               loading={checkingOut}
               onClick={() => void handleCheckout()}
             >
-              {checkingOut
-                ? "Processando..."
-                : extraCount > 0
-                  ? `Pagar ${formatCurrency(extraAmountCents)} e liberar download`
-                  : "Confirmar seleção"}
+              {checkingOut ? "Processando..." : "Confirmar seleção"}
             </Button>
             <p className="font-body text-body-sm text-on-surface-muted">
-              {extraCount > 0
-                ? "O download em alta resolução é liberado somente após a confirmação do pagamento."
-                : "Sua seleção está dentro do pacote contratado. Nenhuma cobrança adicional será gerada."}
+              Sua seleção está dentro do pacote contratado. Nenhuma cobrança adicional será gerada.
             </p>
           </Card>
         </div>

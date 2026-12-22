@@ -24,12 +24,14 @@ import {
   deleteAdminGalleryMedia,
   listAdminGalleries,
   listAdminGalleryMedia,
+  previewAdminGalleryArchive,
   updateAdminGallery,
   updateAdminGalleryStatus,
 } from "./gallery-manager-api";
 import {
   DEFAULT_GALLERY_WATERMARK,
   emptyGalleryForm,
+  formatAlbumExpiration,
   formatCentsForInput,
   validateGalleryForm,
   type GalleryFormState,
@@ -102,8 +104,7 @@ export function useGalleryManager() {
     localSelection,
     setLocalSelection,
     uploading,
-    pendingCount,
-    doneCount,
+    progress,
     queueAllSelected,
     addFiles,
     confirmRemoveLocal,
@@ -245,6 +246,7 @@ export function useGalleryManager() {
       photoPrice: formatCentsForInput(gallery.photoPriceCents),
       videoPrice: formatCentsForInput(gallery.videoPriceCents),
       watermarkText: DEFAULT_GALLERY_WATERMARK,
+      expiresAt: formatAlbumExpiration(gallery.expiresAt),
     });
     setCover(gallery.coverPhotoId);
   }
@@ -314,12 +316,15 @@ export function useGalleryManager() {
       setError(validated.error ?? "Dados do álbum inválidos.");
       return;
     }
-    const payload = validated.payload;
     const watermarkText = validated.watermarkText;
-    if (!payload) {
+    if (!validated.payload) {
       setError("Dados do álbum inválidos.");
       return;
     }
+    const payload = {
+      ...validated.payload,
+      ...(editingId && form.expiresAt === formatAlbumExpiration(selected?.expiresAt) ? { expiresAt: undefined } : {}),
+    };
     if (form.type === GalleryType.PUBLIC_EVENT && queueHasVideo(queue)) {
       setError("Remova os vídeos da fila para salvar um álbum público.");
       return;
@@ -334,19 +339,18 @@ export function useGalleryManager() {
       title: "Salvar configurações do álbum?",
       description: `Tem certeza que deseja ${actionLabel}?`,
       tone: "primary",
+      closeOnConfirm: queue.some((item) => item.status === "pending"),
       action: () =>
         performSaveGallery(payload, watermarkText, targetEditingId),
     });
   }
 
-  async function performDeleteGallery(target: AdminGallerySummary) {
+  async function performDeleteGallery(target: AdminGallerySummary, confirmedOrderCount: number) {
     setDeletingGallery(true);
     setError(null);
     setNotice(null);
     try {
-      // O backend só bloqueia com 409 quando há vínculo financeiro real/pedido pago;
-      // álbuns públicos e privados sem vínculo são excluídos livremente.
-      await deleteAdminGallery(target.id);
+      await deleteAdminGallery(target.id, confirmedOrderCount);
       const remaining = galleries.filter((item) => item.id !== target.id);
       setGalleries(remaining);
       resetQueue();
@@ -360,7 +364,7 @@ export function useGalleryManager() {
       setMode("idle");
       setMedia(null);
       setForm(emptyGalleryForm);
-      setNotice(`Álbum "${target.title}" excluído.`);
+      setNotice(`Álbum "${target.title}" arquivado.`);
     } catch (cause) {
       if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
         handleUnauthorized();
@@ -375,13 +379,27 @@ export function useGalleryManager() {
     }
   }
 
-  function confirmDeleteGallery(target: AdminGallerySummary) {
-    confirmation.ask({
-      title: "Excluir álbum?",
-      description: `Tem certeza que deseja excluir o álbum "${target.title}"? Esta ação não pode ser desfeita.`,
-      tone: "danger",
-      action: () => performDeleteGallery(target),
-    });
+  async function confirmDeleteGallery(target: AdminGallerySummary) {
+    if (busy) return;
+    setDeletingGallery(true);
+    setError(null);
+    try {
+      const impact = await previewAdminGalleryArchive(target.id);
+      confirmation.ask({
+        title: "Excluir álbum?",
+        description: `O álbum "${target.title}" será arquivado e sairá da vitrine. ` +
+          `Histórico: ${impact.linkedOrderCount} pedido(s) vinculado(s), que permanecem no financeiro. ` +
+          `${impact.removedPhotoCount} mídia(s) serão removidas e ${impact.retainedPhotoCount} protegidas serão mantidas.`,
+        confirmLabel: "Excluir e arquivar",
+        tone: "danger",
+        action: () => performDeleteGallery(target, impact.linkedOrderCount),
+      });
+    } catch (cause) {
+      if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) handleUnauthorized();
+      setError(cause instanceof Error ? cause.message : "Não foi possível consultar o histórico do álbum.");
+    } finally {
+      setDeletingGallery(false);
+    }
   }
 
   async function performDeleteMedia(targetGalleryId: string, ids: string[]) {
@@ -417,15 +435,14 @@ export function useGalleryManager() {
     });
   }
 
-  async function performChangeSelectedGalleryStatus(
-    targetId: string,
-    status: GalleryStatus,
-  ) {
+  async function publishSelectedGallery() {
+    if (!selected || !canPublish || busy || queue.length > 0) return;
     setError(null);
     setNotice(null);
     setUpdatingStatus(true);
     try {
-      const updated = await updateAdminGalleryStatus(targetId, status);
+      // DELIVERED is the persisted status that enables checkout and delivery (ADR-0008).
+      const updated = await updateAdminGalleryStatus(selected.id, GalleryStatus.DELIVERED);
       setGalleries((current) =>
         current.map((gallery) =>
           gallery.id === updated.id
@@ -433,12 +450,7 @@ export function useGalleryManager() {
             : gallery,
         ),
       );
-      setNotice(
-        updated.status === GalleryStatus.DELIVERED
-          ? "Galeria entregue ao cliente."
-          : "Status da galeria atualizado.",
-      );
-      void loadGalleries();
+      setNotice("Galeria publicada.");
     } catch (cause) {
       if (cause instanceof AdminHttpError) {
         if (cause.status === HTTP_UNAUTHORIZED) {
@@ -454,25 +466,14 @@ export function useGalleryManager() {
     }
   }
 
-  function changeSelectedGalleryStatus(status: GalleryStatus) {
-    if (!selectedId) return;
-    const targetId = selectedId;
-    const statusLabel =
-      status === GalleryStatus.READY
-        ? "publicar o álbum"
-        : "entregar o álbum ao cliente";
-    confirmation.ask({
-      title: "Atualizar status do álbum?",
-      description: `Tem certeza que deseja ${statusLabel}?`,
-      tone: "primary",
-      action: () => performChangeSelectedGalleryStatus(targetId, status),
-    });
-  }
-
-  const canPreview =
+  const canShare =
     selected !== null &&
     (selected.status === GalleryStatus.READY ||
       selected.status === GalleryStatus.DELIVERED);
+  const canPublish =
+    selected?.status === GalleryStatus.DRAFT ||
+    selected?.status === GalleryStatus.PROCESSING ||
+    selected?.status === GalleryStatus.READY;
 
   return {
     galleries,
@@ -500,10 +501,10 @@ export function useGalleryManager() {
     mediaSelection,
     queue,
     localSelection,
-    pendingCount,
-    doneCount,
+    progress,
     queueAllSelected,
-    canPreview,
+    canShare,
+    canPublish,
     confirmation,
     setActiveTab,
     setCover,
@@ -518,7 +519,8 @@ export function useGalleryManager() {
     startCreating,
     saveGallery,
     confirmDeleteGallery,
-    changeSelectedGalleryStatus,
+    publishSelectedGallery,
+    handleUnauthorized,
     deleteMedia,
     addFiles,
     confirmRemoveLocal,

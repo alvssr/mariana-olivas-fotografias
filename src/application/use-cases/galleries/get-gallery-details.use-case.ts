@@ -48,10 +48,16 @@ export class GetGalleryDetailsUseCase {
     if (!gallery) {
       throw new NotFoundError("Galeria");
     }
-    gallery.assertNotExpired(this.deps.now?.());
-    if (!VISIBLE_STATUSES.includes(gallery.status)) {
+    const now = this.deps.now?.() ?? new Date();
+    const closedAt = gallery.expiresAt;
+    const delivery = gallery.isPrivate && gallery.isExpired(now) && closedAt ? { closedAt, now } : undefined;
+    if (!delivery) gallery.assertNotExpired(now);
+    if (!delivery && !VISIBLE_STATUSES.includes(gallery.status)) {
       throw new AccessDeniedError("Galeria indisponível.");
     }
+    const pageOptions = { cursor: input.cursor ?? null, limit: input.limit, delivery };
+    const deliveryPage = delivery ? await this.deps.galleries.listPhotos(gallery.id, pageOptions) : null;
+    if (deliveryPage && !input.cursor && !deliveryPage.items.length) gallery.assertNotExpired(now);
 
     if (gallery.isPrivate) {
       const rateKey = `gallery-pin:${gallery.id}:http`;
@@ -70,15 +76,13 @@ export class GetGalleryDetailsUseCase {
           "gallery.details.pin_invalid",
           sanitizeLogContext({ galleryId: gallery.id }),
         );
+        if (delivery) gallery.assertNotExpired(now);
         throw new AccessDeniedError("PIN inválido.");
       }
       await this.deps.rateLimiter.reset(rateKey);
     }
 
-    const page = await this.deps.galleries.listPhotos(gallery.id, {
-      cursor: input.cursor ?? null,
-      limit: input.limit,
-    });
+    const page = deliveryPage ?? await this.deps.galleries.listPhotos(gallery.id, pageOptions);
 
     const items = await Promise.all(
       page.items.map(async (photo) => {
@@ -86,11 +90,12 @@ export class GetGalleryDetailsUseCase {
         const includedInPackage = gallery.isPrivate && photo.includedInPackage;
         // A rota de detalhes serve apenas derivados/prévias; originais de vídeo
         // só são liberados pela autorização de download (ADR-0006).
-        const previewKey = photo.previewKey;
-        const signed = previewKey
+        const previewKey = delivery ? null : photo.previewKey;
+        const ttl = Math.min(PREVIEW_TTL_SECONDS, gallery.availableSeconds(this.deps.now?.() ?? new Date()));
+        const signed = previewKey && ttl > 0
           ? await this.deps.storage.createDownloadUrl({
               key: previewKey,
-              expiresInSeconds: PREVIEW_TTL_SECONDS,
+              expiresInSeconds: ttl,
             })
           : null;
         return {
@@ -116,6 +121,7 @@ export class GetGalleryDetailsUseCase {
       type: gallery.type,
       status: gallery.status,
       isPrivate: gallery.isPrivate,
+      deliveryOnly: delivery ? true : undefined,
       includedPhotos: gallery.includedPhotos,
       remainingIncludedPhotos: gallery.isPrivate
         ? Math.max(0, gallery.includedPhotos - await this.deps.galleries.countIncludedPhotos(gallery.id))
@@ -126,6 +132,8 @@ export class GetGalleryDetailsUseCase {
         : 0,
       photoPriceCents: gallery.photoPrice.toCents(),
       videoPriceCents: gallery.videoPrice.toCents(),
+      discountMinQuantity: gallery.discountMinQuantity,
+      discountPercent: gallery.discountPercent,
       extraPhotoUnitPriceCents: gallery.photoPrice.toCents(),
       items,
       nextCursor: page.nextCursor,

@@ -33,6 +33,15 @@ export function GalleryFormFields({
         required
       />
 
+      <Input
+        label="Expiração do álbum (opcional)"
+        name="gallery-expires-at"
+        type="datetime-local"
+        value={values.expiresAt}
+        onChange={(event) => onChange({ ...values, expiresAt: event.target.value })}
+        hint="Horário deste dispositivo. A vitrine e novas compras são bloqueadas a partir deste horário."
+      />
+
       <label className="flex flex-col gap-1.5">
         <span className="font-sans text-label-md text-on-surface">
           Tipo do álbum

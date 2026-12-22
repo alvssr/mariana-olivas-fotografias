@@ -1,10 +1,12 @@
-import { setupHttpHarness, asaasWebhookHeaders, galleryCredentials, post, proposalPinHeader } from "./http-test-helpers";
+import { setupHttpHarness, adminHeaders, asaasWebhookHeaders, galleryCredentials, post, proposalPinHeader } from "./http-test-helpers";
 import { expect, it, vi } from "vitest";
 import { POST as accept } from "@/app/api/proposals/accept/route";
 import { POST as webhook } from "@/app/api/webhooks/payments/route";
 import { POST as download } from "@/app/api/galleries/download/route";
 import { POST as checkout } from "@/app/api/galleries/checkout/route";
 import { POST as purchase } from "@/app/api/store/purchase/route";
+import { GET as dashboard } from "@/app/api/admin/dashboard/route";
+import { PATCH as overrideStatus } from "@/app/api/admin/orders/status/route";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "@/presentation/http/payments-handlers";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
@@ -12,6 +14,55 @@ import { GalleryType } from "@/domain/enums/gallery-type";
 import { aDeliveredGallery, aPhoto, aProposal, aQuoteRequest } from "../../support/in-memory";
 
 const getHarness = setupHttpHarness();
+
+it("concilia o sinal pelo painel e mantém uma única receita quando o webhook chega depois", async () => {
+  const h = getHarness();
+  h.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+  h.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: h.now() }));
+  const response = await accept(post({
+    proposalId: "proposal-1", paymentMethod: "PIX", idempotencyKey: "manual-deposit",
+  }, proposalPinHeader));
+  expect(response.status).toBe(200);
+  const order = h.repositories.orders.all()[0]!;
+  const transaction = h.repositories.transactions.all()[0]!;
+  const headers = await adminHeaders();
+  const getDashboard = () => dashboard(new Request("https://studio.test/api/admin/dashboard", { headers }));
+  const reconcile = (input: Record<string, unknown>, headers?: HeadersInit) =>
+    overrideStatus(new Request("https://studio.test/api/admin/orders/status", {
+      method: "PATCH",
+      body: JSON.stringify({
+        orderId: order.id, transactionId: transaction.id, status: "PAID", ...input,
+      }),
+      headers,
+    }));
+
+  expect(await (await getDashboard()).json()).toMatchObject({
+    statement: [{ status: "PENDING", canOverrideStatus: true }],
+  });
+  expect((await reconcile({ reason: "Pix 123" })).status).toBe(401);
+  expect((await reconcile({ reason: " " }, headers)).status).toBe(400);
+  expect((await reconcile({ orderId: "missing", reason: "Pix 123" }, headers)).status).toBe(404);
+  expect((await reconcile({ reason: "Pix 123", updatedBy: "forged" }, headers)).status).toBe(204);
+
+  for (const id of ["late-payment", "late-payment", "other-confirmation-event"]) {
+    const result = await webhook(post({
+      id, event: "PAYMENT_RECEIVED",
+      payment: { id: transaction.externalId, value: transaction.amount.toCents() / 100 },
+    }, asaasWebhookHeaders));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ orderStatus: "PAID", transactionStatus: "PAID" });
+  }
+
+  expect(h.repositories.transactions.all()).toHaveLength(1);
+  expect(order.statusOverride).toMatchObject({ manualOverride: true, reason: "Pix 123", updatedBy: "studio" });
+  expect(await (await getDashboard()).json()).toMatchObject({
+    paidOrders: 1,
+    grossRevenueCents: transaction.amount.toCents(),
+    netRevenueCents: transaction.amount.toCents(),
+    receivableCents: 0,
+    statement: [{ status: "PAID", canOverrideStatus: false }],
+  });
+});
 
 function webhookRequest(body: BodyInit | null, headers: HeadersInit = {}): Request {
   return new Request("https://studio.test/api/webhooks/payments", {

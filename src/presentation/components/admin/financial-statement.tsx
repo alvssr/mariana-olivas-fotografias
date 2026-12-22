@@ -1,48 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FinancialDashboard } from "@/application/dtos/admin";
+import { useRouter } from "next/navigation";
+import type { FinancialDashboard, StatementEntry } from "@/application/dtos/admin";
 import { OrderType } from "@/domain/enums/order-type";
-import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Alert } from "../ui/alert";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
+import { OrderDetailsDialog } from "./order-details-dialog";
+import { METHOD_LABELS, TRANSACTION_STATUS_LABELS, statementCurrency } from "./statement-format";
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
-const brl = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-const STATUS_OPTIONS: Array<{ value: TransactionStatus; label: string }> = [
-  { value: TransactionStatus.PAID, label: "Liquidado" },
-  { value: TransactionStatus.PENDING, label: "Pendente" },
-  { value: TransactionStatus.AUTHORIZED, label: "Autorizado" },
-  { value: TransactionStatus.REFUNDED, label: "Reembolsado" },
-  { value: TransactionStatus.FAILED, label: "Falhou" },
-  { value: TransactionStatus.CANCELLED, label: "Cancelado" },
-];
-
-const METHOD_OPTIONS: Array<{ value: PaymentMethod; label: string }> = [
-  { value: PaymentMethod.PIX, label: "Pix" },
-  { value: PaymentMethod.CREDIT_CARD, label: "Cartão de crédito" },
-  { value: PaymentMethod.DEBIT_CARD, label: "Cartão de débito" },
-  { value: PaymentMethod.BOLETO, label: "Boleto" },
-];
 
 const ORIGIN_OPTIONS: Array<{ value: OrderType; label: string }> = [
   { value: OrderType.PACKAGE, label: ORIGIN_LABELS.PACKAGE! },
   { value: OrderType.EXTRA_PHOTOS, label: ORIGIN_LABELS.EXTRA_PHOTOS! },
   { value: OrderType.ALBUM, label: ORIGIN_LABELS.ALBUM! },
 ];
-
-const STATUS_LABELS: Record<TransactionStatus, string> = Object.fromEntries(
-  STATUS_OPTIONS.map((option) => [option.value, option.label]),
-) as Record<TransactionStatus, string>;
-
-const METHOD_LABELS: Record<PaymentMethod, string> = Object.fromEntries(
-  METHOD_OPTIONS.map((option) => [option.value, option.label]),
-) as Record<PaymentMethod, string>;
 
 function buildCsvHref(status: string, method: string, origin: string): string {
   const params = new URLSearchParams({ format: "csv" });
@@ -61,6 +35,7 @@ export function FinancialStatement({
   statementLimit?: number;
   statementTruncated?: boolean;
 }) {
+  const router = useRouter();
   const [status, setStatus] = useState("");
   const [method, setMethod] = useState("");
   const [origin, setOrigin] = useState("");
@@ -68,6 +43,8 @@ export function FinancialStatement({
   const [limit, setLimit] = useState(statementLimit);
   const [truncated, setTruncated] = useState(statementTruncated);
   const [failed, setFailed] = useState(false);
+  const [selectedEntry, setSelectedEntry] = useState<StatementEntry | null>(null);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -101,7 +78,7 @@ export function FinancialStatement({
     return () => {
       active = false;
     };
-  }, [status, method, origin]);
+  }, [status, method, origin, revision]);
 
   const csvHref = buildCsvHref(status, method, origin);
 
@@ -125,9 +102,9 @@ export function FinancialStatement({
             className="min-h-11 rounded-sm border border-border bg-background px-3 py-2 font-label text-label-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
           >
             <option value="">Status: Todos</option>
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+            {Object.entries(TRANSACTION_STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>
@@ -138,9 +115,9 @@ export function FinancialStatement({
             className="min-h-11 rounded-sm border border-border bg-background px-3 py-2 font-label text-label-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
           >
             <option value="">Método: Todos</option>
-            {METHOD_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+            {Object.entries(METHOD_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>
@@ -208,12 +185,31 @@ export function FinancialStatement({
               </tr>
             ) : (
               entries.map((entry) => (
-                <tr key={entry.id} className="hover:bg-background">
+                <tr
+                  key={entry.id}
+                  className="cursor-pointer hover:bg-background focus-within:bg-background"
+                  onClick={(event) => {
+                    event.currentTarget.querySelector("button")?.focus();
+                    setSelectedEntry(entry);
+                  }}
+                >
                   <td className="px-gutter-lg py-3.5 text-on-surface-muted tabular-nums">
                     {dateFormatter.format(new Date(entry.createdAt))}
                   </td>
-                  <td className="px-gutter-lg py-3.5 font-medium text-on-surface">
-                    {entry.orderId}
+                  <td className="px-gutter-lg font-medium text-on-surface">
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={`Ver detalhes do pedido ${entry.orderId}`}
+                      className="min-h-11 rounded-xs text-left text-primary underline underline-offset-4 focus-visible:outline-2"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        event.currentTarget.focus();
+                        setSelectedEntry(entry);
+                      }}
+                    >
+                      {entry.orderId}
+                    </button>
                   </td>
                   <td className="px-gutter-lg py-3.5 text-on-surface-muted">
                     {entry.origin
@@ -231,11 +227,11 @@ export function FinancialStatement({
                           : "rounded-xs border border-border bg-surface-subtle px-2.5 py-1 font-label text-label-sm text-on-surface-muted"
                       }
                     >
-                      {STATUS_LABELS[entry.status] ?? entry.status}
+                      {TRANSACTION_STATUS_LABELS[entry.status] ?? entry.status}
                     </span>
                   </td>
                   <td className="px-gutter-lg py-3.5 text-right font-title text-title-md text-on-surface tabular-nums">
-                    {brl.format(entry.amountCents / 100)}
+                    {statementCurrency.format(entry.amountCents / 100)}
                   </td>
                 </tr>
               ))
@@ -243,6 +239,16 @@ export function FinancialStatement({
           </tbody>
         </table>
       </div>
+      {selectedEntry && (
+        <OrderDetailsDialog
+          entry={selectedEntry}
+          onClose={() => setSelectedEntry(null)}
+          onSaved={() => {
+            setRevision((current) => current + 1);
+            router.refresh();
+          }}
+        />
+      )}
     </section>
   );
 }

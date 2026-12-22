@@ -10,6 +10,16 @@ import { Money } from "../value-objects/money";
 import type { OrderItem } from "./order-item";
 import { requireNonEmptyString, requireValidDate } from "./validation";
 
+/** Registro da intervenção administrativa, preservado nas transições posteriores. */
+export interface OrderStatusOverride {
+  manualOverride: true;
+  reason: string;
+  updatedBy: string;
+  updatedAt: string;
+  transactionId: string;
+  status: OrderStatus.PAID | OrderStatus.REFUNDED | OrderStatus.CANCELLED;
+}
+
 export interface OrderProps {
   id: string;
   type: OrderType;
@@ -23,6 +33,9 @@ export interface OrderProps {
   paidAt?: Date;
   cancelledAt?: Date;
   disputedAt?: Date;
+  refundedAt?: Date;
+  discount?: Money;
+  statusOverride?: OrderStatusOverride;
 }
 
 /**
@@ -60,6 +73,9 @@ export class Order {
   private paidAtValue: Date | null;
   private cancelledAtValue: Date | null;
   private disputedAtValue: Date | null;
+  private refundedAtValue: Date | null;
+  private readonly discountValue: Money | null;
+  private statusOverrideValue: Readonly<OrderStatusOverride> | null;
 
   private constructor(props: OrderProps) {
     this.idValue = requireNonEmptyString(props.id, "ID do pedido");
@@ -89,6 +105,16 @@ export class Order {
       : null;
     this.disputedAtValue = props.disputedAt
       ? requireValidDate(props.disputedAt, "Data de disputa")
+      : null;
+    this.refundedAtValue = props.refundedAt
+      ? requireValidDate(props.refundedAt, "Data de estorno")
+      : null;
+    this.discountValue = props.discount ?? null;
+    if (this.discountValue?.isNegative()) {
+      throw new ValidationError("Desconto do pedido não pode ser negativo.");
+    }
+    this.statusOverrideValue = props.statusOverride
+      ? { ...props.statusOverride }
       : null;
 
     if (this.itemsValue.length === 0) {
@@ -127,6 +153,11 @@ export class Order {
     return this.galleryIdValue;
   }
 
+  /** Compras do carrinho guardam direitos por mídia e podem abranger vários álbuns. */
+  get isAlbumCart(): boolean {
+    return this.type === OrderType.ALBUM && this.galleryId === null;
+  }
+
   get photoIds(): readonly string[] {
     return [...this.photoIdsValue];
   }
@@ -157,6 +188,27 @@ export class Order {
 
   get isDisputed(): boolean {
     return this.disputedAtValue !== null;
+  }
+
+  get refundedAt(): Date | null {
+    return this.refundedAtValue ? new Date(this.refundedAtValue.getTime()) : null;
+  }
+
+  /** Desconto aplicado na compra; nulo quando não registrado no pedido legado. */
+  get discount(): Money | null {
+    return this.discountValue;
+  }
+
+  get statusOverride(): Readonly<OrderStatusOverride> | null {
+    return this.statusOverrideValue && { ...this.statusOverrideValue };
+  }
+
+  /** Registra uma intervenção sem substituir a trilha existente. */
+  recordStatusOverride(audit: OrderStatusOverride): void {
+    if (this.statusOverrideValue || audit.status !== this.statusValue) {
+      throw new ValidationError("Auditoria incompatível com o status do pedido.");
+    }
+    this.statusOverrideValue = { ...audit };
   }
 
   get total(): Money {
@@ -218,8 +270,9 @@ export class Order {
     this.statusValue = OrderStatus.DELIVERED;
   }
 
-  refund(): void {
+  refund(at: Date = new Date()): void {
     this.assertTransition(OrderStatus.REFUNDED);
+    this.refundedAtValue = requireValidDate(at, "Data de estorno");
     this.statusValue = OrderStatus.REFUNDED;
   }
 

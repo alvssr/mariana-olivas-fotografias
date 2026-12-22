@@ -179,4 +179,15 @@ describe("SharpWatermarkAdapter", () => {
       width: 800, height: 1600, format: "jpeg",
     });
   });
+
+  it.each([{ background: "#fff", direction: -1 }, { background: "#000", direction: 1 }])(
+    "preserva contraste em fundo $background",
+    async ({ background, direction }) => {
+      const original = await sharp({ create: { width: 640, height: 480, channels: 3, background } }).jpeg().toBuffer();
+      const preview = await renderPreview(original);
+      const pixels = await sharp(preview).greyscale().raw().toBuffer();
+      const base = direction === 1 ? 0 : 255;
+      expect(pixels.filter((pixel) => (pixel - base) * direction > 20).length).toBeGreaterThan(400);
+    },
+  );
 });

@@ -120,7 +120,8 @@ export class DrizzleOrderRepository implements OrderRepository {
       .select()
       .from(orders)
       .where(eq(orders.clientEmail, normalized))
-      .orderBy(asc(orders.createdAt));
+      .orderBy(asc(orders.createdAt), asc(orders.id))
+      .for("update");
     return this.attachItems(rows);
   }
 
@@ -234,6 +235,8 @@ export class DrizzleOrderRepository implements OrderRepository {
           paidAt: row.paidAt,
           cancelledAt: row.cancelledAt,
           disputedAt: row.disputedAt,
+          refundedAt: sql`coalesce(${orders.refundedAt}, excluded.refunded_at)`,
+          statusOverride: sql`coalesce(${orders.statusOverride}, excluded.status_override)`,
         },
       });
 
@@ -333,7 +336,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     }
 
     let query = this.db
-      .select({ transaction: transactions, origin: orders.type })
+      .select({ transaction: transactions, origin: orders.type, orderStatus: orders.status })
       .from(transactions)
       .leftJoin(orders, eq(orders.id, transactions.orderId))
       .where(conditions.length ? and(...conditions) : undefined)
@@ -351,6 +354,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     return rows.map((row) => ({
       transaction: transactionFromRow(row.transaction),
       origin: (row.origin as OrderType | null) ?? null,
+      orderStatus: row.orderStatus as OrderStatus | null,
     }));
   }
 

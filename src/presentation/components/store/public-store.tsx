@@ -1,23 +1,19 @@
 "use client";
 
-import { PhoneInput } from "../ui/phone-input";
-import { quotePhoneSchema } from "@/application/dtos/quotes";
-
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CartOrderOutput } from "@/application/dtos/cart";
 import { downloadTokenSchema } from "@/application/dtos/common";
 import { requestOriginalDownloadOutputSchema } from "@/application/dtos/galleries";
 import {
   listPublicGalleriesOutputSchema,
   listPublicGalleryPhotosOutputSchema,
-  purchasePublicPhotosOutputSchema,
   type ListPublicGalleriesOutput,
   type PublicGalleryPhoto,
   type PublicGallerySummary,
-  type PurchasePublicPhotosOutput,
 } from "@/application/dtos/public-store";
 import { searchAlbumsByEventName } from "@/application/use-cases/galleries/search-albums";
+import type { CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 import { GalleryLookup } from "../gallery/gallery-lookup";
 import { PrivateGallery } from "../gallery/private-gallery";
 import { Alert } from "../ui/alert";
@@ -33,20 +29,15 @@ import {
   type PageSize,
 } from "../ui/pagination";
 import { Spinner } from "../ui/spinner";
+import { CartCheckout } from "./cart-checkout";
+import { CartSummary, CartTrust } from "./cart-summary";
 
 type AlbumsPhase = "loading" | "ready" | "error";
-type PaymentChoice = "PIX" | "CREDIT_CARD";
 
-const emailSchema = z.email("Informe um e-mail válido.");
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-const PAYMENT_OPTIONS: Array<{ value: PaymentChoice; label: string }> = [
-  { value: "PIX", label: "Pix" },
-  { value: "CREDIT_CARD", label: "Cartão" },
-];
 
 interface ApiErrorBody {
   error?: string;
@@ -62,15 +53,20 @@ function formatCurrency(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }
 
-export function PublicStore() {
+export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
+  initialAlbumId?: string; initialPrivateAlbumId?: string;
+} = {}) {
   const [phase, setPhase] = useState<AlbumsPhase>("loading");
   const [albums, setAlbums] = useState<ListPublicGalleriesOutput["items"]>([]);
+  const [hasPublishedPrivateAlbums, setHasPublishedPrivateAlbums] = useState(false);
+  const [emailAvailable, setEmailAvailable] = useState(false);
   const [albumsError, setAlbumsError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [privateAlbumPhase, setPrivateAlbumPhase] = useState<
     "locked" | "open" | null
-  >(null);
+  >(initialPrivateAlbumId ? "locked" : null);
+  const [privateAlbumId, setPrivateAlbumId] = useState(initialPrivateAlbumId);
 
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PublicGalleryPhoto[]>([]);
@@ -79,16 +75,9 @@ export function PublicStore() {
   const [photosError, setPhotosError] = useState<string | null>(null);
   const [photosPage, setPhotosPage] = useState(1);
   const [photosPageSize, setPhotosPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
-  const [cart, setCart] = useState<Set<string>>(() => new Set());
-
-  const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
-  const [phone, setPhone] = useState("");
-  const [cpfCnpj, setCpfCnpj] = useState("");
-  const [clientEmail, setClientEmail] = useState("");
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [checkingOut, setCheckingOut] = useState(false);
-  const [checkoutResult, setCheckoutResult] =
-    useState<PurchasePublicPhotosOutput | null>(null);
+  const [cart, setCart] = useState<CartAlbum[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOrder, setCartOrder] = useState<CartOrderOutput | null>(null);
   const [downloadTokens, setDownloadTokens] = useState<Record<string, string>>({});
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -96,49 +85,8 @@ export function PublicStore() {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const photosRequestRef = useRef(0);
-  const checkoutAttemptRef = useRef<{ idempotencyKey: string; downloadToken: string } | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-
-    fetch("/api/store/galleries", {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const body: unknown = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(
-            toErrorMessage(body, "Não foi possível carregar os álbuns."),
-          );
-        }
-        const parsed = listPublicGalleriesOutputSchema.safeParse(body);
-        if (!parsed.success) {
-          throw new Error("Resposta inesperada ao carregar os álbuns.");
-        }
-        if (!active) return;
-        setAlbums(parsed.data.items);
-        setPhase("ready");
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        if (error instanceof Error && error.name === "AbortError") return;
-        setAlbumsError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível carregar os álbuns.",
-        );
-        setPhase("error");
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [attempt]);
-
-  async function openAlbum(album: PublicGallerySummary) {
+  const openAlbum = useCallback(async (album: PublicGallerySummary) => {
     const requestId = photosRequestRef.current + 1;
     photosRequestRef.current = requestId;
     setSelectedAlbumId(album.galleryId);
@@ -148,10 +96,6 @@ export function PublicStore() {
     setPhotosError(null);
     setPhotosLoading(true);
     setLightboxIndex(null);
-    setCart(new Set());
-    setCheckoutResult(null);
-    setCheckoutError(null);
-    checkoutAttemptRef.current = null;
     setDownloadLink(null);
     setDownloadError(null);
 
@@ -195,7 +139,51 @@ export function PublicStore() {
     } finally {
       if (photosRequestRef.current === requestId) setPhotosLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    fetch("/api/store/galleries", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const body: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(
+            toErrorMessage(body, "Não foi possível carregar os álbuns."),
+          );
+        }
+        const parsed = listPublicGalleriesOutputSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new Error("Resposta inesperada ao carregar os álbuns.");
+        }
+        if (!active) return;
+        setAlbums(parsed.data.items);
+        setHasPublishedPrivateAlbums(parsed.data.hasPublishedPrivateAlbums);
+        setEmailAvailable(parsed.data.orderEmailAvailable);
+        setPhase("ready");
+        const initialAlbum = parsed.data.items.find(({ galleryId }) => galleryId === initialAlbumId);
+        if (initialAlbum) void openAlbum(initialAlbum);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof Error && error.name === "AbortError") return;
+        setAlbumsError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar os álbuns.",
+        );
+        setPhase("error");
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [attempt, initialAlbumId, openAlbum]);
 
   function backToAlbums() {
     photosRequestRef.current += 1;
@@ -206,24 +194,34 @@ export function PublicStore() {
     setPhotosError(null);
     setPhotosLoading(false);
     setLightboxIndex(null);
-    setCart(new Set());
-    setCheckoutResult(null);
-    setCheckoutError(null);
-    checkoutAttemptRef.current = null;
     setDownloadLink(null);
     setDownloadError(null);
   }
 
-  function toggleCart(photoId: string) {
-    checkoutAttemptRef.current = null;
-    setCheckoutResult(null);
-    setCheckoutError(null);
+  function toggleCart(photo: PublicGalleryPhoto) {
+    if (!selectedAlbum) return;
     setCart((current) => {
-      const next = new Set(current);
-      if (next.has(photoId)) next.delete(photoId);
-      else next.add(photoId);
-      return next;
+      const albumId = selectedAlbum.galleryId;
+      const items = current.find((group) => group.albumId === albumId)?.items ?? [];
+      const next = items.some(({ photoId }) => photoId === photo.photoId)
+        ? items.filter(({ photoId }) => photoId !== photo.photoId)
+        : [...items, photo];
+      const otherGroups = current.filter((group) => group.albumId !== albumId);
+      return next.length ? [...otherGroups, {
+        albumId, title: selectedAlbum.title, kind: "PUBLIC_ALBUM", items: next,
+        photoPriceCents: selectedAlbum.extraPhotoUnitPriceCents,
+        discountMinQuantity: selectedAlbum.discountMinQuantity, discountPercent: selectedAlbum.discountPercent,
+      }] : otherGroups;
     });
+  }
+
+  function removeAlbum(albumId: string) {
+    setCart((current) => current.filter((group) => group.albumId !== albumId));
+  }
+
+  function addPrivateSelection(group: CartAlbum) {
+    setCart((current) => [...current.filter(({ albumId }) => albumId !== group.albumId), group]);
+    setCartOpen(true);
   }
 
   const lightboxPhoto =
@@ -274,82 +272,9 @@ export function PublicStore() {
   const paginatedPhotos = paginateItems(photos, photosPage, photosPageSize);
   const visiblePhotos = paginatedPhotos.items;
   const unitPriceCents = selectedAlbum?.extraPhotoUnitPriceCents ?? 0;
-  const totalCents = cart.size * unitPriceCents;
-  const cartPhotos = photos.filter((photo) => cart.has(photo.photoId));
+  const cartSize = cart.reduce((size, group) => size + group.items.length, 0);
+  const albumCartIds = new Set(cart.find((group) => group.albumId === selectedAlbumId)?.items.map(({ photoId }) => photoId));
   const filteredAlbums = searchAlbumsByEventName(albums, query);
-
-  async function handleCheckout() {
-    if (!selectedAlbum) return;
-    if (cart.size === 0) {
-      setCheckoutError("Selecione ao menos uma foto para continuar.");
-      return;
-    }
-    if (!quotePhoneSchema.safeParse(phone).success) {
-      setCheckoutError("Informe um telefone válido com DDD.");
-      return;
-    }
-    if (!/^(?:\d{11}|\d{14})$/.test(cpfCnpj)) {
-      setCheckoutError("Informe o CPF ou CNPJ do pagador para a cobrança.");
-      return;
-    }
-    const email = clientEmail.trim();
-    if (email && !emailSchema.safeParse(email).success) {
-      setCheckoutError("Informe um e-mail válido ou deixe o campo em branco.");
-      return;
-    }
-    setCheckingOut(true);
-    setCheckoutError(null);
-    try {
-      const checkoutAttempt = checkoutAttemptRef.current ??= {
-        idempotencyKey: crypto.randomUUID(),
-        downloadToken: Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
-          byte.toString(16).padStart(2, "0")).join(""),
-      };
-      const response = await fetch("/api/store/purchase", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          galleryId: selectedAlbum.galleryId,
-          photoIds: Array.from(cart),
-          ...checkoutAttempt,
-          paymentMethod,
-          phone,
-          cpfCnpj,
-          ...(email ? { clientEmail: email } : {}),
-        }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setCheckoutError(
-          toErrorMessage(body, "Não foi possível concluir o pedido agora."),
-        );
-        return;
-      }
-      const parsed = purchasePublicPhotosOutputSchema.safeParse(body);
-      if (!parsed.success) {
-        setCheckoutError("Resposta inesperada ao concluir o pedido.");
-        return;
-      }
-      setCheckoutResult(parsed.data);
-      const tokens = { ...downloadTokens };
-      for (const photoId of cart) {
-        tokens[photoId] = checkoutAttempt.downloadToken;
-        try {
-          sessionStorage.setItem("album-download:" + selectedAlbum.galleryId + ":" + photoId, checkoutAttempt.downloadToken);
-        } catch { /* A autorização continua disponível na memória da página. */ }
-      }
-      setDownloadTokens(tokens);
-      setDownloadLink(null);
-      checkoutAttemptRef.current = null;
-      setCart(new Set());
-    } catch {
-      setCheckoutError(
-        "Falha de conexão ao concluir o pedido. Verifique sua internet e tente novamente.",
-      );
-    } finally {
-      setCheckingOut(false);
-    }
-  }
 
   async function prepareDownload(photoId: string) {
     if (!selectedAlbum) return;
@@ -406,8 +331,9 @@ export function PublicStore() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <p className="font-body text-body-sm text-on-surface-muted">
-              Veja as prévias dos eventos públicos ou abra seu álbum privado com PIN.
+              Veja as prévias dos eventos públicos{hasPublishedPrivateAlbums ? " ou abra seu álbum privado com PIN" : ""}.
             </p>
+            <Button variant="secondary" onClick={() => setCartOpen(true)}>Carrinho e pedidos ({cartSize})</Button>
           </div>
         </div>
       </div>
@@ -443,7 +369,10 @@ export function PublicStore() {
 
         {!selectedAlbumId ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            <GalleryLookup onOpen={() => setPrivateAlbumPhase("locked")} />
+            {hasPublishedPrivateAlbums ? <GalleryLookup onOpen={() => {
+              setPrivateAlbumId(undefined);
+              setPrivateAlbumPhase("locked");
+            }} /> : null}
             {phase === "ready" && filteredAlbums.length === 0 ? (
               <Card className="flex flex-col items-start gap-3 p-6">
                 <p className="font-body text-body-md text-on-surface-muted">
@@ -593,7 +522,7 @@ export function PublicStore() {
                 {!photosLoading && !photosError && photos.length > 0 ? (
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
                     {visiblePhotos.map((photo) => {
-                      const inCart = cart.has(photo.photoId);
+                      const inCart = albumCartIds.has(photo.photoId);
                       return (
                         <article
                           key={photo.photoId}
@@ -648,7 +577,7 @@ export function PublicStore() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => toggleCart(photo.photoId)}
+                               onClick={() => toggleCart(photo)}
                               aria-pressed={inCart}
                               className={cn(
                                 "inline-flex min-h-[44px] shrink-0 items-center rounded-sm px-2.5 py-1 font-label text-label-sm transition-colors duration-200",
@@ -684,164 +613,30 @@ export function PublicStore() {
                         Seu carrinho
                       </h2>
                       <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
-                        {cart.size === 0
+                        {cartSize === 0
                           ? "Nenhuma foto selecionada"
-                          : cart.size === 1
+                          : cartSize === 1
                             ? "1 foto selecionada"
-                            : `${cart.size} fotos selecionadas`}
+                            : `${cartSize} fotos selecionadas`}
                       </p>
                     </div>
-                    <Badge tone={cart.size > 0 ? "primary" : "muted"}>
-                      {cart.size}
+                    <Badge tone={cartSize > 0 ? "primary" : "muted"}>
+                      {cartSize}
                     </Badge>
                   </div>
 
-                  {cartPhotos.length === 0 ? (
+                  {cartSize === 0 ? (
                     <p className="font-body text-body-sm text-on-surface-muted">
                       Toque em &quot;Adicionar&quot; nas fotos ao lado para
                       montar seu pedido.
                     </p>
                   ) : (
-                    <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
-                      {cartPhotos.map((photo) => (
-                        <li
-                          key={photo.photoId}
-                          className="flex items-center justify-between gap-3 rounded-sm border border-border bg-background p-2.5"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            {photo.previewUrl ? (
-                              <Image
-                                src={photo.previewUrl}
-                                alt=""
-                                width={48}
-                                height={48}
-                                unoptimized
-                                className="size-12 shrink-0 rounded-xs object-cover"
-                              />
-                            ) : null}
-                            <div className="min-w-0">
-                              <p className="truncate font-label text-label-md text-on-surface tabular-nums">
-                                {photo.fileName}
-                              </p>
-                              <p className="font-body text-body-sm text-on-surface-muted">
-                                {selectedAlbum.title}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="shrink-0 font-label text-label-md text-on-surface tabular-nums">
-                            {formatCurrency(unitPriceCents)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                    <CartSummary groups={cart} removeAlbum={removeAlbum} />
                   )}
-
-                  <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-soft-highlight p-4">
-                    <span className="font-title text-title-md text-on-soft-highlight">
-                      Total
-                    </span>
-                    <span className="font-headline text-headline-md text-on-soft-highlight tabular-nums">
-                      {formatCurrency(totalCents)}
-                    </span>
-                  </div>
-
-                  <fieldset className="flex flex-col gap-2">
-                    <legend className="font-label text-label-md text-on-surface">
-                      Forma de pagamento
-                    </legend>
-                    <div className="grid grid-cols-2 gap-2">
-                      {PAYMENT_OPTIONS.map((option) => {
-                        const selected = paymentMethod === option.value;
-                        return (
-                          <label
-                            key={option.value}
-                            className={cn(
-                              "flex min-h-[44px] cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 font-label text-label-md transition-colors duration-200 focus-within:ring-2 focus-within:ring-primary",
-                              selected
-                                ? "border-primary bg-soft-highlight text-on-soft-highlight"
-                                : "border-border bg-surface text-on-surface-muted hover:border-primary",
-                            )}
-                          >
-                            <input
-                              type="radio"
-                              name="storePaymentMethod"
-                              value={option.value}
-                              checked={selected}
-                              onChange={() => {
-                                setPaymentMethod(option.value);
-                                setCheckoutError(null);
-                              }}
-                              className="size-4 accent-primary"
-                            />
-                            {option.label}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-
-                  <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
-                  <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
-                    value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
-                  <Input
-                    label="E-mail para envio dos arquivos (opcional)"
-                    name="storeClientEmail"
-                    type="email"
-                    value={clientEmail}
-                    onChange={(event) => {
-                      setClientEmail(event.target.value);
-                      setCheckoutError(null);
-                    }}
-                    autoComplete="email"
-                    placeholder="seuemail@exemplo.com.br"
-                  />
-
-                  {checkoutError ? (
-                    <Alert tone="error">
-                      <p>{checkoutError}</p>
-                    </Alert>
-                  ) : null}
-
-                  {checkoutResult ? (
-                    <Alert tone="info" title="Pedido criado">
-                      <p>
-                        Pedido de {checkoutResult.photoCount} foto(s) no valor de{" "}
-                        {formatCurrency(checkoutResult.amountCents)}. Status:{" "}
-                        {checkoutResult.duplicate
-                          ? "pedido já registrado anteriormente."
-                          : "aguardando pagamento."}
-                      </p>
-                      {checkoutResult.checkoutUrl ? (
-                        <ButtonLink
-                          href={checkoutResult.checkoutUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          size="sm"
-                          className="mt-1 self-start"
-                        >
-                          Ir para o pagamento
-                        </ButtonLink>
-                      ) : null}
-                      <p className="font-body text-body-sm text-on-surface-muted">
-                        Após a confirmação do pagamento, baixe suas fotos neste álbum.
-                      </p>
-                    </Alert>
-                  ) : null}
-
-                  <Button
-                    size="lg"
-                    fullWidth
-                    loading={checkingOut}
-                    disabled={cart.size === 0}
-                    onClick={() => void handleCheckout()}
-                  >
-                    {checkingOut
-                      ? "Processando pedido..."
-                      : "Checkout rápido (Pix ou Cartão)"}
+                  <Button size="lg" fullWidth disabled={cartSize === 0} onClick={() => setCartOpen(true)}>
+                    Continuar para checkout
                   </Button>
-                  <p className="text-center font-body text-body-sm text-on-surface-muted">
-                    Liberação automática sem marca d&apos;água após confirmação.
-                  </p>
+                  <CartTrust emailAvailable={emailAvailable} />
                 </Card>
               </aside>
             </div>
@@ -926,15 +721,31 @@ export function PublicStore() {
               <Button variant="secondary" onClick={() => setPrivateAlbumPhase(null)}>
                 Voltar aos álbuns
               </Button>
+              <Button variant="secondary" className="ml-2" onClick={() => setCartOpen(true)}>
+                Carrinho e pedidos ({cartSize})
+              </Button>
             </div>
           ) : null}
           <PrivateGallery
+            galleryId={privateAlbumId}
             initialEventName={query}
             onClose={() => setPrivateAlbumPhase(null)}
             onOpened={() => setPrivateAlbumPhase("open")}
+            onAddToCart={addPrivateSelection}
+            cartOrder={cartOrder}
           />
         </>
       ) : null}
+      <CartCheckout
+        groups={cart}
+        open={cartOpen}
+        onOpen={() => setCartOpen(true)}
+        onClose={() => setCartOpen(false)}
+        removeAlbum={removeAlbum}
+        onPurchase={(purchased) => setCart((current) => current.filter((group) => !purchased.includes(group)))}
+        onStatus={setCartOrder}
+        emailAvailable={emailAvailable}
+      />
     </>
   );
 }

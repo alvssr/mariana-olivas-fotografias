@@ -11,6 +11,7 @@ import {
   NotFoundError,
 } from "@/application/errors/application-error";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { StoragePort } from "@/application/ports/storage.port";
@@ -31,9 +32,11 @@ function safeFileName(raw: string): string {
 
 export interface RequestPhotoUploadBatchDeps {
   galleries: GalleryRepository;
+  unitOfWork: UnitOfWorkPort;
   storage: StoragePort;
   logger: LoggerPort;
   idFactory?: () => string;
+  now?: () => Date;
 }
 
 export class RequestPhotoUploadBatchUseCase {
@@ -47,6 +50,7 @@ export class RequestPhotoUploadBatchUseCase {
     if (!gallery) {
       throw new NotFoundError("Galeria");
     }
+    gallery.assertNotExpired(this.deps.now?.());
 
     const photos: GalleryPhoto[] = [];
     const uploads: RequestPhotoUploadBatchOutput["uploads"] = [];
@@ -99,7 +103,14 @@ export class RequestPhotoUploadBatchUseCase {
       });
     }
 
-    await this.deps.galleries.savePhotos(photos);
+    await this.deps.unitOfWork.run(async ({ galleries }) => {
+      const current = await galleries.findById(gallery.id, "for-purchase");
+      if (!current) throw new NotFoundError("Galeria");
+      current.assertNotExpired(this.deps.now?.());
+      if (current.type !== gallery.type) throw new InvalidUploadError("A configuração do álbum mudou.");
+      const lastExpiration = new Date(Math.max(...uploads.map(({ expiresAt }) => Date.parse(expiresAt))));
+      await galleries.savePhotos(photos, lastExpiration);
+    });
 
     this.deps.logger.info(
       "admin.photo-upload.batch-requested",

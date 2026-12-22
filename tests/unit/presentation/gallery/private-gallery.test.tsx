@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrivateGallery } from "@/presentation/components/gallery/private-gallery";
+import type { CartOrderOutput } from "@/application/dtos/cart";
+import type { CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,6 +26,7 @@ describe("seleção e download do álbum privado", () => {
   let requests: string[];
   let checkoutBodies: Array<Record<string, unknown>>;
   let storageStatus: number;
+  const addToCart = vi.fn<(group: CartAlbum) => void>();
 
   beforeEach(() => {
     window.localStorage.clear();
@@ -34,6 +37,7 @@ describe("seleção e download do álbum privado", () => {
     requests = [];
     checkoutBodies = [];
     storageStatus = 200;
+    addToCart.mockClear();
     HTMLDialogElement.prototype.showModal = vi.fn();
     HTMLDialogElement.prototype.close = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
@@ -120,7 +124,7 @@ describe("seleção e download do álbum privado", () => {
   }
 
   async function open() {
-    await act(async () => root.render(<PrivateGallery galleryId="album" />));
+    await act(async () => root.render(<PrivateGallery galleryId="album" onAddToCart={addToCart} />));
     const pin = container.querySelector<HTMLInputElement>('input[name="pin"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pin, "Dom007");
@@ -133,19 +137,6 @@ describe("seleção e download do álbum privado", () => {
     await act(async () => root.unmount());
     root = createRoot(container);
     await open();
-  }
-
-  async function fillPaymentFields() {
-    const phone = container.querySelector<HTMLInputElement>('input[name="payerPhone"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(phone, "11912345678");
-      phone.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const documentField = container.querySelector<HTMLInputElement>('input[name="payerDocument"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(documentField, "12345678901");
-      documentField.dispatchEvent(new Event("input", { bubbles: true }));
-    });
   }
 
   it("libera só as mídias adquiridas no servidor, mesmo com histórico local", async () => {
@@ -167,7 +158,7 @@ describe("seleção e download do álbum privado", () => {
     expect(article("nova").textContent).not.toContain("Baixar");
   });
 
-  it("permite selecionar além da cota, cobrando os acréscimos excedentes", async () => {
+  it("envia extras ao carrinho e atualiza a grade automaticamente após confirmação", async () => {
     await open();
     const hearts = () => Array.from(container.querySelectorAll<HTMLButtonElement>("article button[aria-pressed]"));
     for (const heart of hearts()) {
@@ -178,37 +169,55 @@ describe("seleção e download do álbum privado", () => {
     expect(container.textContent).toMatch(/Extras: 1 foto\(s\) e 1 vídeo\(s\)/);
     expect(container.textContent).toMatch(/R\$\s*30,00/);
 
-    await act(async () => button("Finalizar seleção").click());
-    const dialog = container.querySelector('[role="dialog"][aria-label="Finalizar seleção"]')!;
-    expect(dialog.textContent).toContain("Forma de pagamento");
-    expect(dialog.querySelector('input[name="payerPhone"]')).not.toBeNull();
-    expect(dialog.querySelector('input[name="payerDocument"]')).not.toBeNull();
+    await act(async () => button("Adicionar seleção ao carrinho").click());
+    expect(addToCart).toHaveBeenCalledWith(expect.objectContaining({
+      albumId: "album", kind: "PRIVATE_EXTRA", pin: "Dom007",
+      remainingPhotos: 1, remainingVideos: 1,
+    }));
+    expect(addToCart.mock.calls[0]?.[0].items).toHaveLength(4);
+    expect(checkoutBodies).toHaveLength(0);
 
-    await fillPaymentFields();
-    await act(async () => button("Pagar").click());
-    expect(checkoutBodies[0]).toMatchObject({
-      galleryId: "album",
-      paymentMethod: "PIX",
-      cpfCnpj: "12345678901",
-      phone: expect.stringContaining("91234"),
+    const receipt: CartOrderOutput = {
+      orderId: "pedido", duplicate: false, status: "PENDING", canResend: false,
+      groups: [{
+        albumId: "album", title: "Álbum privado", kind: "PRIVATE_EXTRA",
+        photoCount: 1, videoCount: 1, subtotalCents: 3000, discountCents: 0, totalCents: 3000, publicPhotos: [],
+      }],
+    };
+    items = items.map((item) => ({
+      ...item, includedInPackage: item.photoId.endsWith("1"), reserved: item.photoId.endsWith("2"),
+    }));
+    await act(async () => {
+      root.render(<PrivateGallery galleryId="album" onAddToCart={addToCart} cartOrder={receipt} />);
     });
-    expect(checkoutBodies[0]!.photoIds).toHaveLength(4);
     expect(button("Download em lote (2)").disabled).toBe(false);
     expect(article("foto-1").textContent).toContain("Baixar");
     expect(article("foto-2").textContent).not.toContain("Baixar");
     expect(article("video-2").textContent).not.toContain("Baixar");
+    expect(container.textContent).not.toContain("Pedido registrado");
 
     items = items.map(item => item.reserved ? { ...item, paid: true, reserved: false } : item);
     items.push(media("foto-nova"));
-    await act(async () => button("Atualizar status").click());
+    await act(async () => {
+      root.render(<PrivateGallery galleryId="album" onAddToCart={addToCart} cartOrder={{ ...receipt, status: "PAID" }} />);
+    });
     expect(button("Download em lote (4)").disabled).toBe(false);
     expect(article("foto-2").textContent).toContain("Baixar");
 
     await act(async () => button("Selecionar todas").click());
     expect(button("Selecionadas (1)")).toBeTruthy();
+    await act(async () => button("Adicionar seleção ao carrinho").click());
+    expect(addToCart.mock.calls[1]?.[0].items.map(({ photoId }) => photoId)).toEqual(["foto-nova"]);
+  });
+
+  it("confirma uma seleção inteiramente incluída sem enviar para o carrinho", async () => {
+    await open();
+    await act(async () => article("foto-1").querySelector<HTMLButtonElement>("button[aria-pressed]")!.click());
     await act(async () => button("Finalizar seleção").click());
-    await act(async () => button("Pagar").click());
-    expect(checkoutBodies[1]?.photoIds).toEqual(["foto-nova"]);
+    await act(async () => button("Confirmar seleção").click());
+    expect(checkoutBodies[0]?.photoIds).toEqual(["foto-1"]);
+    expect(addToCart).not.toHaveBeenCalled();
+    expect(article("foto-1").textContent).toContain("Baixar");
   });
 
   it("só registra o download individual após a transferência do storage", async () => {

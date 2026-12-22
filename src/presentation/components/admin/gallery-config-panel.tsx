@@ -2,7 +2,6 @@
 
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { AdminGallerySummary } from "@/application/dtos/admin";
-import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -20,10 +19,8 @@ export interface GalleryConfigPanelProps {
   form: GalleryFormState;
   setForm: Dispatch<SetStateAction<GalleryFormState>>;
   savingGallery: boolean;
-  updatingStatus: boolean;
   onEdit: (gallery: AdminGallerySummary) => void;
   onDelete: (gallery: AdminGallerySummary) => void;
-  onChangeStatus: (status: GalleryStatus) => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 }
 
@@ -36,16 +33,11 @@ export function GalleryConfigPanel({
   form,
   setForm,
   savingGallery,
-  updatingStatus,
   onEdit,
   onDelete,
-  onChangeStatus,
   onSave,
 }: GalleryConfigPanelProps) {
   const statusBadge = selected ? galleryStatusBadge(selected.status) : null;
-  const canPublish =
-    selected?.status === GalleryStatus.DRAFT ||
-    selected?.status === GalleryStatus.PROCESSING;
 
   return (
     <aside className="lg:sticky lg:top-24 lg:col-span-4">
@@ -110,30 +102,6 @@ export function GalleryConfigPanel({
                   Excluir álbum
                 </Button>
               </div>
-              {canPublish && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  loading={updatingStatus}
-                  disabled={busy}
-                  onClick={() => onChangeStatus(GalleryStatus.READY)}
-                >
-                  Publicar galeria
-                </Button>
-              )}
-              {selected.status === GalleryStatus.READY ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  loading={updatingStatus}
-                  disabled={busy}
-                  onClick={() => onChangeStatus(GalleryStatus.DELIVERED)}
-                >
-                  Entregar ao cliente
-                </Button>
-              ) : null}
             </div>
           ) : (
             <p className="rounded-sm border border-border bg-surface-subtle p-3 font-body text-body-sm text-on-surface-muted">
@@ -177,28 +145,6 @@ export function GalleryConfigPanel({
                 >
                   Excluir álbum
                 </Button>
-                {canPublish && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    loading={updatingStatus}
-                    disabled={busy}
-                    onClick={() => onChangeStatus(GalleryStatus.READY)}
-                  >
-                    Publicar galeria
-                  </Button>
-                )}
-                {selected.status === GalleryStatus.READY ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    loading={updatingStatus}
-                    disabled={busy}
-                    onClick={() => onChangeStatus(GalleryStatus.DELIVERED)}
-                  >
-                    Entregar ao cliente
-                  </Button>
-                ) : null}
               </div>
             ) : null}
           </form>

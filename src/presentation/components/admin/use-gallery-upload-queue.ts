@@ -63,6 +63,9 @@ export function useGalleryUploadQueue({
   const [queue, setQueue] = useState<GalleryQueueItem[]>([]);
   const [localSelection, setLocalSelection] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [stage, setStage] = useState("");
+  const [removedCompletedCount, setRemovedCompletedCount] = useState(0);
+  const uploadContext = useRef<{ galleryId: string; watermarkText?: string } | null>(null);
   const previewUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -77,6 +80,8 @@ export function useGalleryUploadQueue({
       URL.revokeObjectURL(url);
     }
     setQueue([]);
+    setRemovedCompletedCount(0);
+    uploadContext.current = null;
     setLocalSelection([]);
     setCover(null);
     setError(null);
@@ -112,6 +117,7 @@ export function useGalleryUploadQueue({
     });
 
     if (added.length > 0) {
+      if (queue.length === 0) setRemovedCompletedCount(0);
       setQueue((current) => [...current, ...added]);
       onShowQueueTab();
       setNotice(null);
@@ -146,24 +152,31 @@ export function useGalleryUploadQueue({
     });
   }
 
-  function retryQueueItem(id: string) {
-    setQueue((current) =>
-      current.map((item) =>
-        item.id === id && item.status === "error"
-          ? { ...item, status: "pending", message: undefined }
-          : item,
-      ),
-    );
+  async function retryQueueItem(id: string) {
+    const context = uploadContext.current;
+    const item = queue.find((entry) => entry.id === id && entry.status === "error");
+    if (uploading || !context || !item) return;
+    try {
+      await uploadPending(context.galleryId, context.watermarkText, [item]);
+    } catch (cause) {
+      if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
+        onUnauthorized();
+      } else {
+        setError(cause instanceof Error ? cause.message : "Falha ao concluir o envio.");
+      }
+    }
   }
 
   async function uploadPending(
     targetGalleryId: string,
     watermarkText?: string,
+    pending = queue.filter((item) => item.status === "pending"),
   ) {
-    const pending = queue.filter((item) => item.status === "pending");
     if (pending.length === 0) return;
 
+    uploadContext.current = { galleryId: targetGalleryId, watermarkText };
     setUploading(true);
+    onShowQueueTab();
     setError(null);
     setNotice(null);
     let uploadedTotal = 0;
@@ -179,7 +192,8 @@ export function useGalleryUploadQueue({
       ) {
         const batch = pending.slice(offset, offset + MAX_TICKET_FILES);
         const batchIds = batch.map((item) => item.id);
-        updateQueueItems(batchIds, (item) => ({ ...item, status: "uploading" }));
+        setStage("Preparando arquivos");
+        updateQueueItems(batchIds, (item) => ({ ...item, status: "uploading", message: undefined }));
 
         const tickets = new Map<string, UploadTicket>();
         const needTickets = batch.filter((item) => !item.ticket);
@@ -229,6 +243,7 @@ export function useGalleryUploadQueue({
           }
         }
 
+        setStage("Enviando arquivos");
         const uploaded: Array<{ itemId: string; photoId: string }> = [];
         for (const item of batch) {
           const ticket = item.ticket ?? tickets.get(item.id);
@@ -258,6 +273,7 @@ export function useGalleryUploadQueue({
             updateQueueItems([item.id], (current) => ({
               ...current,
               status: "error",
+              // shortcut: retry reuses unexpired upload URLs; renew the ticket when the API supports re-signing.
               ticket,
               message: "Falha ao enviar o arquivo.",
             }));
@@ -268,10 +284,7 @@ export function useGalleryUploadQueue({
         if (uploaded.length === 0) continue;
 
         const uploadedIds = uploaded.map((entry) => entry.itemId);
-        updateQueueItems(uploadedIds, (item) => ({
-          ...item,
-          status: "processing",
-        }));
+        setStage("Processando prévias");
 
         let result: Awaited<ReturnType<typeof processPhotoDerivatives>>;
         try {
@@ -282,15 +295,12 @@ export function useGalleryUploadQueue({
           });
         } catch (cause) {
           if (cause instanceof AdminHttpError) {
-            if (cause.status === HTTP_UNAUTHORIZED) {
-              onUnauthorized();
-              return;
-            }
             updateQueueItems(uploadedIds, (item) => ({
               ...item,
               status: "error",
               message: cause.message,
             }));
+            if (cause.status === HTTP_UNAUTHORIZED) onUnauthorized();
             setError(cause.message);
             continue;
           }
@@ -310,19 +320,20 @@ export function useGalleryUploadQueue({
         );
         for (const [photoId, itemId] of itemByPhoto) {
           const reason = failedByPhoto.get(photoId);
-          if (!reason) {
+          if (reason === undefined) {
             completed.push(itemId);
             if (cover === itemId) savedCover = photoId;
           }
           updateQueueItems([itemId], (item) => ({
             ...item,
-            status: reason ? "error" : "done",
+            status: reason === undefined ? "done" : "error",
             message: reason ?? undefined,
           }));
         }
         derivativeTotal += result.processed;
       }
 
+      setRemovedCompletedCount((count) => count + completed.length);
       removeLocal(completed);
       if (savedCover) {
         setCover(savedCover);
@@ -345,7 +356,15 @@ export function useGalleryUploadQueue({
   const pendingCount = queue.filter(
     (item) => item.status === "pending",
   ).length;
-  const doneCount = queue.filter((item) => item.status === "done").length;
+  const doneCount = removedCompletedCount + queue.filter((item) => item.status === "done").length;
+  const failedCount = queue.filter((item) => item.status === "error").length;
+  const progress = {
+    done: doneCount,
+    total: removedCompletedCount + queue.length,
+    stage: uploading ? stage
+      : failedCount > 0 ? `${failedCount} arquivo(s) com falha`
+        : pendingCount > 0 ? "Aguardando envio" : "Envio concluído",
+  };
   const queueAllSelected =
     queue.length > 0 && localSelection.length === queue.length;
 
@@ -354,8 +373,7 @@ export function useGalleryUploadQueue({
     localSelection,
     setLocalSelection,
     uploading,
-    pendingCount,
-    doneCount,
+    progress,
     queueAllSelected,
     addFiles,
     confirmRemoveLocal,

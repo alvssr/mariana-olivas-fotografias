@@ -7,6 +7,7 @@ import { DELETE as deleteGallery } from "@/app/api/admin/galleries/[id]/route";
 import { OrderItem } from "@/domain/entities/order-item";
 import { Money } from "@/domain/value-objects/money";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { getContainer } from "@/infrastructure/composition/container";
 import type { Database } from "@/infrastructure/db/database";
@@ -48,7 +49,7 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     }
   });
 
-  it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("recusa acesso anônimo, respeita compras e limpa álbum %s após commit", async (type) => {
+  it.each([GalleryType.PRIVATE, GalleryType.PUBLIC_EVENT])("arquiva álbum %s após confirmar as compras e só limpa depois do commit", async (type) => {
     const h = createHarness();
     const purchased = aGallery({ id: `purchased-${type}`, type });
     const removable = aGallery({ id: `removable-${type}`, type });
@@ -82,10 +83,11 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     });
 
     const token = (await adminAuth.issueSession("studio", 300)).token;
-    const request = (id: string, authorized: boolean) => new Request(
+    const request = (id: string, authorized: boolean, confirmedOrderCount?: number) => new Request(
       `https://studio.test/api/admin/galleries/${id}`, {
         method: "DELETE",
         headers: authorized ? { authorization: `Bearer ${token}` } : undefined,
+        body: confirmedOrderCount === undefined ? undefined : JSON.stringify({ confirmedOrderCount }),
       },
     );
 
@@ -93,10 +95,14 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     expect((await deleteGallery(request(purchased.id, true))).status).toBe(409);
     expect(await galleries.findPhotoById(`purchased-photo-${type}`)).not.toBeNull();
     expect(h.storage.deleted).toEqual([]);
+    expect((await deleteGallery(request(purchased.id, true, 1))).status).toBe(200);
+    expect((await galleries.findById(purchased.id))?.status).toBe(GalleryStatus.ARCHIVED);
+    expect(await galleries.findPhotoById(`purchased-photo-${type}`)).not.toBeNull();
+    expect((await new DrizzleOrderRepository(db).findById(`order-${type}`))?.total.toCents()).toBe(2500);
 
     vi.spyOn(h.storage, "deleteObject").mockImplementation(async (key) => {
       // A consulta ao pool só enxerga a remoção e a fila depois do commit.
-      expect(await galleries.findById(removable.id)).toBeNull();
+      expect((await galleries.findById(removable.id))?.status).toBe(GalleryStatus.ARCHIVED);
       expect(await galleries.listPendingMediaCleanup(removable.id)).toContain(key);
       h.storage.deleted.push(key);
     });
@@ -104,5 +110,21 @@ describe.runIf(Boolean(connectionString))("DELETE de álbum com PostgreSQL", () 
     expect(h.storage.deleted).toEqual(expect.arrayContaining([photo.originalKey, photo.previewKey]));
     expect(await galleries.findPhotoById(photo.id)).toBeNull();
     expect(await galleries.listPendingMediaCleanup(removable.id)).toEqual([]);
+  });
+
+  it("posterga a limpeza do original até expirar o upload assinado", async () => {
+    const h = createHarness();
+    const gallery = aGallery({ id: "queued-upload", expiresAt: h.now() });
+    const photo = aPhoto({ id: "queued-photo", galleryId: gallery.id });
+    const uploadExpiresAt = new Date(h.now().getTime() + 60_000);
+    await galleries.save(gallery);
+    await galleries.savePhotos([photo], uploadExpiresAt);
+    expect((await galleries.archiveGallery(gallery.id, { dryRun: false, expiredOnly: true, now: h.now() })))
+      .toMatchObject({ status: "archived", removedPhotoCount: 1 });
+    expect(await galleries.listPendingMediaCleanup(gallery.id, h.now())).toEqual([photo.previewKey]);
+    await galleries.acknowledgeMediaCleanup(gallery.id, [photo.previewKey!]);
+    expect(await galleries.listGalleryCleanupIds(h.now())).not.toContain(gallery.id);
+    expect(await galleries.listGalleryCleanupIds(uploadExpiresAt)).toContain(gallery.id);
+    expect(await galleries.listPendingMediaCleanup(gallery.id, uploadExpiresAt)).toEqual([photo.originalKey]);
   });
 });

@@ -221,7 +221,7 @@ export function galleryFromRow(row: GalleryRow): Gallery {
   });
 }
 
-export function galleryPhotoToRow(photo: GalleryPhoto): GalleryPhotoRow {
+export function galleryPhotoToRow(photo: GalleryPhoto): Omit<GalleryPhotoRow, "uploadExpiresAt"> {
   return {
     id: photo.id,
     galleryId: photo.galleryId,
@@ -270,6 +270,9 @@ export function orderToRow(order: Order): Omit<OrderRow, "downloadTokenHash"> {
     paidAt: order.paidAt,
     cancelledAt: order.cancelledAt,
     disputedAt: order.disputedAt,
+    refundedAt: order.refundedAt,
+    discountCents: order.discount?.toCents() ?? null,
+    statusOverride: order.statusOverride,
   };
 }
 
@@ -321,6 +324,9 @@ export function orderFromRow(
     paidAt: row.paidAt ?? undefined,
     cancelledAt: row.cancelledAt ?? undefined,
     disputedAt: row.disputedAt ?? undefined,
+    refundedAt: row.refundedAt ?? undefined,
+    discount: row.discountCents == null ? undefined : Money.fromCents(row.discountCents),
+    statusOverride: row.statusOverride ?? undefined,
   });
 }
 

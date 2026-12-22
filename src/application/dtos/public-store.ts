@@ -95,6 +95,8 @@ export type PublicGallerySummary = z.infer<typeof publicGallerySummarySchema>;
 
 export const listPublicGalleriesOutputSchema = z.object({
   items: z.array(publicGallerySummarySchema),
+  hasPublishedPrivateAlbums: z.boolean().default(false),
+  orderEmailAvailable: z.boolean().default(false),
 });
 
 export type ListPublicGalleriesOutput = z.infer<

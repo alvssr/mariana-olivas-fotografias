@@ -94,15 +94,19 @@ export class JwtAdminAuthorization implements AdminAuthorizationPort {
   }
 
   async isAuthorized(authorizationHeader: string | null): Promise<boolean> {
+    return (await this.getAuthorizedSubject(authorizationHeader)) !== null;
+  }
+
+  async getAuthorizedSubject(authorizationHeader: string | null): Promise<string | null> {
     const claims = await this.verifiedClaims(authorizationHeader);
-    if (!claims) return false;
+    if (!claims) return null;
     try {
       const session = await this.sessions.findById(claims.sid);
-      if (!session || session.revokedAt !== null) return false;
-      if (session.expiresAt.getTime() <= this.now().getTime()) return false;
-      return session.subject === claims.subject;
+      if (!session || session.revokedAt !== null) return null;
+      if (session.expiresAt.getTime() <= this.now().getTime()) return null;
+      return session.subject === claims.subject ? session.subject : null;
     } catch {
-      return false;
+      return null;
     }
   }
 

@@ -13,6 +13,8 @@ export interface MediaAccessRequest {
   orderStatus?: OrderStatus | null;
   /** Disputa/chargeback ativo suspende novas emissões de originais. */
   orderDisputed?: boolean;
+  /** O caso de uso já verificou a janela e o vínculo de uma entrega após o fechamento. */
+  paidDeliveryOnly?: boolean;
 }
 
 export interface MediaAccessDecision {
@@ -28,7 +30,7 @@ export interface MediaAccessDecision {
  */
 export class MediaAccessPolicy {
   static evaluate(request: MediaAccessRequest): MediaAccessDecision {
-    if (request.galleryStatus !== GalleryStatus.DELIVERED) {
+    if (request.galleryStatus !== GalleryStatus.DELIVERED && !request.paidDeliveryOnly) {
       return {
         allowed: false,
         reason: "Galeria ainda não foi liberada para entrega.",
@@ -50,7 +52,7 @@ export class MediaAccessPolicy {
       request.orderStatus === OrderStatus.PAID ||
       request.orderStatus === OrderStatus.DELIVERED;
 
-    if (request.galleryType === GalleryType.PRIVATE && request.includedInPackage) {
+    if (request.galleryType === GalleryType.PRIVATE && request.includedInPackage && !request.paidDeliveryOnly) {
       return { allowed: true, reason: "Foto inclusa no pacote." };
     }
 

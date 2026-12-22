@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
@@ -46,6 +46,53 @@ function setup() {
 }
 
 describe("HandlePaymentWebhookUseCase", () => {
+  it.each([OrderStatus.PAID, OrderStatus.REFUNDED, OrderStatus.CANCELLED])(
+    "concilia pedido PENDING como %s e não reaplica a transição",
+    async (status) => {
+      const { harness, useCase, confirmedInput } = setup();
+      const order = anOrder({ photoIds: ["photo-1"] });
+      harness.repositories.orders.seed(order);
+      harness.repositories.galleries.seedPhotos(aPhoto({ orderId: order.id, selected: true }));
+      const confirm = vi.spyOn(harness.repositories.galleries, "confirmPhotoPurchase");
+      const saveOrder = vi.spyOn(harness.repositories.orders, "save");
+      const saveTransaction = vi.spyOn(harness.repositories.transactions, "save");
+      const input = { orderId: order.id, transactionId: "transaction-1", status, reason: "  recibo 123  " };
+
+      await useCase.executeManual(input, "studio");
+      await useCase.executeManual({ ...input, reason: "nova tentativa" }, "outro-admin");
+      const late = await useCase.execute(confirmedInput);
+
+      expect(late).toMatchObject({ orderStatus: status, transactionStatus: status });
+      expect(order.statusOverride).toEqual({
+        manualOverride: true,
+        reason: "recibo 123",
+        updatedBy: "studio",
+        updatedAt: FIXED_NOW.toISOString(),
+        transactionId: input.transactionId,
+        status,
+      });
+      expect(confirm).toHaveBeenCalledTimes(status === OrderStatus.PAID ? 1 : 0);
+      expect(saveOrder).toHaveBeenCalledTimes(1);
+      expect(saveTransaction).toHaveBeenCalledTimes(1);
+      if (status !== OrderStatus.PAID) {
+        expect(harness.repositories.galleries.allPhotos()[0]).toMatchObject({ orderId: null, paid: false });
+      }
+    },
+  );
+
+  it("rejeita uma conciliação conflitante quando o webhook confirma primeiro", async () => {
+    const { order, useCase, confirmedInput } = setup();
+    await useCase.execute(confirmedInput);
+    await expect(useCase.executeManual({
+      orderId: order.id,
+      transactionId: "transaction-1",
+      status: OrderStatus.CANCELLED,
+      reason: "Cancelamento solicitado",
+    }, "studio")).rejects.toMatchObject({ code: "INVALID_STATE_TRANSITION" });
+    expect(order.status).toBe(OrderStatus.PAID);
+    expect(order.statusOverride).toBeNull();
+  });
+
   it("confirma pagamento e marca fotos como pagas", async () => {
     const { harness, useCase, confirmedInput } = setup();
 

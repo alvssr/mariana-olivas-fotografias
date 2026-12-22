@@ -6,6 +6,7 @@
 import type {
   AdminGallerySummary,
   CreateGalleryOutput,
+  DeleteGalleryOutput,
   ListAdminGalleryMediaOutput,
   ProcessPhotoDerivativesOutput,
   RequestPhotoUploadBatchOutput,
@@ -83,10 +84,19 @@ export async function updateAdminGallery(
   return (await response.json()) as UpdateGalleryOutput;
 }
 
-/** Exclui um álbum; o backend responde 409 somente com vínculo financeiro real. */
-export async function deleteAdminGallery(galleryId: string): Promise<void> {
+/** Consulta o impacto do arquivamento sem modificar o álbum. */
+export async function previewAdminGalleryArchive(galleryId: string): Promise<DeleteGalleryOutput> {
+  const response = await fetch(galleryEndpoint(galleryId), { cache: "no-store" });
+  await assertAdminResponse(response, "Não foi possível consultar o histórico do álbum.");
+  return (await response.json()) as DeleteGalleryOutput;
+}
+
+/** Arquiva o álbum confirmando a quantidade de pedidos informada ao administrador. */
+export async function deleteAdminGallery(galleryId: string, confirmedOrderCount: number): Promise<void> {
   const response = await fetch(galleryEndpoint(galleryId), {
     method: "DELETE",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ confirmedOrderCount }),
   });
   await assertAdminResponse(response, "Falha ao salvar as alterações.");
 }

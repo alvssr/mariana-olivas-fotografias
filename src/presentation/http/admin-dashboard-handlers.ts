@@ -1,6 +1,8 @@
 import * as cases from "@/application/use-cases";
-import { query, route } from "./http-utils";
-import { json } from "./responses";
+import { AdminOrderDetailsUseCase } from "@/application/use-cases/admin/admin-order-details.use-case";
+import { UnauthorizedError } from "./http-error";
+import { adminCredential, query, route } from "./http-utils";
+import { empty, json, readJson } from "./responses";
 
 const NO_STORE_CACHE_CONTROL = "no-store";
 const CSV_CONTENT_TYPE = "text/csv; charset=utf-8";
@@ -21,4 +23,24 @@ export const dashboard = route(async (deps, request) => {
       "X-Export-Limit-Reached": String(result.limitReached),
     },
   });
+}, true);
+
+/** Registra a conciliação com a identidade verificada no servidor. */
+export const overrideOrderStatus = route(async (deps, request) => {
+  const subject = await deps.adminAuth.getAuthorizedSubject(adminCredential(request));
+  if (!subject) throw new UnauthorizedError();
+
+  await new cases.HandlePaymentWebhookUseCase(deps).executeManual(await readJson(request), subject);
+  return empty();
+});
+
+/** Detalhes solicitados sob demanda, sem acrescentar dados pessoais ao extrato. */
+export const orderDetails = route(async (deps, request) =>
+  json(await new AdminOrderDetailsUseCase(deps).execute(query(request))),
+true);
+
+/** Reenvia o acesso da compra liquidada pelo painel administrativo. */
+export const resendOrderDelivery = route(async (deps, request) => {
+  await new AdminOrderDetailsUseCase(deps).resend(await readJson(request));
+  return empty();
 }, true);

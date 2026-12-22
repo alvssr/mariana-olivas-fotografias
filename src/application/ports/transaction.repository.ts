@@ -1,4 +1,5 @@
 import type { Transaction } from "@/domain/entities/transaction";
+import type { OrderStatus } from "@/domain/enums/order-status";
 import type { OrderType } from "@/domain/enums/order-type";
 import type { PaymentMethod } from "@/domain/enums/payment-method";
 import type { TransactionStatus } from "@/domain/enums/transaction-status";
@@ -25,6 +26,7 @@ export interface TransactionStatementFilter extends TransactionListFilter {
 export interface StatementRow {
   transaction: Transaction;
   origin: OrderType | null;
+  orderStatus: OrderStatus | null;
 }
 
 export interface MonthlyRefundTotals {

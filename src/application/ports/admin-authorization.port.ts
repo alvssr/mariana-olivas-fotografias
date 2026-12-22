@@ -10,6 +10,8 @@ export interface IssuedAdminSession {
  */
 export interface AdminAuthorizationPort {
   isAuthorized(authorizationHeader: string | null): Promise<boolean>;
+  /** Retorna a identidade da sessão autenticada, sem expor sua credencial. */
+  getAuthorizedSubject(authorizationHeader: string | null): Promise<string | null>;
   issueSession(subject: string, expiresInSeconds: number): Promise<IssuedAdminSession>;
   revokeSession(authorizationHeader: string | null): Promise<boolean>;
 }

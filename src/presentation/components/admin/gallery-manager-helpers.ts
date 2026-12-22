@@ -12,6 +12,7 @@ export type GalleryFormState = {
   videoPrice: string;
   pin: string;
   watermarkText: string;
+  expiresAt: string;
 };
 
 export const DEFAULT_GALLERY_WATERMARK = "Mariana Olivas Fotografias";
@@ -27,6 +28,7 @@ export const emptyGalleryForm: GalleryFormState = {
   videoPrice: "0,00",
   pin: "",
   watermarkText: DEFAULT_GALLERY_WATERMARK,
+  expiresAt: "",
 };
 
 export function sanitizePinInput(raw: string): string {
@@ -39,6 +41,13 @@ export function isValidGalleryPin(raw: string): boolean {
 
 export function formatCentsForInput(cents: number): string {
   return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+/** Exibe a expiração no horário local do navegador. */
+export function formatAlbumExpiration(iso?: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 export interface QueueEntryLike {
@@ -103,6 +112,10 @@ export function validateGalleryForm(
     return { error: "Use um PIN de pelo menos 6 caracteres alfanuméricos, sem sequências ou repetições." } as const;
   }
   const watermarkText = values.watermarkText.trim();
+  const expiration = values.expiresAt ? new Date(values.expiresAt) : null;
+  if (expiration && Number.isNaN(expiration.getTime())) {
+    return { error: "Informe uma data de expiração válida." } as const;
+  }
   if (watermarkText.length > 120) {
     return { error: "A marca d'água deve ter no máximo 120 caracteres." } as const;
   }
@@ -116,6 +129,7 @@ export function validateGalleryForm(
     photoPriceCents,
     videoPriceCents,
     pin: pin || undefined,
+    expiresAt: expiration?.toISOString() ?? null,
   }, watermarkText: watermarkText || undefined } as const;
 }
 
@@ -157,12 +171,22 @@ export function selectAllMedia(
   return [...next];
 }
 
-/** Rota pública usada pelo Preview: privado abre a galeria direta; público, a vitrine unificada. */
-export function clientPreviewHref(gallery: {
+/** Caminho compartilhável do álbum, sem parâmetros de acesso privado. */
+export function gallerySharePath(gallery: {
   id: string;
   type: GalleryType;
 }): string {
   return gallery.type === GalleryType.PRIVATE
     ? `/galeria/${encodeURIComponent(gallery.id)}`
-    : "/galeria";
+    : `/galeria?album=${encodeURIComponent(gallery.id)}`;
+}
+
+/** Mensagem de entrega; o PIN é compartilhado separadamente do link. */
+export function buildGalleryShareMessage(clientName: string, link: string): string {
+  return [
+    `Olá, ${clientName.trim()}! Seu álbum da Mariana Olivas Fotografias está pronto.`,
+    "",
+    `Acesse: ${link}`,
+    "Informe o PIN que vou enviar em uma mensagem separada.",
+  ].join("\n");
 }

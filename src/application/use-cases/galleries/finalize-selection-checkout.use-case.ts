@@ -5,6 +5,7 @@ import { OrderType } from "@/domain/enums/order-type";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
+import { Money } from "@/domain/value-objects/money";
 import {
   finalizeSelectionCheckoutInputSchema,
   finalizeSelectionCheckoutOutputSchema,
@@ -21,13 +22,14 @@ import { matchesCheckoutOrder, runCheckout } from "../billing/run-checkout";
 const SCOPE = "gallery-selection-checkout";
 
 async function loadActiveGallery(tx: UnitOfWorkContext, galleryId: string, now: Date) {
-  const gallery = await tx.galleries.findById(galleryId);
+  const gallery = await tx.galleries.findById(galleryId, "for-purchase");
   if (!gallery) throw new NotFoundError("Galeria");
   gallery.assertNotExpired(now);
   return gallery;
 }
 
-async function loadSelection(tx: UnitOfWorkContext, galleryId: string, photoIds: readonly string[], now: Date) {
+/** Aloca a cota atual sob lock, tanto no checkout avulso quanto no carrinho. */
+export async function loadSelection(tx: UnitOfWorkContext, galleryId: string, photoIds: readonly string[], now: Date) {
   // Serialize quota allocation for every media ID in the private gallery.
   if (!await tx.idempotency.tryLock("gallery-package-quota", galleryId)) throw new PhotoReservationConflictError();
   const gallery = await loadActiveGallery(tx, galleryId, now);
@@ -135,14 +137,13 @@ export class FinalizeSelectionCheckoutUseCase {
         if (!input.phone || !input.cpfCnpj) {
           throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
         }
-        const amount = gallery.photoPrice.multiply(extraPhotos)
-          .add(gallery.videoPrice.multiply(extraVideos));
+        const price = gallery.priceSelection(extraPhotos, extraVideos);
         const items = [];
         if (extraPhotos > 0) {
           items.push(OrderItem.create({
             id: idFactory("item"),
             description: `Fotos extras — ${gallery.title}`,
-            unitPrice: gallery.photoPrice,
+            unitPrice: Money.fromCents(price.photoUnitPriceCents),
             quantity: extraPhotos,
           }));
         }
@@ -161,6 +162,7 @@ export class FinalizeSelectionCheckoutUseCase {
           galleryId: gallery.id,
           photoIds: extraIds,
           items,
+          discount: Money.fromCents(price.discountCents),
           clientEmail,
           createdAt: now,
         });
@@ -176,7 +178,7 @@ export class FinalizeSelectionCheckoutUseCase {
             selectedVideos: videos.length,
             includedVideos: videos.length - extraVideos,
             extraVideos,
-            amountCents: amount.toCents(),
+            amountCents: price.totalCents,
             requiresPayment: true,
             orderId,
           },

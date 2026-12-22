@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GetFinancialDashboardUseCase } from "@/application/use-cases/admin/get-financial-dashboard.use-case";
 import { OrderItem } from "@/domain/entities/order-item";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { Money } from "@/domain/value-objects/money";
@@ -240,5 +241,34 @@ describe.runIf(Boolean(connectionString))("Repositórios e migrações PostgreSQ
     expect(await galleries.findPhotoById(photoId)).toMatchObject({ orderId: null, paid: false, selected: false });
     expect(await galleries.findPhotoById(privatePhotoId))
       .toMatchObject({ orderId: "legacy-private", paid: true, selected: true });
+  });
+
+  it("persiste a auditoria do pedido e a preserva após estorno", async () => {
+    const orders = new DrizzleOrderRepository(db);
+    const order = aPaidOrder({
+      id: "order-audited",
+      items: [OrderItem.create({
+        id: "item-audited", description: "Sinal", unitPrice: Money.fromCents(100), quantity: 1,
+      })],
+    });
+    const audit = {
+      manualOverride: true,
+      reason: "recibo 123",
+      updatedBy: "studio",
+      updatedAt: FIXED_NOW.toISOString(),
+      transactionId: "tx-audited",
+      status: OrderStatus.PAID,
+    } as const;
+    await orders.save(order);
+    expect((await orders.findById(order.id))?.statusOverride).toBeNull();
+    order.recordStatusOverride(audit);
+    await orders.save(order);
+
+    const persisted = await orders.findById(order.id);
+    expect(persisted?.statusOverride).toEqual(audit);
+    if (!persisted) throw new Error("Pedido não persistido");
+    persisted.refund();
+    await orders.save(persisted);
+    expect(await orders.findById(order.id)).toMatchObject({ status: OrderStatus.REFUNDED, statusOverride: audit });
   });
 });

@@ -47,10 +47,11 @@ export class ListPublicGalleryPhotosUseCase {
 
     const items = await Promise.all(
       page.items.map(async (photo) => {
-        const signed = photo.previewKey
+        const ttl = Math.min(PREVIEW_TTL_SECONDS, gallery.availableSeconds(this.deps.now?.() ?? new Date()));
+        const signed = photo.previewKey && ttl > 0
           ? await this.deps.storage.createDownloadUrl({
               key: photo.previewKey,
-              expiresInSeconds: PREVIEW_TTL_SECONDS,
+              expiresInSeconds: ttl,
             })
           : null;
         return {

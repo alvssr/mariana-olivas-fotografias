@@ -1,3 +1,4 @@
+import type { OrderStatusOverride } from "@/domain/entities/order";
 import type { SiteImageFraming } from "@/domain/entities/site-content";
 import {
   bigint,
@@ -135,6 +136,7 @@ export const galleryPhotos = pgTable(
     mediaType: text("media_type").notNull().default("PHOTO"),
     originalKey: text("original_key").notNull(),
     previewKey: text("preview_key"),
+    uploadExpiresAt: timestamp("upload_expires_at", { withTimezone: true, mode: "date" }),
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     selected: boolean("selected").notNull().default(false),
@@ -158,6 +160,7 @@ export const galleryMediaCleanup = pgTable(
   {
     galleryId: text("gallery_id").notNull(),
     objectKey: text("object_key").notNull(),
+    notBefore: timestamp("not_before", { withTimezone: true, mode: "date" }),
   },
   (table) => [primaryKey({ columns: [table.galleryId, table.objectKey] })],
 );
@@ -184,6 +187,9 @@ export const orders = pgTable(
       mode: "date",
     }),
     disputedAt: timestamp("disputed_at", { withTimezone: true, mode: "date" }),
+    refundedAt: timestamp("refunded_at", { withTimezone: true, mode: "date" }),
+    discountCents: bigint("discount_cents", { mode: "number" }),
+    statusOverride: jsonb("status_override").$type<OrderStatusOverride>(),
   },
   (table) => [
     index("orders_client_email_idx").on(table.clientEmail),

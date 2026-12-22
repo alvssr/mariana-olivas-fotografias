@@ -1,12 +1,14 @@
 import {
   processPhotoDerivativesInputSchema,
   processPhotoDerivativesOutputSchema,
+  type ProcessPhotoDerivativesInput,
   type ProcessPhotoDerivativesOutput,
 } from "@/application/dtos/admin";
 import { InvalidUploadError, NotFoundError } from "@/application/errors/application-error";
 import { MAX_PHOTOS_PER_UPLOAD_BATCH } from "@/application/shared/photo-upload-limits";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { WatermarkPort } from "@/application/ports/watermark.port";
@@ -14,9 +16,10 @@ import type { WatermarkPort } from "@/application/ports/watermark.port";
 const DEFAULT_WATERMARK = "Mariana Olivas Fotografias";
 
 export interface ProcessPhotoDerivativesDeps {
-  galleries: GalleryRepository;
+  unitOfWork: UnitOfWorkPort;
   watermark: WatermarkPort;
   logger: LoggerPort;
+  now?: () => Date;
 }
 
 export class ProcessPhotoDerivativesUseCase {
@@ -24,15 +27,19 @@ export class ProcessPhotoDerivativesUseCase {
 
   async execute(rawInput: unknown): Promise<ProcessPhotoDerivativesOutput> {
     const input = processPhotoDerivativesInputSchema.parse(rawInput);
+    return this.deps.unitOfWork.run(({ galleries }) => this.process(input, galleries));
+  }
 
-    const gallery = await this.deps.galleries.findById(input.galleryId);
+  private async process(input: ProcessPhotoDerivativesInput, galleries: GalleryRepository): Promise<ProcessPhotoDerivativesOutput> {
+    const gallery = await galleries.findById(input.galleryId, "for-purchase");
     if (!gallery) {
       throw new NotFoundError("Galeria");
     }
+    gallery.assertNotExpired(this.deps.now?.());
 
     const photos = input.photoIds
-      ? await this.deps.galleries.findPhotosByGalleryId(gallery.id, input.photoIds)
-      : (await this.deps.galleries.listPhotos(gallery.id, {
+      ? await galleries.findPhotosByGalleryId(gallery.id, input.photoIds)
+      : (await galleries.listPhotos(gallery.id, {
           limit: MAX_PHOTOS_PER_UPLOAD_BATCH + 1,
         })).items;
     if (input.photoIds && photos.length !== input.photoIds.length) {
@@ -73,7 +80,7 @@ export class ProcessPhotoDerivativesUseCase {
     }
 
     if (updated.length > 0) {
-      await this.deps.galleries.savePhotos(updated);
+      await galleries.savePhotos(updated);
     }
 
     this.deps.logger.info(

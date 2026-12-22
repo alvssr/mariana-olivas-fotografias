@@ -64,7 +64,14 @@ export class UnlockGalleryByPinUseCase {
     if (!gallery) {
       throw new NotFoundError("Galeria");
     }
-    gallery.assertNotExpired(this.deps.now?.());
+    const now = this.deps.now?.() ?? new Date();
+    if (gallery.isExpired(now)) {
+      const closedAt = gallery.expiresAt;
+      if (!gallery.isPrivate || !closedAt ||
+          !(await this.deps.galleries.listPhotos(gallery.id, { limit: 1, delivery: { closedAt, now } })).items.length) {
+        gallery.assertNotExpired(now);
+      }
+    }
 
     const rateKey = `gallery-pin:${input.galleryId}:${input.clientKey}`;
     const limit = await this.deps.rateLimiter.consume({
@@ -94,6 +101,7 @@ export class UnlockGalleryByPinUseCase {
         "gallery.pin.invalid",
         sanitizeLogContext({ galleryId: input.galleryId }),
       );
+      gallery.assertNotExpired(now);
       throw new AccessDeniedError("PIN inválido.");
     }
 

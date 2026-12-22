@@ -6,6 +6,7 @@ import {
   ValidationError,
 } from "../errors/domain-error";
 import { Money } from "../value-objects/money";
+import { priceAlbum } from "../services/album-pricing";
 import {
   requireIntegerAtLeast,
   requireNonEmptyString,
@@ -43,7 +44,7 @@ const GALLERY_TRANSITIONS: Record<GalleryStatus, readonly GalleryStatus[]> = {
   [GalleryStatus.READY]: [GalleryStatus.DELIVERED, GalleryStatus.ARCHIVED],
   [GalleryStatus.DELIVERED]: [GalleryStatus.ARCHIVED, GalleryStatus.EXPIRED],
   [GalleryStatus.ARCHIVED]: [],
-  [GalleryStatus.EXPIRED]: [],
+  [GalleryStatus.EXPIRED]: [GalleryStatus.ARCHIVED],
 };
 
 export interface GalleryDetailsUpdate {
@@ -59,6 +60,7 @@ export interface GalleryDetailsUpdate {
   /** Compatibilidade com reconstituição e callers antigos. */
   extraPhotoUnitPrice?: Money;
   coverPhotoId?: string | null;
+  expiresAt?: Date | null;
 }
 
 export class Gallery {
@@ -74,7 +76,7 @@ export class Gallery {
   private videoPriceValue: Money;
   private coverPhotoIdValue: string | null;
   private readonly createdAtValue: Date;
-  private readonly expiresAtValue: Date | null;
+  private expiresAtValue: Date | null;
   private deliveredAtValue: Date | null;
   private statusValue: GalleryStatus;
 
@@ -137,6 +139,11 @@ export class Gallery {
 
   /** Edita metadados e configurações preservando status e histórico. */
   updateDetails(changes: GalleryDetailsUpdate): void {
+    if (this.statusValue === GalleryStatus.ARCHIVED) {
+      throw new ValidationError("Álbum arquivado não pode ser alterado.");
+    }
+    const nextExpiresAt = changes.expiresAt === undefined ? this.expiresAtValue
+      : changes.expiresAt && requireValidDate(changes.expiresAt, "Data de expiração");
     const nextTitle = requireNonEmptyString(
       changes.title ?? this.titleValue,
       "Título da galeria",
@@ -194,6 +201,7 @@ export class Gallery {
     this.videoPriceValue = nextVideoPrice;
     this.coverPhotoIdValue = nextCoverPhotoId;
     this.pinHashValue = nextPinHash;
+    this.expiresAtValue = nextExpiresAt;
   }
 
   get id(): string {
@@ -254,20 +262,22 @@ export class Gallery {
   }
 
   publicPhotoUnitPrice(quantity: number): Money {
-    const count = requireIntegerAtLeast(quantity, 0, "Quantidade de fotos");
-    if (
-      this.typeValue !== GalleryType.PUBLIC_EVENT ||
-      this.discountPercentValue === 0 ||
-      this.discountMinQuantityValue === 0 ||
-      count < this.discountMinQuantityValue
-    ) {
-      return this.photoPriceValue;
-    }
-    const cents = this.photoPriceValue.toCents();
-    const discounted = Math.round(cents * (100 - this.discountPercentValue) / 100);
-    return Money.fromCents(cents === 0 ? 0 : Math.max(1, discounted));
+    return this.typeValue === GalleryType.PUBLIC_EVENT
+      ? Money.fromCents(this.priceSelection(quantity).photoUnitPriceCents)
+      : this.photoPriceValue;
   }
 
+  /** Precifica somente a parcela cobrada da seleção. */
+  priceSelection(photoCount: number, videoCount = 0) {
+    return priceAlbum({
+      photoCount: requireIntegerAtLeast(photoCount, 0, "Quantidade de fotos"),
+      videoCount,
+      photoPriceCents: this.photoPrice.toCents(),
+      videoPriceCents: this.videoPrice.toCents(),
+      discountMinQuantity: this.discountMinQuantity,
+      discountPercent: this.discountPercent,
+    });
+  }
 
   get createdAt(): Date {
     return new Date(this.createdAtValue.getTime());
@@ -292,12 +302,18 @@ export class Gallery {
   }
 
   isExpired(at: Date = new Date()): boolean {
-    return this.statusValue === GalleryStatus.EXPIRED ||
+    return this.statusValue === GalleryStatus.EXPIRED || this.statusValue === GalleryStatus.ARCHIVED ||
       (this.expiresAtValue !== null && at.getTime() >= this.expiresAtValue.getTime());
   }
 
   assertNotExpired(at?: Date): void {
     if (this.isExpired(at)) throw new GalleryExpiredError();
+  }
+
+  /** Limita uma autorização temporária à janela pública do álbum. */
+  availableSeconds(at: Date): number {
+    if (this.isExpired(at)) return 0;
+    return this.expiresAtValue ? Math.floor((this.expiresAtValue.getTime() - at.getTime()) / 1000) : Infinity;
   }
 
   private assertTransition(to: GalleryStatus): void {

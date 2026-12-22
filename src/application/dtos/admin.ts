@@ -54,6 +54,7 @@ export const statementEntrySchema = z.object({
   origin: z.enum(OrderType).nullable(),
   method: z.enum(PaymentMethod),
   status: z.enum(TransactionStatus),
+  canOverrideStatus: z.boolean(),
   amountCents: z.number().int(),
   amountFormatted: z.string(),
 });
@@ -224,6 +225,7 @@ export const createGalleryInputSchema = z
     /** Alias recebido por clientes antigos do painel. */
     extraPhotoUnitPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
     pin: newPinSchema.optional(),
+    expiresAt: dateInputSchema.nullable().optional(),
   })
   .refine(
     (value) => value.type !== GalleryType.PRIVATE || Boolean(value.pin),
@@ -259,6 +261,7 @@ export const createGalleryOutputSchema = z.object({
   /** Alias legada para o preço por foto. */
   extraPhotoUnitPriceCents: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullable().optional(),
 });
 
 export type CreateGalleryOutput = z.infer<typeof createGalleryOutputSchema>;
@@ -277,6 +280,7 @@ export const updateGalleryInputSchema = z
     /** Alias recebido por clientes antigos do painel. */
     extraPhotoUnitPriceCents: z.coerce.number().int().min(0).max(100_000_000).optional(),
     coverPhotoId: idSchema.nullable().optional(),
+    expiresAt: dateInputSchema.nullable().optional(),
     pin: z.preprocess((value) => value === "" ? undefined : value, newPinSchema.optional()),
   })
   .refine(
@@ -291,6 +295,7 @@ export const updateGalleryInputSchema = z
       value.coverPhotoId !== undefined ||
       value.extraPhotoUnitPriceCents !== undefined ||
       value.discountPercent !== undefined ||
+      value.expiresAt !== undefined ||
       value.pin !== undefined,
     { message: "Informe ao menos um campo para atualizar." },
   );
@@ -318,6 +323,7 @@ export const adminGallerySummarySchema = z.object({
   photoCount: z.number().int().nonnegative(),
   videoCount: z.number().int().nonnegative().default(0),
   createdAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullable().optional(),
 });
 
 export type AdminGallerySummary = z.infer<typeof adminGallerySummarySchema>;
@@ -370,12 +376,17 @@ export const deleteGalleryMediaOutputSchema = z.object({
 export type DeleteGalleryMediaInput = z.infer<typeof deleteGalleryMediaInputSchema>;
 export type DeleteGalleryMediaOutput = z.infer<typeof deleteGalleryMediaOutputSchema>;
 
-export const deleteGalleryInputSchema = z.object({ galleryId: idSchema });
+export const deleteGalleryInputSchema = z.object({
+  galleryId: idSchema,
+  confirmedOrderCount: z.number().int().nonnegative().optional(),
+});
 
 export const deleteGalleryOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   removedPhotoCount: z.number().int().nonnegative(),
+  retainedPhotoCount: z.number().int().nonnegative(),
+  linkedOrderCount: z.number().int().nonnegative(),
 });
 
 export type DeleteGalleryInput = z.infer<typeof deleteGalleryInputSchema>;

@@ -161,7 +161,7 @@ it("persiste a capa após criar o álbum, limpa a fila e mantém um único formu
     expect(revoke).toHaveBeenCalledWith("blob:test");
     expect(view.container.textContent).toContain("Fila de envio (0)");
     expect(view.container.querySelectorAll("form")).toHaveLength(1);
-    expect(findButton(view.container, "Publicar alterações")).toBeDefined();
+    expect(findButton(view.container, "Publicar galeria")).toBeDefined();
 
     const back = findButton(view.container, "Voltar para criação");
     await act(async () => back!.click());
@@ -255,7 +255,7 @@ describe("seleção manual de álbum e modo de edição", () => {
       expect(view.container.querySelector("#gallery-config-form")).not.toBeNull();
       expect(view.container.querySelector("form h3")?.textContent).toBe("Editar álbum");
       expect(view.container.querySelector<HTMLInputElement>('input[name="gallery-title"]')?.value).toBe("Festa");
-      expect(findButton(view.container, "Publicar alterações")).toBeDefined();
+      expect(findButton(view.container, "Publicar galeria")).toBeDefined();
       expect(findButton(view.container, "Voltar para criação")).toBeDefined();
 
       await act(async () => findButtonContaining(view.container, "Casamento")!.click());
@@ -277,14 +277,17 @@ describe("seleção manual de álbum e modo de edição", () => {
 describe("exclusão segura de álbum", () => {
   it.each([publishedPrivateGallery, publicGallery])("exige confirmação para excluir álbum $type e remove o card selecionado", async (album) => {
     const ensaio = { ...publishedPrivateGallery, id: "ensaio", title: "Ensaio" };
-    const deletes: Array<{ url: string; method?: string }> = [];
+    const deletes: unknown[] = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/galleries") {
         return Response.json({ items: [album, ensaio] });
       }
       if (url === "/api/admin/galleries/album" && init?.method === "DELETE") {
-        deletes.push({ url, method: init.method });
+        deletes.push(JSON.parse(String(init.body)));
         return Response.json({ id: "album", title: album.title, removedPhotoCount: 0 });
+      }
+      if (url === "/api/admin/galleries/album") {
+        return Response.json({ id: "album", title: album.title, linkedOrderCount: 2, removedPhotoCount: 3, retainedPhotoCount: 1 });
       }
       if (url.endsWith("/media")) {
         const galleryId = url.includes("ensaio") ? "ensaio" : "album";
@@ -297,7 +300,8 @@ describe("exclusão segura de álbum", () => {
     try {
       await act(async () => findButton(view.container, "Excluir álbum")!.click());
       let dialog = view.container.querySelector('[role="dialog"]')!;
-      expect(dialog.textContent).toContain("Tem certeza");
+      expect(dialog.textContent).toContain("2 pedido(s) vinculado(s)");
+      expect(dialog.textContent).toContain("1 protegidas");
       expect(dialog.textContent).toContain(album.title);
       expect(deletes).toHaveLength(0);
 
@@ -308,15 +312,15 @@ describe("exclusão segura de álbum", () => {
 
       await act(async () => findButton(view.container, "Excluir álbum")!.click());
       dialog = view.container.querySelector('[role="dialog"]')!;
-      await act(async () => findButton(dialog, "Confirmar")!.click());
+      await act(async () => findButton(dialog, "Excluir e arquivar")!.click());
       await flush();
 
-      expect(deletes).toEqual([{ url: "/api/admin/galleries/album", method: "DELETE" }]);
+      expect(deletes).toEqual([{ confirmedOrderCount: 2 }]);
       const albumCards = Array.from(view.container.querySelectorAll("button[aria-pressed]"));
       expect(albumCards).toHaveLength(1);
       expect(albumCards[0]?.textContent).toContain("Ensaio");
       expect(view.container.querySelector("h3")?.textContent).toBe("Ensaio");
-      expect(view.container.textContent).toContain(`Álbum "${album.title}" excluído.`);
+      expect(view.container.textContent).toContain(`Álbum "${album.title}" arquivado.`);
     } finally {
       await view.unmount();
     }
@@ -383,18 +387,142 @@ describe("barra superior de mídias do álbum", () => {
     }
   });
 
-  it("abre o Pré-visualizar em nova aba apontando para a visão do cliente", async () => {
-    const view = await mountPublishedGallery();
-    try {
-      const preview = Array.from(view.container.querySelectorAll("a")).find(anchor => anchor.textContent === "Pré-visualizar")!;
-      expect(preview).toBeDefined();
-      expect(preview.getAttribute("href")).toBe("/galeria/album");
-      expect(preview.getAttribute("target")).toBe("_blank");
-      expect(preview.getAttribute("rel")).toBe("noopener noreferrer");
-    } finally {
-      await view.unmount();
+});
+
+it("publica o evento diretamente no status de compra e copia o link do álbum", async () => {
+  const publish = vi.fn();
+  const clipboard = vi.fn(async () => {});
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: clipboard } }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/admin/galleries") return Response.json({ items: [publicGallery] });
+    if (url.endsWith("/media")) return Response.json({ galleryId: "album", items: [] });
+    if (url.endsWith("/status")) {
+      publish(JSON.parse(String(init?.body)));
+      return Response.json({ id: "album", status: "DELIVERED" });
     }
+    throw new Error("Requisição inesperada: " + url);
+  }));
+  const view = await mountGallery();
+  try {
+    expect(findButton(view.container, "Gerar link")?.disabled).toBe(true);
+    await act(async () => findButton(view.container, "Publicar galeria")!.click());
+    expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(publish).toHaveBeenCalledExactlyOnceWith({ status: "DELIVERED" });
+    await act(async () => findButton(view.container, "Gerar link")!.click());
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(`${location.origin}/galeria?album=album`);
+    expect(view.container.textContent).toContain("Link copiado");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("regenera e salva somente o PIN antes de liberar a mensagem privada", async () => {
+  const patch = vi.fn();
+  const showModal = vi.fn();
+  const originalShowModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = showModal;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/admin/galleries") return Response.json({ items: [publishedPrivateGallery] });
+    if (url.endsWith("/media")) return Response.json({ galleryId: "album", items: [] });
+    if (url.endsWith("/album") && init?.method === "PATCH") {
+      patch(JSON.parse(String(init.body)));
+      return Response.json(publishedPrivateGallery);
+    }
+    throw new Error("Requisição inesperada: " + url);
+  }));
+  const view = await mountGallery();
+  try {
+    await act(async () => findButton(view.container, "Gerar link")!.click());
+    const dialog = view.container.querySelector("dialog")!;
+    expect(showModal).toHaveBeenCalled();
+    const pin = dialog.querySelector<HTMLInputElement>('[name="gallery-share-pin"]')!;
+    const originalPin = pin.value;
+    await act(async () => findButton(dialog, "Regenerar PIN")!.click());
+    expect(pin.value).not.toBe(originalPin);
+    expect(patch).not.toHaveBeenCalled();
+    expect(dialog.querySelector("a")).toBeNull();
+    await act(async () => {
+      setInputValue(dialog.querySelector<HTMLInputElement>('[name="gallery-client-name"]')!, "Ana");
+      setInputValue(dialog.querySelector<HTMLInputElement>('[name="gallery-client-phone"]')!, "41987654321");
+    });
+    await act(async () => findButton(dialog, "Salvar PIN")!.click());
+    expect(patch).toHaveBeenCalledExactlyOnceWith({ pin: pin.value });
+    const whatsapp = new URL(dialog.querySelector("a")!.href);
+    expect(whatsapp.searchParams.get("text")).toContain(`${location.origin}/galeria/album`);
+    expect(whatsapp.searchParams.get("text")).not.toContain(pin.value);
+    expect(findButton(dialog, "Copiar mensagem")).toBeDefined();
+    expect(findButton(dialog, "Copiar PIN")).toBeDefined();
+  } finally {
+    HTMLDialogElement.prototype.showModal = originalShowModal;
+    await view.unmount();
+  }
+});
+
+it("fecha a confirmação durante o envio, atualiza o progresso e tenta novamente só a falha", async () => {
+  const tickets = Promise.withResolvers<Response>();
+  const put = Promise.withResolvers<Response>();
+  const derivatives = Promise.withResolvers<Response>();
+  const process = vi.fn<(body: string) => Promise<Response>>()
+    .mockReturnValueOnce(derivatives.promise)
+    .mockResolvedValueOnce(Response.json({ processed: 1, skipped: 0, failed: [] }));
+  const send = vi.fn((url: string) => url === "/put/1" ? put.promise : new Response());
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 100, height: 100, close() {} }));
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:test"; }
+    static revokeObjectURL() {}
   });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/admin/galleries") return Response.json({ items: [publicGallery] });
+    if (url.endsWith("/album")) return Response.json(publicGallery);
+    if (url.endsWith("/media")) return Response.json({ galleryId: "album", items: [] });
+    if (url.endsWith("/uploads")) return tickets.promise;
+    if (url.startsWith("/put/")) return send(url);
+    if (url.endsWith("/derivatives")) return process(String(init?.body));
+    throw new Error("Requisição inesperada: " + url);
+  }));
+  const view = await mountGallery();
+  const { container } = view;
+  const progress = () => container.querySelector<HTMLProgressElement>('[role="progressbar"]')!;
+  try {
+    await act(async () => findButton(container, "Editar")!.click());
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", {
+      value: ["a.jpg", "b.jpg"].map((name) => new File(["photo"], name, { type: "image/jpeg" })),
+    });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(progress().getAttribute("aria-valuetext")).toContain("0/2 concluídas · 0%");
+    await act(async () => findButton(container, "Salvar configurações")!.click());
+    const dialog = container.querySelector('[role="dialog"]')!;
+    await act(async () => findButton(dialog, "Confirmar")!.click());
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(progress().getAttribute("aria-valuetext")).toContain("Preparando arquivos");
+    await act(async () => tickets.resolve(Response.json({
+      uploads: [{ photoId: "p1", uploadUrl: "/put/1" }, { photoId: "p2", uploadUrl: "/put/2" }],
+    })));
+    expect(progress().getAttribute("aria-valuetext")).toContain("Enviando arquivos");
+    expect(findButton(container, "Tentar novamente")).toBeUndefined();
+
+    await act(async () => put.resolve(new Response()));
+    expect(progress().getAttribute("aria-valuetext")).toContain("Processando prévias");
+    await act(async () => derivatives.resolve(Response.json({
+      processed: 1,
+      skipped: 0,
+      failed: [{ photoId: "p2", reason: "Falha na prévia" }],
+    })));
+    expect(progress().getAttribute("aria-valuetext")).toBe("1/2 concluídas · 50% · 1 arquivo(s) com falha");
+    const retry = findButton(container, "Tentar novamente")!;
+    expect(retry.parentElement?.textContent).toContain("b.jpg");
+    await act(async () => retry.click());
+    expect(progress().getAttribute("aria-valuetext")).toBe("2/2 concluídas · 100% · Envio concluído");
+    expect(process.mock.calls.map(([body]) => JSON.parse(body))).toEqual([
+      expect.objectContaining({ photoIds: ["p1", "p2"] }),
+      expect.objectContaining({ photoIds: ["p2"] }),
+    ]);
+    expect(send.mock.calls).toEqual([["/put/1"], ["/put/2"]]);
+    expect(findButton(container, "Tentar novamente")).toBeUndefined();
+  } finally {
+    await view.unmount();
+  }
 });
 
 describe("paginação de mídias do álbum", () => {

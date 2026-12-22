@@ -6,9 +6,10 @@ import type { StoragePort } from "@/application/ports/storage.port";
 export async function cleanupDeletedGalleryMedia(
   deps: { galleries: GalleryRepository; storage: StoragePort; logger: LoggerPort },
   galleryId: string,
-): Promise<void> {
+  now?: Date,
+): Promise<number> {
   try {
-    const keys = await deps.galleries.listPendingMediaCleanup(galleryId);
+    const keys = await deps.galleries.listPendingMediaCleanup(galleryId, now);
     const batchSize = 10;
     let failures = 0;
     for (let start = 0; start < keys.length; start += batchSize) {
@@ -26,7 +27,9 @@ export async function cleanupDeletedGalleryMedia(
     if (failures) {
       deps.logger.warn("admin.gallery-media.cleanup-pending", sanitizeLogContext({ galleryId, failures }));
     }
+    return failures;
   } catch {
     deps.logger.warn("admin.gallery-media.cleanup-pending", sanitizeLogContext({ galleryId }));
+    return 1;
   }
 }

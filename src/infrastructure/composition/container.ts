@@ -8,6 +8,7 @@ import type { GalleryRepository } from "@/application/ports/gallery.repository";
 import type { HasherPort } from "@/application/ports/hasher.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import type { OrderRepository } from "@/application/ports/order.repository";
+import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { PaymentWebhookMapperPort } from "@/application/ports/payment-webhook-mapper.port";
 import type { PortfolioCollectionRepository } from "@/application/ports/portfolio-collection.repository";
@@ -57,6 +58,7 @@ export interface AppContainer {
   proposals: ProposalRepository;
   galleries: GalleryRepository;
   orders: OrderRepository;
+  sendOrderRecoveryMail?: SendOrderRecoveryMail;
   transactions: TransactionRepository;
   webhookEvents: WebhookEventRepository;
   portfolio: PortfolioRepository;
@@ -94,6 +96,7 @@ export function createContainer(env: Env): AppContainer {
   const adminSessions = new DrizzleAdminSessionRepository(db);
   let rateLimiter: RedisRateLimiter | undefined;
   const storage = new R2StorageAdapter(env);
+  const { RESEND_API_KEY: emailApiKey, ORDER_EMAIL_FROM: emailFrom } = env;
 
   return {
     quoteRequests: new DrizzleQuoteRequestRepository(db, logger),
@@ -101,6 +104,28 @@ export function createContainer(env: Env): AppContainer {
     proposals: new DrizzleProposalRepository(db),
     galleries: new DrizzleGalleryRepository(db),
     orders: new DrizzleOrderRepository(db),
+    sendOrderRecoveryMail: emailApiKey && emailFrom ? async ({ email, downloadToken, orderId, resend, delivery }) => {
+      const url = new URL("/galeria", env.APP_URL);
+      url.hash = new URLSearchParams({ pedido: downloadToken }).toString();
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        signal: AbortSignal.timeout(5_000),
+        headers: {
+          Authorization: `Bearer ${emailApiKey}`,
+          "Content-Type": "application/json",
+          ...(!resend ? { "Idempotency-Key": `order-recovery/${orderId}` } : {}),
+        },
+        body: JSON.stringify({
+          from: `Mariana Olivas Fotografias <${emailFrom}>`,
+          to: [email],
+          subject: delivery ? "Entrega do seu pedido — Mariana Olivas Fotografias" : "Acompanhe seu pedido — Mariana Olivas Fotografias",
+          text: delivery
+            ? `Acesse suas mídias em até 7 dias: ${url}\nÁlbuns privados continuam exigindo o PIN do estúdio.`
+            : `Acompanhe o pagamento e acesse suas mídias: ${url}\nOs arquivos são liberados após a confirmação. Álbuns privados continuam exigindo o PIN do estúdio.`,
+        }),
+      });
+      if (!response.ok) throw new Error("Não foi possível enviar o e-mail do pedido.");
+    } : undefined,
     transactions: new DrizzleTransactionRepository(db),
     webhookEvents: new DrizzleWebhookEventRepository(db),
     portfolio: new DrizzlePortfolioRepository(db),

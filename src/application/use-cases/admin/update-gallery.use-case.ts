@@ -63,6 +63,7 @@ export class UpdateGalleryUseCase {
           ? Money.fromCents(input.videoPriceCents)
           : undefined,
       coverPhotoId: input.coverPhotoId,
+      expiresAt: input.expiresAt,
     });
     await this.deps.galleries.save(gallery);
 
@@ -89,6 +90,7 @@ export class UpdateGalleryUseCase {
       coverPhotoId: gallery.coverPhotoId,
       extraPhotoUnitPriceCents: gallery.photoPrice.toCents(),
       createdAt: gallery.createdAt.toISOString(),
+      expiresAt: gallery.expiresAt?.toISOString() ?? null,
     });
   }
 }

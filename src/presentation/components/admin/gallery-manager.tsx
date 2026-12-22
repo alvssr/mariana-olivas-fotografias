@@ -1,16 +1,23 @@
 "use client";
 
+import { useState } from "react";
+import { GalleryType } from "@/domain/enums/gallery-type";
 import { Alert } from "../ui/alert";
-import { Button, ButtonLink } from "../ui/button";
+import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { GalleryAlbumList } from "./gallery-album-list";
 import { GalleryConfigPanel } from "./gallery-config-panel";
-import { clientPreviewHref } from "./gallery-manager-helpers";
+import { AdminHttpError, HTTP_UNAUTHORIZED } from "./admin-http";
+import { updateAdminGallery } from "./gallery-manager-api";
+import { gallerySharePath } from "./gallery-manager-helpers";
+import { GalleryShareDialog } from "./gallery-share-dialog";
 import { GalleryUploadSection } from "./gallery-upload-section";
 import { useGalleryManager } from "./use-gallery-manager";
 
 /** Composição do painel administrativo de Galerias & Portfólio. */
 export function GalleryManager() {
+  const [shareTarget, setShareTarget] = useState<{ id: string; link: string } | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<{ id: string; text: string } | null>(null);
   const {
     galleries,
     selected,
@@ -35,10 +42,10 @@ export function GalleryManager() {
     mediaSelection,
     queue,
     localSelection,
-    pendingCount,
-    doneCount,
+    progress,
     queueAllSelected,
-    canPreview,
+    canShare,
+    canPublish,
     confirmation,
     setActiveTab,
     setCover,
@@ -53,12 +60,42 @@ export function GalleryManager() {
     startCreating,
     saveGallery,
     confirmDeleteGallery,
-    changeSelectedGalleryStatus,
+    publishSelectedGallery,
+    handleUnauthorized,
     deleteMedia,
     addFiles,
     confirmRemoveLocal,
     retryQueueItem,
   } = useGalleryManager();
+
+  async function shareSelectedGallery() {
+    if (!selected || !canShare) return;
+    const link = new URL(gallerySharePath(selected), window.location.origin).href;
+    setShareFeedback(null);
+    if (selected.type === GalleryType.PRIVATE) {
+      setShareTarget({ id: selected.id, link });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setShareFeedback({ id: selected.id, text: "Link copiado" });
+    } catch {
+      setShareFeedback({ id: selected.id, text: `Copie o link: ${link}` });
+    }
+  }
+
+  async function saveSharePin(pin: string) {
+    if (!shareTarget) return;
+    try {
+      const updated = await updateAdminGallery(shareTarget.id, { pin });
+      if (!updated.isPrivate) throw new Error("O álbum não é mais privado.");
+    } catch (cause) {
+      if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
+        handleUnauthorized();
+      }
+      throw cause;
+    }
+  }
 
   return (
     <div className="flex min-h-full flex-col">
@@ -76,28 +113,15 @@ export function GalleryManager() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canPreview && selected ? (
-              <ButtonLink
-                variant="secondary"
-                size="sm"
-                href={clientPreviewHref(selected)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-11"
-              >
-                Pré-visualizar
-              </ButtonLink>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="min-h-11"
-                disabled
-                title="Disponível após publicar o álbum"
-              >
-                Pré-visualizar
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-11"
+              disabled={busy || !canShare}
+              onClick={() => void shareSelectedGallery()}
+            >
+              Gerar link
+            </Button>
             <Button
               type="button"
               variant="secondary"
@@ -108,21 +132,38 @@ export function GalleryManager() {
             >
               {mode === "editing" ? "Voltar para criação" : "+ Nova galeria"}
             </Button>
-            <Button
-              type="submit"
-              form="gallery-config-form"
-              size="sm"
-              className="min-h-11"
-              loading={savingGallery}
-              disabled={busy || mode === "idle"}
-            >
-              {mode === "editing" ? "Publicar alterações" : "Salvar"}
-            </Button>
+            {canPublish ? (
+              <Button
+                size="sm"
+                className="min-h-11"
+                loading={updatingStatus}
+                disabled={busy || queue.length > 0}
+                onClick={() => void publishSelectedGallery()}
+              >
+                Publicar galeria
+              </Button>
+            ) : mode === "creating" ? (
+              <Button
+                type="submit"
+                form="gallery-config-form"
+                size="sm"
+                className="min-h-11"
+                loading={savingGallery}
+                disabled={busy}
+              >
+                Salvar
+              </Button>
+            ) : null}
           </div>
         </div>
       </header>
 
       <div className="mx-auto w-full max-w-[1320px] p-5 md:p-8">
+        {shareFeedback && shareFeedback.id === selectedId && (
+          <p role="status" className="mb-4 break-all font-body text-body-sm text-primary">
+            {shareFeedback.text}
+          </p>
+        )}
         {error ? (
           <div className="mb-4">
             <Alert tone="error">{error}</Alert>
@@ -174,8 +215,7 @@ export function GalleryManager() {
               localSelection,
               setLocalSelection,
               queueAllSelected,
-              pendingCount,
-              doneCount,
+              progress,
               cover,
               setCover,
               busy,
@@ -192,15 +232,20 @@ export function GalleryManager() {
             form={form}
             setForm={setForm}
             savingGallery={savingGallery}
-            updatingStatus={updatingStatus}
             onEdit={edit}
             onDelete={confirmDeleteGallery}
-            onChangeStatus={changeSelectedGalleryStatus}
             onSave={saveGallery}
           />
         </div>
       </div>
 
+      {shareTarget && (
+        <GalleryShareDialog
+          link={shareTarget.link}
+          onSavePin={saveSharePin}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
       <ConfirmDialog
         open={confirmation.request !== null}
         title={confirmation.request?.title ?? ""}

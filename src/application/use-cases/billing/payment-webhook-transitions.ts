@@ -8,6 +8,17 @@ import type { PaymentWebhookInput } from "@/application/dtos/billing";
 import { PhotoReservationConflictError, UnsupportedWebhookEventError } from "@/application/errors/application-error";
 import type { UnitOfWorkContext } from "@/application/ports/unit-of-work.port";
 
+/** Pedidos com cobrança pendente podem ser conciliados manualmente. */
+export function canOverrideOrderStatus(
+  orderStatus: OrderStatus | null,
+  transactionStatus: TransactionStatus,
+): boolean {
+  return (
+    (orderStatus === OrderStatus.PENDING || orderStatus === OrderStatus.AWAITING_PAYMENT) &&
+    (transactionStatus === TransactionStatus.PENDING || transactionStatus === TransactionStatus.AUTHORIZED)
+  );
+}
+
 /** Confirma o pagamento na transação e no pedido, respeitando a máquina de estados. */
 export function applyConfirmedPayment(
   transaction: Transaction,
@@ -52,7 +63,7 @@ async function applyRefundedPayment(
   tx: UnitOfWorkContext,
   transaction: Transaction,
   order: Order,
-  input: PaymentWebhookInput,
+  input: Pick<PaymentWebhookInput, "paymentMethod" | "occurredAt">,
 ): Promise<void> {
   // A confirmação pode chegar depois do estorno pelo envio não sequencial.
   if (order.status !== OrderStatus.REFUNDED && !order.isPaid) {
@@ -70,16 +81,16 @@ async function applyRefundedPayment(
     order.status === OrderStatus.PAID ||
     order.status === OrderStatus.DELIVERED
   ) {
-    order.refund();
+    order.refund(input.occurredAt);
   }
-  if (order.type !== OrderType.ALBUM) {
+  if (order.type !== OrderType.ALBUM || order.isAlbumCart) {
     await tx.galleries.releaseOrderPhotos(order.id);
   }
 }
 
 /**
- * Aplica a transição financeira do evento ao pedido/transação. Confirmação de
- * pedido já estornado é ignorada para impedir reativação por evento atrasado.
+ * Aplica a transição financeira compartilhada pela conciliação e pelo webhook.
+ * Retorna `false` quando o evento não deve reaplicar efeitos financeiros.
  * A confirmação direta usa o instante de processamento (`processedAt`); o
  * estorno usa `occurredAt` apenas ao confirmar implicitamente um pedido pendente.
  */
@@ -87,41 +98,43 @@ export async function applyPaymentWebhookEvent(
   tx: UnitOfWorkContext,
   transaction: Transaction,
   order: Order,
-  input: PaymentWebhookInput,
+  input: Pick<PaymentWebhookInput, "eventType" | "paymentMethod" | "occurredAt">,
   processedAt: Date,
-): Promise<void> {
+): Promise<boolean> {
+  const audit = order.statusOverride;
+  if (audit && (audit.status === OrderStatus.CANCELLED || audit.transactionId !== transaction.id)) {
+    return false;
+  }
   if (input.eventType === "PAYMENT_CONFIRMED") {
-    if (order.status !== OrderStatus.REFUNDED) {
-      applyConfirmedPayment(
-        transaction,
-        order,
-        input.paymentMethod,
-        processedAt,
-      );
-      if (
-        order.type !== OrderType.ALBUM &&
-        !(await tx.galleries.confirmPhotoPurchase(
-          order.galleryId,
-          order.photoIds,
-          order.id,
-        ))
-      ) {
-        throw new PhotoReservationConflictError();
-      }
+    if (
+      order.status === OrderStatus.REFUNDED ||
+      (order.isPaid && transaction.status === TransactionStatus.PAID)
+    ) {
+      return false;
     }
-    return;
+    applyConfirmedPayment(transaction, order, input.paymentMethod, processedAt);
+    if (
+      (order.type !== OrderType.ALBUM || order.isAlbumCart) &&
+      !(await tx.galleries.confirmPhotoPurchase(order.galleryId, order.photoIds, order.id))
+    ) {
+      throw new PhotoReservationConflictError();
+    }
+    return true;
   }
   if (input.eventType === "PAYMENT_FAILED") {
     applyFailedPayment(transaction, order);
-    return;
+    return true;
   }
   if (input.eventType === "PAYMENT_REFUNDED") {
+    if (order.status === OrderStatus.REFUNDED && transaction.status === TransactionStatus.REFUNDED) {
+      return false;
+    }
     await applyRefundedPayment(tx, transaction, order, input);
-    return;
+    return true;
   }
   if (input.eventType === "PAYMENT_CHARGEBACK_REQUESTED") {
     order.markDisputed(processedAt);
-    return;
+    return true;
   }
   throw new UnsupportedWebhookEventError(input.eventType);
 }

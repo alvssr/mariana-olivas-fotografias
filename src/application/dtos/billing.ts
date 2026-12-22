@@ -27,6 +27,13 @@ export const paymentWebhookInputSchema = z.object({
 
 export type PaymentWebhookInput = z.infer<typeof paymentWebhookInputSchema>;
 
+export const orderStatusOverrideInputSchema = z.object({
+  orderId: idSchema,
+  transactionId: idSchema,
+  status: z.enum([OrderStatus.PAID, OrderStatus.REFUNDED, OrderStatus.CANCELLED]),
+  reason: z.string().trim().min(1, "Informe o motivo ou a referência do comprovante.").max(500),
+});
+
 export const paymentWebhookOutputSchema = z.object({
   processed: z.boolean(),
   duplicate: z.boolean(),

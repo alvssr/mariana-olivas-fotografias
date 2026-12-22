@@ -3,6 +3,7 @@ import {
   type ListPublicGalleriesOutput,
 } from "@/application/dtos/public-store";
 import type { GalleryRepository } from "@/application/ports/gallery.repository";
+import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
 import type { StoragePort } from "@/application/ports/storage.port";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
@@ -13,6 +14,7 @@ export interface ListPublicGalleriesDeps {
   galleries: GalleryRepository;
   storage: StoragePort;
   now?: () => Date;
+  sendOrderRecoveryMail?: SendOrderRecoveryMail;
 }
 
 export class ListPublicGalleriesUseCase {
@@ -20,14 +22,14 @@ export class ListPublicGalleriesUseCase {
 
   async execute(): Promise<ListPublicGalleriesOutput> {
     const now = this.deps.now?.() ?? new Date();
-    // Regra de descoberta: privados só após PIN; filtrar antes de consultar ou assinar capas.
-    const galleries = (await this.deps.galleries.listAll()).filter(
+    // A vitrine só recebe um indicador agregado de disponibilidade privada.
+    const published = (await this.deps.galleries.listAll()).filter(
       (gallery) =>
-        !gallery.isPrivate &&
         (gallery.status === GalleryStatus.READY ||
           gallery.status === GalleryStatus.DELIVERED) &&
         !gallery.isExpired(now),
     );
+    const galleries = published.filter((gallery) => !gallery.isPrivate);
 
     const items = await Promise.all(
       galleries.map(async (gallery) => {
@@ -45,10 +47,11 @@ export class ListPublicGalleriesUseCase {
           (await this.deps.galleries.listPhotos(gallery.id, { limit: 1 })).items.find(
             (item) => item.mediaType === GalleryMediaType.PHOTO,
           );
-        const signed = cover?.previewKey
+        const ttl = Math.min(PREVIEW_TTL_SECONDS, gallery.availableSeconds(this.deps.now?.() ?? new Date()));
+        const signed = cover?.previewKey && ttl > 0
           ? await this.deps.storage.createDownloadUrl({
               key: cover.previewKey,
-              expiresInSeconds: PREVIEW_TTL_SECONDS,
+              expiresInSeconds: ttl,
             })
           : null;
 
@@ -67,6 +70,10 @@ export class ListPublicGalleriesUseCase {
       }),
     );
 
-    return listPublicGalleriesOutputSchema.parse({ items });
+    return listPublicGalleriesOutputSchema.parse({
+      items,
+      hasPublishedPrivateAlbums: published.some((gallery) => gallery.isPrivate),
+      orderEmailAvailable: !!this.deps.sendOrderRecoveryMail,
+    });
   }
 }

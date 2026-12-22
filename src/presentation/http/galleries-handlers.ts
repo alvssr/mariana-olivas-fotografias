@@ -1,5 +1,6 @@
 import { unlockGalleryInputSchema } from "@/application/dtos";
 import * as cases from "@/application/use-cases";
+import { CartCheckoutUseCase } from "@/application/use-cases/billing/cart-checkout.use-case";
 import type { AppContainer } from "@/infrastructure/composition/container";
 import {
   bodyField,
@@ -21,6 +22,14 @@ const HTTP_CLIENT_KEY = "http";
 /** Compra pública de fotos de álbuns de eventos. */
 export const purchase = command(cases.PurchasePublicPhotosUseCase);
 
+/** Cria ou recupera a cobrança única do carrinho de álbuns. */
+export const cartCheckout = command(CartCheckoutUseCase);
+export const cartStatus = route(async (deps, request) =>
+  json(await new CartCheckoutUseCase(deps).recover(await readJson(request))),
+);
+export const resendCartOrder = route(async (deps, request) =>
+  json(await new CartCheckoutUseCase(deps).recover(await readJson(request), true)),
+);
 /** Solicita lote de upload de fotos para uma galeria (admin). */
 export const uploads = command(cases.RequestPhotoUploadBatchUseCase, true);
 
@@ -72,8 +81,14 @@ export const deleteAdminGalleryMedia = route(async (deps, request) => {
 /** Exclui uma galeria pelo id na URL (admin). */
 export const deleteAdminGallery = route(async (deps, request) => {
   const galleryId = lastPathSegment(request);
-  return json(await new cases.DeleteGalleryUseCase(deps).execute({ galleryId }));
+  const body = request.body ? await readJson(request) : {};
+  return json(await new cases.DeleteGalleryUseCase(deps).execute(bodyWithPathId(body, GALLERY_ID_FIELD, galleryId)));
 }, true);
+
+/** Consulta os pedidos e mídias afetados antes de confirmar o arquivamento. */
+export const previewAdminGalleryArchive = route(async (deps, request) =>
+  json(await new cases.DeleteGalleryUseCase(deps).execute({ galleryId: lastPathSegment(request) }, true)),
+true);
 
 /** Altera o status de uma galeria; URL `/admin/galleries/:id/status`. */
 export const updateGalleryStatus = route(async (deps, request) => {

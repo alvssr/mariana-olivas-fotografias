@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { PrivateGallery } from "@/presentation/components/gallery/private-gallery";
+import { PublicStore } from "@/presentation/components/store/public-store";
 import { Footer } from "@/presentation/components/ui/footer";
 import { Header } from "@/presentation/components/ui/header";
 
@@ -21,7 +21,7 @@ function safeDecode(value: string): string {
 
 async function GalleryContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  return <PrivateGallery galleryId={safeDecode(slug)} />;
+  return <PublicStore initialPrivateAlbumId={safeDecode(slug)} />;
 }
 
 export default function GaleriaPage({ params }: { params: Promise<{ slug: string }> }) {

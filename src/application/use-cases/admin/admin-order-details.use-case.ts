@@ -1,0 +1,99 @@
+import { z } from "zod";
+import { idSchema } from "@/application/dtos/common";
+import { NotFoundError, RateLimitExceededError } from "@/application/errors/application-error";
+import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
+import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
+import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
+import type { Order } from "@/domain/entities/order";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { issueOrderDeliveryLink } from "../billing/order-delivery-link";
+import { canOverrideOrderStatus } from "../billing/payment-webhook-transitions";
+
+const inputSchema = z.object({ orderId: idSchema, transactionId: idSchema });
+
+interface AdminOrderDetailsDeps {
+  unitOfWork: UnitOfWorkPort;
+  rateLimiter: RateLimiterPort;
+  sendOrderRecoveryMail?: SendOrderRecoveryMail;
+  now?: () => Date;
+}
+
+function canResendDelivery(order: Order, transactionStatus: TransactionStatus, hasMedia: boolean): boolean {
+  return order.isPaid && !order.isDisputed && transactionStatus === TransactionStatus.PAID &&
+    Boolean(order.clientEmail) && hasMedia;
+}
+
+/** Consulta detalhes da transação selecionada e reemite o acesso ao comprador registrado. */
+export class AdminOrderDetailsUseCase {
+  constructor(private readonly deps: AdminOrderDetailsDeps) {}
+
+  async execute(rawInput: unknown) {
+    const { orderId, transactionId } = inputSchema.parse(rawInput);
+    return this.deps.unitOfWork.run(async (tx) => {
+      const order = await tx.orders.findByIdForUpdate(orderId);
+      const transaction = await tx.transactions.findById(transactionId);
+      if (!order || transaction?.orderId !== order.id) throw new NotFoundError("Pedido");
+
+      const media = await tx.galleries.findPhotosByIds(order.photoIds);
+      const filenames = new Map(media.map(({ id, fileName }) => [id, fileName]));
+      const discount = order.discount;
+      const audit = order.statusOverride;
+      return {
+        orderId,
+        transactionId,
+        createdAt: order.createdAt.toISOString(),
+        origin: order.type,
+        method: transaction.method,
+        orderStatus: order.status,
+        transactionStatus: transaction.status,
+        grossCents: discount ? order.total.add(discount).toCents() : null,
+        discountCents: discount?.toCents() ?? null,
+        netCents: order.total.toCents(),
+        buyerEmail: order.clientEmail?.value ?? null,
+        items: order.items.map(({ id, description, quantity, subtotal }) => ({
+          id, description, quantity, subtotalCents: subtotal.toCents(),
+        })),
+        media: order.photoIds.map((id) => ({ id, fileName: filenames.get(id) ?? null })),
+        gatewayReference: transaction.externalId,
+        paidAt: order.paidAt?.toISOString() ?? null,
+        cancelledAt: order.cancelledAt?.toISOString() ?? null,
+        refunded: order.status === OrderStatus.REFUNDED || transaction.status === TransactionStatus.REFUNDED,
+        refundedAt: order.refundedAt?.toISOString() ??
+          (audit?.status === OrderStatus.REFUNDED ? audit.updatedAt : null),
+        disputedAt: order.disputedAt?.toISOString() ?? null,
+        statusOverride: audit,
+        canOverrideStatus: canOverrideOrderStatus(order.status, transaction.status),
+        canResendDelivery: Boolean(this.deps.sendOrderRecoveryMail) &&
+          canResendDelivery(order, transaction.status, media.length > 0),
+      };
+    });
+  }
+
+  /** Revalida a liquidação e envia apenas ao e-mail associado ao pedido. */
+  async resend(rawInput: unknown): Promise<void> {
+    const { orderId, transactionId } = inputSchema.parse(rawInput);
+    const send = this.deps.sendOrderRecoveryMail;
+    if (!send) throw new BusinessRuleError("E-mail de entrega indisponível para este pedido.");
+    const delivery = await this.deps.unitOfWork.run(async (tx) => {
+      const order = await tx.orders.findByIdForUpdate(orderId);
+      const transaction = await tx.transactions.findById(transactionId);
+      if (!order || transaction?.orderId !== order.id) throw new NotFoundError("Pedido");
+      const email = order.clientEmail?.value;
+      const media = await tx.galleries.findPhotosByIds(order.photoIds);
+      if (!email || !canResendDelivery(order, transaction.status, media.length > 0)) {
+        throw new BusinessRuleError("E-mail de entrega indisponível para este pedido.");
+      }
+      const limit = await this.deps.rateLimiter.consume({
+        key: `cart-email:${order.id}`, limit: 3, windowSeconds: 3600,
+      });
+      if (!limit.allowed) throw new RateLimitExceededError(limit.retryAfterSeconds);
+      const downloadToken = await issueOrderDeliveryLink(tx, order.id, this.deps.now?.() ?? new Date());
+      return { email, downloadToken, orderId, resend: true, delivery: true } as const;
+    });
+    await send(delivery);
+  }
+}
+
+export type AdminOrderDetails = Awaited<ReturnType<AdminOrderDetailsUseCase["execute"]>>;

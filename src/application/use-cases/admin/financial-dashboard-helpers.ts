@@ -8,6 +8,7 @@ import type {
   StatementRow,
   TransactionStatementFilter,
 } from "@/application/ports/transaction.repository";
+import { canOverrideOrderStatus } from "../billing/payment-webhook-transitions";
 
 const EVOLUTION_MONTHS = 6;
 
@@ -88,13 +89,14 @@ export function buildStatement(rows: readonly StatementRow[]): StatementEntry[] 
           a.transaction.createdAt.getTime() ||
         a.transaction.id.localeCompare(b.transaction.id),
     )
-    .map(({ transaction, origin }) => ({
+    .map(({ transaction, origin, orderStatus }) => ({
       id: transaction.id,
       orderId: transaction.orderId,
       createdAt: transaction.createdAt.toISOString(),
       origin,
       method: transaction.method,
       status: transaction.status,
+      canOverrideStatus: canOverrideOrderStatus(orderStatus, transaction.status),
       amountCents: transaction.amount.toCents(),
       amountFormatted: transaction.amount.format(),
     }));

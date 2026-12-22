@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { StatementEntry } from "@/application/dtos/admin";
+import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-order-details.use-case";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { FinancialStatement } from "@/presentation/components/admin/financial-statement";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
+const entry: StatementEntry = {
+  id: "tx-1",
+  orderId: "order-1",
+  createdAt: "2026-12-06T10:00:00.000Z",
+  origin: OrderType.ALBUM,
+  method: PaymentMethod.PIX,
+  status: TransactionStatus.REFUNDED,
+  canOverrideStatus: false,
+  amountCents: 5000,
+  amountFormatted: "R$ 50,00",
+};
+
+const details: AdminOrderDetails = {
+  orderId: entry.orderId,
+  transactionId: entry.id,
+  createdAt: entry.createdAt,
+  origin: OrderType.ALBUM,
+  method: PaymentMethod.PIX,
+  orderStatus: OrderStatus.REFUNDED,
+  transactionStatus: TransactionStatus.REFUNDED,
+  grossCents: 6000,
+  discountCents: 1000,
+  netCents: 5000,
+  buyerEmail: "ana@example.com",
+  items: [{ id: "item-1", description: "Fotos da formatura", quantity: 2, subtotalCents: 5000 }],
+  media: [{ id: "photo-1", fileName: "formatura.jpg" }],
+  gatewayReference: "pay_123",
+  paidAt: entry.createdAt,
+  cancelledAt: null,
+  refunded: true,
+  refundedAt: entry.createdAt,
+  disputedAt: entry.createdAt,
+  statusOverride: {
+    status: OrderStatus.PAID,
+    manualOverride: true,
+    reason: "Comprovante conferido",
+    updatedBy: "studio",
+    updatedAt: entry.createdAt,
+    transactionId: entry.id,
+  },
+  canOverrideStatus: false,
+  canResendDelivery: false,
+};
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+const fetchMock = vi.fn(async (url: string) => Response.json(url.startsWith("/api/admin/orders/details?")
+  ? details
+  : { statement: [entry], statementLimit: 100, statementTruncated: false },
+));
+
+beforeEach(async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockClear();
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root.render(<FinancialStatement statement={[entry]} />));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+it("abre pelo botão focável do pedido e exibe itens, status e auditoria sob demanda", async () => {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  expect(trigger.tabIndex).toBe(0);
+  expect(trigger.getAttribute("aria-label")).toBe("Ver detalhes do pedido order-1");
+  expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/orders/details"), expect.anything());
+
+  await act(async () => trigger.click());
+
+  const dialog = container.querySelector("dialog")!;
+  expect(dialog.open).toBe(true);
+  expect(dialog.textContent).toContain("2 × Fotos da formatura");
+  expect(dialog.textContent).toContain("formatura.jpg");
+  expect(dialog.textContent).toContain("Reembolsado");
+  expect(dialog.textContent).toContain("Comprovante conferido");
+  expect(dialog.textContent).toContain("Estorno:");
+  expect(dialog.textContent).toContain("Disputa registrada");
+  expect(dialog.textContent).not.toContain("Reenviar e-mail de entrega");
+  expect(fetchMock).toHaveBeenCalledWith("/api/admin/orders/details?orderId=order-1&transactionId=tx-1", expect.anything());
+});
+
+it.each(["Esc", "fundo", "botão"])("fecha pelo %s e devolve o foco ao pedido", async (method) => {
+  await act(async () => container.querySelector<HTMLTableCellElement>("tbody td")!.click());
+  const dialog = container.querySelector("dialog")!;
+  await act(async () => {
+    if (method === "Esc") dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    else if (method === "fundo") dialog.click();
+    else dialog.querySelector<HTMLButtonElement>("header button")!.click();
+  });
+  expect(container.querySelector("dialog")).toBeNull();
+  expect(document.activeElement).toBe(container.querySelector('button[aria-haspopup="dialog"]'));
+});

@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 describe("entrada genérica de álbum privado na vitrine", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const fetchAlbums = vi.fn(async () => Response.json({ items: [] }));
+  const fetchAlbums = vi.fn(async () => Response.json({ items: [], hasPublishedPrivateAlbums: true }));
 
   beforeEach(async () => {
     container = document.createElement("div");
@@ -43,10 +43,17 @@ describe("entrada genérica de álbum privado na vitrine", () => {
     expect(container.querySelector('dialog input[name="pin"]')).not.toBeNull();
     expect(fetchAlbums).toHaveBeenCalledExactlyOnceWith("/api/store/galleries", expect.anything());
   });
+
+  it("só exibe o card quando há pelo menos um álbum privado publicado", async () => {
+    fetchAlbums.mockResolvedValueOnce(Response.json({ items: [], hasPublishedPrivateAlbums: false }));
+    await act(async () => root.render(<PublicStore key="sem-privados" />));
+    expect(container.textContent).not.toContain("Álbum privado");
+    expect(container.textContent).not.toContain("Acessar com PIN");
+  });
 });
 
 describe("paginação de fotos do álbum público", () => {
-  it("pagina em 10, 30 e 50 por página, reinicia ao trocar tamanho e mantém o carrinho", async () => {
+  it.each([undefined, "pub-1"])("pagina e mantém o carrinho com álbum inicial %s", async (initialAlbumId) => {
     const photos = Array.from({ length: 35 }, (_, index) => ({
       photoId: `photo-${index + 1}`,
       mediaType: "PHOTO",
@@ -93,11 +100,14 @@ describe("paginação de fotos do álbum público", () => {
     document.body.appendChild(localContainer);
     const localRoot = createRoot(localContainer);
     try {
-      await act(async () => localRoot.render(<PublicStore />));
-      const openButton = Array.from(localContainer.querySelectorAll("button")).find(
-        button => button.textContent === "Abrir álbum",
-      )!;
-      await act(async () => openButton.click());
+      await act(async () => localRoot.render(<PublicStore initialAlbumId={initialAlbumId} />));
+      if (!initialAlbumId) {
+        const openButton = Array.from(localContainer.querySelectorAll("button")).find(
+          button => button.textContent === "Abrir álbum",
+        )!;
+        await act(async () => openButton.click());
+      }
+      expect(fetchMock).toHaveBeenCalledWith("/api/store/photos?galleryId=pub-1&limit=100", expect.anything());
 
       const select = () =>
         localContainer.querySelector<HTMLSelectElement>('select[aria-label="Itens por página"]')!;

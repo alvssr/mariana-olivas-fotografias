@@ -1,5 +1,6 @@
 import { Order } from "@/domain/entities/order";
 import { OrderItem } from "@/domain/entities/order-item";
+import { Money } from "@/domain/value-objects/money";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
@@ -84,7 +85,8 @@ export class PurchasePublicPhotosUseCase {
           );
         }
 
-        const unitPrice = gallery.publicPhotoUnitPrice(photos.length);
+        const price = gallery.priceSelection(photos.length);
+        const unitPrice = Money.fromCents(price.photoUnitPriceCents);
         const amount = unitPrice.multiply(photos.length);
         if (!input.phone || !input.cpfCnpj) {
           throw new BusinessRuleError("Informe telefone e CPF ou CNPJ do pagador para a cobrança.");
@@ -94,6 +96,7 @@ export class PurchasePublicPhotosUseCase {
           id: orderId,
           type: OrderType.ALBUM,
           galleryId: gallery.id,
+          discount: Money.fromCents(price.discountCents),
           photoIds: photos.map((photo) => photo.id),
           items: [
             OrderItem.create({

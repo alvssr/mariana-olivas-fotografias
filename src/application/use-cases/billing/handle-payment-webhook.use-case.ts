@@ -1,4 +1,5 @@
 ﻿import {
+  orderStatusOverrideInputSchema,
   paymentWebhookInputSchema,
   paymentWebhookOutputSchema,
   type PaymentWebhookOutput,
@@ -11,8 +12,11 @@ import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { OrderType } from "@/domain/enums/order-type";
+import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { resolveProcessedWebhookEvent } from "./payment-webhook-duplicate";
-import { applyPaymentWebhookEvent } from "./payment-webhook-transitions";
+import { applyPaymentWebhookEvent, canOverrideOrderStatus } from "./payment-webhook-transitions";
 
 const WEBHOOK_PROVIDER = "asaas";
 
@@ -66,10 +70,10 @@ export class HandlePaymentWebhookUseCase {
         throw new PaymentAmountMismatchError();
       }
 
-      await applyPaymentWebhookEvent(tx, transaction, order, input, now);
-
-      await tx.transactions.save(transaction);
-      await tx.orders.save(order);
+      if (await applyPaymentWebhookEvent(tx, transaction, order, input, now)) {
+        await tx.transactions.save(transaction);
+        await tx.orders.save(order);
+      }
 
       return paymentWebhookOutputSchema.parse({
         processed: true,
@@ -92,5 +96,49 @@ export class HandlePaymentWebhookUseCase {
     );
 
     return result;
+  }
+
+  /** Concilia uma cobrança existente; `updatedBy` vem da sessão autenticada. */
+  async executeManual(rawInput: unknown, updatedBy: string): Promise<void> {
+    const input = orderStatusOverrideInputSchema.parse(rawInput);
+
+    await this.deps.unitOfWork.run(async (tx) => {
+      const order = await tx.orders.findByIdForUpdate(input.orderId);
+      if (!order) throw new NotFoundError("Pedido");
+      const transaction = await tx.transactions.findById(input.transactionId);
+      if (!transaction || transaction.orderId !== order.id) {
+        throw new NotFoundError("Transação");
+      }
+
+      const audit = order.statusOverride;
+      if (audit?.transactionId === transaction.id && audit.status === input.status) return;
+      if (!canOverrideOrderStatus(order.status, transaction.status)) {
+        throw new InvalidStateTransitionError("Order", order.status, input.status);
+      }
+      if (!order.total.equals(transaction.amount)) throw new PaymentAmountMismatchError();
+
+      const now = this.deps.now?.() ?? new Date();
+      if (input.status === OrderStatus.CANCELLED) {
+        order.cancel(now);
+        transaction.cancel();
+        if (order.type !== OrderType.ALBUM || order.isAlbumCart) await tx.galleries.releaseOrderPhotos(order.id);
+      } else {
+        await applyPaymentWebhookEvent(tx, transaction, order, {
+          eventType: input.status === OrderStatus.PAID ? "PAYMENT_CONFIRMED" : "PAYMENT_REFUNDED",
+          occurredAt: now,
+        }, now);
+      }
+
+      order.recordStatusOverride({
+        manualOverride: true,
+        reason: input.reason,
+        updatedBy,
+        updatedAt: now.toISOString(),
+        transactionId: transaction.id,
+        status: input.status,
+      });
+      await tx.transactions.save(transaction);
+      await tx.orders.save(order);
+    });
   }
 }

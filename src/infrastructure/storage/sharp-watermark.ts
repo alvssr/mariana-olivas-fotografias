@@ -10,20 +10,12 @@ import type {
   WatermarkResult,
 } from "@/application/ports/watermark.port";
 import { readValidatedImage } from "./r2-image-source";
+import { watermarkOverlay } from "./watermark-overlay";
 
 const MAX_INPUT_PIXELS = 64_000_000;
 const MAX_PREVIEW_EDGE = 1600;
 const WORK_TIMEOUT_MS = 20_000;
 const SHARP_TIMEOUT_SECONDS = 8;
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 /**
  * Gera derivada de pré-visualização com marca d'água a partir do original
@@ -53,35 +45,7 @@ export class SharpWatermarkAdapter implements WatermarkPort {
       (typeof input.text === "string" ? input.text.trim() : "") ||
       "Mariana Olivas Fotografias";
     const opacity = Math.min(1, Math.max(0.2, input.opacity ?? 0.3));
-    const shadowOpacity = Math.min(0.45, Math.max(0.28, opacity * 0.9));
-    const tileWidth = Math.min(width, Math.max(160, Math.ceil(width / 4)));
-    const tileHeight = Math.min(height, Math.max(80, Math.ceil(height / 6)));
-    const fontSize = Math.max(1, Math.floor(Math.min(
-      tileWidth / (Math.max(1, watermarkText.length) * 0.9),
-      tileHeight / 3,
-      28,
-    )));
-    const centerX = tileWidth / 2;
-    const centerY = tileHeight / 2;
-    const shadowOffset = Math.max(1, Math.ceil(fontSize * 0.08));
-    const label = escapeXml(watermarkText);
-    const transform = `rotate(-24 ${centerX} ${centerY})`;
-
-    const overlay = Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-        <defs>
-          <pattern id="watermark" width="${tileWidth}" height="${tileHeight}" patternUnits="userSpaceOnUse">
-            <text x="${centerX + shadowOffset}" y="${centerY + shadowOffset}" text-anchor="middle" dominant-baseline="central"
-              transform="${transform}" fill="#000" fill-opacity="${shadowOpacity}"
-              font-family="sans-serif" font-size="${fontSize}" font-weight="700">${label}</text>
-            <text x="${centerX}" y="${centerY}" text-anchor="middle" dominant-baseline="central"
-              transform="${transform}" fill="#fff" fill-opacity="${opacity}"
-              font-family="sans-serif" font-size="${fontSize}" font-weight="700">${label}</text>
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#watermark)"/>
-      </svg>`,
-    );
+    const overlay = watermarkOverlay(width, height, watermarkText, opacity);
 
     signal.throwIfAborted();
     const preview = await image

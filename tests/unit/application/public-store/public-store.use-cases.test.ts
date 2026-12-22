@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
+import { UpdateGalleryStatusUseCase } from "@/application/use-cases/admin/update-gallery-status.use-case";
 import { ListPublicGalleriesUseCase } from "@/application/use-cases/public-store/list-public-galleries.use-case";
 import { ListPublicGalleryPhotosUseCase } from "@/application/use-cases/public-store/list-public-gallery-photos.use-case";
 import { PurchasePublicPhotosUseCase } from "@/application/use-cases/public-store/purchase-public-photos.use-case";
@@ -12,12 +13,13 @@ import {
   createHarness,
 } from "../../../support/in-memory";
 
-function publicGallery() {
-  return aDeliveredGallery({
+function publicGallery(status = GalleryStatus.DELIVERED) {
+  return aGallery({
     id: "gallery-public",
     type: GalleryType.PUBLIC_EVENT,
     pinHash: undefined,
     title: "Evento público",
+    status,
   });
 }
 
@@ -48,12 +50,27 @@ describe("ListPublicGalleriesUseCase", () => {
       now: harness.now,
     }).execute();
 
-    expect(output).toEqual({ items: [] });
+    expect(output).toMatchObject({ items: [], hasPublishedPrivateAlbums: true });
     expect(JSON.stringify(output)).not.toContain("Ensaio ao entardecer");
     expect(findPhotoById).not.toHaveBeenCalled();
     expect(listPhotos).not.toHaveBeenCalled();
     expect(createDownloadUrl).not.toHaveBeenCalled();
     expect(harness.storage.downloads).toEqual([]);
+  });
+
+  it("não habilita o card privado para rascunhos, arquivados ou publicados vencidos", async () => {
+    const harness = createHarness();
+    const { galleries } = harness.repositories;
+    galleries.seedGallery(
+      aGallery({ id: "draft" }),
+      aGallery({ id: "archived", status: GalleryStatus.ARCHIVED }),
+      aGallery({ id: "expired", status: GalleryStatus.DELIVERED, expiresAt: harness.now() }),
+      publicGallery(),
+    );
+    const useCase = new ListPublicGalleriesUseCase({ ...harness, galleries });
+    expect((await useCase.execute()).hasPublishedPrivateAlbums).toBe(false);
+    galleries.seedGallery(aGallery({ id: "legacy-published", status: GalleryStatus.READY }));
+    expect((await useCase.execute()).hasPublishedPrivateAlbums).toBe(true);
   });
 
   it("oculta álbuns privados e inativos, assinando apenas a capa pública", async () => {
@@ -133,9 +150,9 @@ describe("ListPublicGalleryPhotosUseCase", () => {
 });
 
 describe("PurchasePublicPhotosUseCase", () => {
-  function setup() {
+  function setup(status = GalleryStatus.DELIVERED) {
     const harness = createHarness();
-    harness.repositories.galleries.seedGallery(publicGallery());
+    harness.repositories.galleries.seedGallery(publicGallery(status));
     harness.repositories.galleries.seedPhotos(
       aPhoto({ id: "p1", galleryId: "gallery-public" }),
       aPhoto({ id: "p2", galleryId: "gallery-public" }),
@@ -150,10 +167,9 @@ describe("PurchasePublicPhotosUseCase", () => {
     return { harness, useCase };
   }
 
-  it("cria checkout múltiplo com valor total", async () => {
-    const { harness, useCase } = setup();
-
-    const output = await useCase.execute({
+  it("libera o checkout múltiplo assim que o admin publica o evento", async () => {
+    const { harness, useCase } = setup(GalleryStatus.DRAFT);
+    const purchase = {
       galleryId: "gallery-public",
       photoIds: ["p1", "p2"],
       phone: "11987654321",
@@ -161,7 +177,15 @@ describe("PurchasePublicPhotosUseCase", () => {
       idempotencyKey: "public-key-0001",
       downloadToken: "a".repeat(64),
       paymentMethod: "CREDIT_CARD",
+    };
+    await expect(useCase.execute(purchase)).rejects.toBeInstanceOf(BusinessRuleError);
+    const publish = new UpdateGalleryStatusUseCase({
+      galleries: harness.repositories.galleries,
+      logger: harness.logger,
+      now: harness.now,
     });
+    await publish.execute({ galleryId: purchase.galleryId, status: GalleryStatus.DELIVERED });
+    const output = await useCase.execute(purchase);
 
     expect(output.photoCount).toBe(2);
     expect(output.amountCents).toBe(5000);

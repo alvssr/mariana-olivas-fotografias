@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from "vitest";
+import { CartCheckoutUseCase } from "@/application/use-cases/billing/cart-checkout.use-case";
+import { HandlePaymentWebhookUseCase } from "@/application/use-cases/billing/handle-payment-webhook.use-case";
+import { RequestOriginalDownloadUseCase } from "@/application/use-cases/galleries/request-original-download.use-case";
+import { GalleryType } from "@/domain/enums/gallery-type";
+import { Money } from "@/domain/value-objects/money";
+import { aDeliveredGallery, aPhoto, createHarness } from "../../../support/in-memory";
+
+function setup() {
+  const harness = createHarness();
+  const { galleries } = harness.repositories;
+  const sendOrderRecoveryMail = vi.fn(async () => {});
+  galleries.seedGallery(
+    aDeliveredGallery({
+      id: "public", type: GalleryType.PUBLIC_EVENT, photoPrice: Money.fromCents(101),
+      discountMinQuantity: 2, discountPercent: 50,
+    }),
+    aDeliveredGallery({
+      id: "private", includedPhotos: 1, photoPrice: Money.fromCents(1000),
+      discountMinQuantity: 2, discountPercent: 10,
+    }),
+    aDeliveredGallery({
+      id: "other", type: GalleryType.PUBLIC_EVENT, photoPrice: Money.fromCents(100),
+      discountMinQuantity: 2, discountPercent: 50,
+    }),
+  );
+  galleries.seedPhotos(
+    aPhoto({ id: "public-1", galleryId: "public" }),
+    aPhoto({ id: "public-2", galleryId: "public" }),
+    aPhoto({ id: "private-1", galleryId: "private", displayOrder: 0 }),
+    aPhoto({ id: "private-2", galleryId: "private", displayOrder: 1 }),
+    aPhoto({ id: "private-3", galleryId: "private", displayOrder: 2 }),
+    aPhoto({ id: "other-1", galleryId: "other" }),
+    aPhoto({ id: "other-2", galleryId: "other" }),
+  );
+  const checkout = new CartCheckoutUseCase({ ...harness, galleries, sendOrderRecoveryMail });
+  const download = new RequestOriginalDownloadUseCase({ ...harness, galleries });
+  const input = {
+    downloadToken: "a".repeat(64),
+    paymentMethod: "PIX", phone: "11987654321", cpfCnpj: "00000000000",
+    clientEmail: "cliente@example.com",
+    groups: [
+      { albumId: "public", kind: "PUBLIC_ALBUM", photoIds: ["public-1", "public-2"], expectedPrice: { photoCount: 2, videoCount: 0, totalCents: 102 } },
+      { albumId: "private", kind: "PRIVATE_EXTRA", pin: "123456", photoIds: ["private-1", "private-2", "private-3"], expectedPrice: { photoCount: 2, videoCount: 0, totalCents: 1800 } },
+      { albumId: "other", kind: "PUBLIC_ALBUM", photoIds: ["other-1"], expectedPrice: { photoCount: 1, videoCount: 0, totalCents: 100 } },
+    ],
+  };
+  return { harness, galleries, checkout, download, input, sendOrderRecoveryMail };
+}
+
+describe("checkout unificado", () => {
+  it("cobra uma vez, aplica descontos por álbum após a cota e entrega pelo webhook", async () => {
+    const { harness, galleries, checkout, download, input, sendOrderRecoveryMail } = setup();
+    const receipt = await checkout.execute(input);
+    const replay = await checkout.execute({ ...input, groups: [...input.groups].reverse() });
+    expect(replay).toMatchObject({ orderId: receipt.orderId, duplicate: true });
+    expect(harness.payments.charges).toHaveLength(1);
+    expect(harness.payments.charges[0]).toMatchObject({ amountCents: 2002 });
+    expect(receipt.groups).toEqual([
+      expect.objectContaining({ albumId: "other", subtotalCents: 100, discountCents: 0, totalCents: 100 }),
+      expect.objectContaining({ albumId: "private", title: "Álbum privado", subtotalCents: 2000, discountCents: 200, totalCents: 1800, publicPhotos: [] }),
+      expect.objectContaining({ albumId: "public", subtotalCents: 202, discountCents: 100, totalCents: 102 }),
+    ]);
+    expect(await galleries.findPhotoById("private-1")).toMatchObject({ includedInPackage: true });
+    expect(await galleries.findPhotoById("private-2")).toMatchObject({ orderId: receipt.orderId, paid: false });
+    expect(await galleries.findPhotoById("public-1")).toMatchObject({ orderId: null, paid: false });
+    expect(await galleries.deletePhotos("public", ["public-1"])).toEqual({ status: "conflict" });
+
+    const credentials = { downloadToken: input.downloadToken };
+    expect(await checkout.recover(credentials)).toMatchObject({ status: "PENDING", canResend: true });
+    await checkout.recover({ ...credentials, email: "outro@example.com" }, true);
+    expect(sendOrderRecoveryMail).toHaveBeenCalledTimes(2);
+    expect(sendOrderRecoveryMail).toHaveBeenLastCalledWith(expect.objectContaining({ email: input.clientEmail, resend: true }));
+    await expect(checkout.recover({ downloadToken: "b".repeat(64) })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const publicDownload = { ...credentials, galleryId: "public", photoId: "public-1" };
+    const privateDownload = { galleryId: "private", photoId: "private-2", pin: "123456" };
+    await expect(download.execute(publicDownload)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const webhook = new HandlePaymentWebhookUseCase(harness);
+    const transaction = harness.repositories.transactions.all()[0]!;
+    const payment = {
+      gatewayEventId: "evt-cart",
+      eventType: "PAYMENT_CONFIRMED",
+      gatewayPaymentId: transaction.externalId,
+      amountCents: 2002,
+      occurredAt: harness.now().toISOString(),
+    };
+    await webhook.execute(payment);
+    expect(await checkout.recover(credentials)).toMatchObject({ status: "PAID" });
+    expect(await galleries.findPhotoById("private-2")).toMatchObject({ paid: true });
+    expect(await galleries.findPhotoById("public-1")).toMatchObject({ orderId: null, paid: false });
+    expect(await download.execute(publicDownload)).toHaveProperty("url");
+    expect(await download.execute(privateDownload)).toHaveProperty("url");
+    await expect(download.execute({ ...credentials, galleryId: "private", photoId: "private-2" }))
+      .rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(download.execute({ ...credentials, galleryId: "other", photoId: "other-2" }))
+      .rejects.toMatchObject({ code: "ACCESS_DENIED" });
+
+    await webhook.execute({ ...payment, gatewayEventId: "evt-refund", eventType: "PAYMENT_REFUNDED" });
+    expect(await checkout.recover(credentials)).toMatchObject({ status: "UNAVAILABLE" });
+    expect(await galleries.findPhotoById("private-2")).toMatchObject({ paid: false, orderId: null });
+    await expect(download.execute(publicDownload)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+  });
+
+  it("rejeita o orçamento desatualizado sem consumir cota nem chamar o Asaas", async () => {
+    const { harness, galleries, checkout, input } = setup();
+    const groups = input.groups.map((group) => group.albumId === "public"
+      ? { ...group, expectedPrice: { ...group.expectedPrice, totalCents: 1 } } : group);
+    await expect(checkout.execute({ ...input, groups })).rejects.toThrow("O preço ou a cota mudou");
+    expect(harness.payments.charges).toHaveLength(0);
+    expect(harness.repositories.orders.all()).toHaveLength(0);
+    expect(await galleries.findPhotoById("private-1")).toMatchObject({ includedInPackage: false });
+  });
+
+  it("exige PIN válido para comprar extras mesmo com preços corretos", async () => {
+    const { harness, checkout, input } = setup();
+    const groups = input.groups.map((group) => ({ ...group, pin: "Errado01" }));
+    await expect(checkout.execute({ ...input, groups })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(harness.payments.charges).toHaveLength(0);
+  });
+});
