@@ -31,7 +31,7 @@ describe("navegação principal", () => {
     container.remove();
   });
 
-  it("exibe Galeria privada e mantém os links existentes e o orçamento", async () => {
+  it("omite o acesso privado nos menus desktop e mobile", async () => {
     const links = Array.from(container.querySelectorAll("a")).map((link) => ({
       href: link.getAttribute("href"),
       label: link.textContent,
@@ -40,18 +40,21 @@ describe("navegação principal", () => {
       { href: "/portfolio", label: "Portfólio" },
       { href: "/#agenda", label: "Agenda" },
       { href: "/galeria", label: "Galeria" },
-      { href: "/galeria-privada", label: "Galeria privada" },
       { href: "/orcamento", label: "Solicitar orçamento" },
     ]));
+    expect(container.querySelector('a[href="/galeria-privada"]')).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Abrir menu"]')!.click());
+    const mobile = container.querySelector('nav[aria-label="Navegação mobile"]')!;
+    expect(mobile.querySelector('a[href="/galeria"]')).not.toBeNull();
+    expect(mobile.querySelector('a[href="/galeria-privada"]')).toBeNull();
   });
 
-  it("marca Galeria privada como ativa sem marcar Galeria", async () => {
-    state.pathname = "/galeria-privada";
+  it("marca a Galeria pública como ativa", async () => {
+    state.pathname = "/galeria";
     await act(async () => root.render(<HeaderNavigation studioName="Mariana Olivas" />));
     const active = Array.from(container.querySelectorAll('a[aria-current="page"]')).map(
       (link) => link.textContent,
     );
-    expect(active).toContain("Galeria privada");
-    expect(active).not.toContain("Galeria");
+    expect(active).toEqual(["Galeria"]);
   });
 });

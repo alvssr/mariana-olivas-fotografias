@@ -6,7 +6,9 @@ import { PrivateGalleryAccess } from "@/presentation/components/gallery/private-
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("next/image", () => ({
-  default: ({ alt }: { alt?: string }) => <span role="img" aria-label={alt} />,
+  default: ({ alt, src, onError }: { alt: string; src: string; onError?: () => void }) => (
+    <span role="img" aria-label={alt} data-src={src} onError={onError} />
+  ),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,25 +17,36 @@ function setInputValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-describe("acesso à galeria privada em /galeria-privada", () => {
+const galleryProps = {
+  galleryId: "album",
+  coverUrl: null,
+  fallbackCover: { imageUrl: "https://images.unsplash.com/photo-1", imageAlt: "Foto de capa" },
+  studioName: "Mariana Olivas Fotografias",
+  studioEmail: "contato@marianaolivas.com.br",
+  emailAvailable: false,
+};
+
+describe("acesso à galeria privada em /galeria/[id]", () => {
   let container: HTMLDivElement;
   let root: Root;
   let unlockBodies: Array<Record<string, unknown>>;
   let unlockStatus: number;
+  let unlockedGalleryId: string;
 
   beforeEach(async () => {
     unlockBodies = [];
     unlockStatus = 200;
+    unlockedGalleryId = "album";
     HTMLDialogElement.prototype.showModal = vi.fn();
     HTMLDialogElement.prototype.close = vi.fn();
-    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
       const path = String(input);
       if (path === "/api/galleries/unlock") {
         unlockBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
         if (unlockStatus !== 200) {
           return Response.json({ message: "PIN incorreto." }, { status: unlockStatus });
         }
-        return Response.json({ galleryId: "album", unlocked: true, remainingAttempts: 4 });
+        return Response.json({ galleryId: unlockedGalleryId, unlocked: true, remainingAttempts: 4 });
       }
       if (path.includes("/details?")) {
         return Response.json({
@@ -45,20 +58,11 @@ describe("acesso à galeria privada em /galeria-privada", () => {
         });
       }
       throw new Error("Requisição inesperada: " + path);
-    });
+    }));
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
-    await act(async () =>
-      root.render(
-        <PrivateGalleryAccess
-          coverImageUrl="https://images.unsplash.com/photo-1"
-          coverImageAlt="Foto de capa"
-          studioName="Mariana Olivas Fotografias"
-          studioEmail="contato@marianaolivas.com.br"
-        />,
-      ),
-    );
+    await act(async () => root.render(<PrivateGalleryAccess {...galleryProps} />));
   });
 
   afterEach(async () => {
@@ -77,39 +81,33 @@ describe("acesso à galeria privada em /galeria-privada", () => {
 
   it("exibe o layout dividido com os links de apoio do estúdio", () => {
     const hrefs = Array.from(container.querySelectorAll("a")).map((link) => link.getAttribute("href"));
-    expect(hrefs).toContain("/galeria");
+    expect(hrefs).not.toContain("/galeria");
     expect(hrefs).toContain("/admin/login");
     const contactLink = container.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
     expect(contactLink?.getAttribute("href")).toBe("mailto:contato@marianaolivas.com.br");
     expect(contactLink?.textContent?.trim()).toBe("Falar com o estúdio");
     expect(contactLink?.previousElementSibling?.textContent?.trim()).toBe("Precisa recuperar seu PIN?");
-    expect(container.querySelector('input[name="eventName"]')).not.toBeNull();
-    expect(container.querySelector('input[name="pin"]')).not.toBeNull();
+    expect(Array.from(container.querySelectorAll("form input"), (input) => input.getAttribute("name"))).toEqual(["pin"]);
     expect(container.textContent).toContain("Acesse sua Galeria Privada");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("usa o WhatsApp configurado com contexto do álbum e sem incluir o PIN digitado", async () => {
+  it("usa o WhatsApp configurado sem incluir o PIN nem o identificador do álbum na mensagem", async () => {
     await act(async () => root.render(
-      <PrivateGalleryAccess coverImageUrl="https://images.unsplash.com/photo-1" coverImageAlt="Foto de capa"
-        studioName="Estúdio" studioEmail="contato@example.com" studioWhatsApp="+55 (11) 91234-5678" />,
+      <PrivateGalleryAccess {...galleryProps} studioWhatsApp="+55 (11) 91234-5678" />,
     ));
     const link = container.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!;
     expect(link.textContent?.trim()).toBe("Falar com o estúdio");
     expect(link.target).toBe("_blank");
     expect(link.rel).toBe("noopener noreferrer");
-    expect(new URL(link.href).searchParams.get("text")).toBe(
-      "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo.",
-    );
-
     await act(async () => {
-      setInputValue(container.querySelector<HTMLInputElement>('input[name="eventName"]')!, "  Álbum de João & Ana  ");
       setInputValue(container.querySelector<HTMLInputElement>('input[name="pin"]')!, "PRIVATE6");
     });
     const url = new URL(link.href);
     expect(url.pathname).toBe("/5511912345678");
     expect([...url.searchParams.keys()]).toEqual(["text"]);
     expect(url.searchParams.get("text")).toBe(
-      "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo: Álbum de João & Ana.",
+      "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo.",
     );
     expect(url.href).not.toContain("PRIVATE6");
   });
@@ -130,26 +128,23 @@ describe("acesso à galeria privada em /galeria-privada", () => {
     expect(unlockBodies).toHaveLength(0);
   });
 
-  it("valida campos e abre a galeria após desbloquear com evento e PIN", async () => {
+  it("valida o PIN e abre apenas o álbum do link, sem consultar a vitrine", async () => {
     await submit();
-    expect(container.textContent).toContain("Informe o nome do evento ou o código da galeria.");
+    expect(container.textContent).toContain("Informe o PIN enviado pelo estúdio.");
     expect(unlockBodies).toHaveLength(0);
 
-    const identifier = container.querySelector<HTMLInputElement>('input[name="eventName"]')!;
     const pin = container.querySelector<HTMLInputElement>('input[name="pin"]')!;
-    await act(async () => setInputValue(identifier, "Casamento Camila e Henrique"));
     await act(async () => setInputValue(pin, "Dom007"));
     await submit();
 
-    expect(unlockBodies).toEqual([{ eventName: "Casamento Camila e Henrique", pin: "Dom007" }]);
+    expect(unlockBodies).toEqual([{ galleryId: "album", pin: "Dom007" }]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/details?galleryId=album"), expect.anything());
     expect(container.textContent).toContain("Casamento Camila e Henrique");
   });
 
   it("exibe a mensagem de erro quando o PIN é rejeitado", async () => {
     unlockStatus = 403;
-    await act(async () =>
-      setInputValue(container.querySelector<HTMLInputElement>('input[name="eventName"]')!, "Evento"),
-    );
     await act(async () =>
       setInputValue(container.querySelector<HTMLInputElement>('input[name="pin"]')!, "Errado"),
     );
@@ -157,5 +152,15 @@ describe("acesso à galeria privada em /galeria-privada", () => {
 
     expect(container.textContent).toContain("PIN incorreto.");
     expect(container.querySelector('input[name="pin"]')).not.toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa uma resposta de desbloqueio para um álbum diferente", async () => {
+    unlockedGalleryId = "outro-album";
+    await act(async () => setInputValue(container.querySelector<HTMLInputElement>('input[name="pin"]')!, "Dom007"));
+    await submit();
+
+    expect(container.textContent).toContain("Resposta inesperada ao validar o PIN.");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -21,10 +21,6 @@ export const unlockGalleryInputSchema = z.object({
   clientKey: z.string().trim().min(1).max(200),
 });
 
-export const unlockGalleryByEventInputSchema = unlockGalleryInputSchema
-  .omit({ galleryId: true, clientKey: true })
-  .extend({ eventName: idSchema });
-
 export type UnlockGalleryInput = z.infer<typeof unlockGalleryInputSchema>;
 
 export const unlockGalleryOutputSchema = z.object({

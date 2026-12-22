@@ -134,14 +134,10 @@ function verifyPin(deps: AppContainer, body: unknown) {
   });
 }
 
-/** Desbloqueia galeria por PIN ou por nome do evento (link alternativo). */
-export const unlock = route(async (deps, request) => {
-  const body = await readJson(request);
-  if (typeof body === "object" && body !== null && "eventName" in body) {
-    return json(await new cases.UnlockGalleryByPinUseCase(deps).executeByEventName(body));
-  }
-  return json(await verifyPin(deps, body));
-});
+/** Desbloqueia somente o álbum identificado no link, mediante PIN. */
+export const unlock = route(async (deps, request) =>
+  json(await verifyPin(deps, await readJson(request))),
+);
 
 /** Finaliza a seleção de fotos, revalidando o PIN antes do checkout. */
 export const checkout = route(async (deps, request) => {

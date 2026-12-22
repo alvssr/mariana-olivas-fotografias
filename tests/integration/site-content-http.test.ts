@@ -259,9 +259,8 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
     },
   };
   expect(await updated.json()).toEqual(expected);
-  expect(revalidatePath).toHaveBeenCalledTimes(2);
+  expect(revalidatePath).toHaveBeenCalledTimes(1);
   expect(revalidatePath).toHaveBeenCalledWith("/");
-  expect(revalidatePath).toHaveBeenCalledWith("/galeria-privada");
 
   const adminReload = await adminSiteContent(request("/api/admin/site-content"));
   const publicReload = await publicSiteContent(request("/api/site-content"));
@@ -276,6 +275,7 @@ it("publica Hero, Sobre e Rodapé em um PATCH e recarrega Admin, API pública e 
   expect(html).toContain(`src="${heroImageUrl}"`);
   expect(html).toContain(`src="${aboutImageUrl}"`);
   expect(html).toContain("Hero publicado");
+  expect(html).not.toContain('href="/galeria-privada"');
   expect(html).toContain("[--page-container-width:1640px]");
   const heroGrid = html.match(/<div class="([^"]*items-stretch[^"]*lg:grid-cols-12[^"]*)"/)?.[1].split(" ");
   expect(heroGrid).toEqual(expect.arrayContaining([

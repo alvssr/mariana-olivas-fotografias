@@ -13,10 +13,12 @@ import { gallerySharePath } from "./gallery-manager-helpers";
 import { GalleryShareDialog } from "./gallery-share-dialog";
 
 /** Gerencia o vínculo e abre o compartilhamento do álbum na sessão administrativa. */
-export function CrmAlbumAccess({ quote, albums, onSaved }: {
+export function CrmAlbumAccess({ quote, albums, onSaved, copyText, copiedKey }: {
   quote: AdminQuoteRequest;
   albums: readonly CrmPrivateAlbum[];
   onSaved: () => void;
+  copyText: (key: string, value: string) => void;
+  copiedKey: string | null;
 }) {
   const router = useRouter();
   const [selection, setSelection] = useState<string | null>(null);
@@ -26,6 +28,7 @@ export function CrmAlbumAccess({ quote, albums, onSaved }: {
   const selectedId = selection ?? quote.linkedGalleryId ?? "";
   const linked = albums.find(({ id }) => id === quote.linkedGalleryId);
   const accessPath = linked && gallerySharePath({ id: linked.id, type: GalleryType.PRIVATE });
+  const copyKey = `album-link:${quote.id}`;
   const canShare = linked?.status === GalleryStatus.READY || linked?.status === GalleryStatus.DELIVERED;
 
   function handleUnauthorized(cause: unknown) {
@@ -73,7 +76,10 @@ export function CrmAlbumAccess({ quote, albums, onSaved }: {
       </form>
       {linked && accessPath && (
         <div className="flex flex-wrap items-center gap-2 font-label text-label-sm">
-          <a href={accessPath} target="_blank" rel="noreferrer" className="text-primary underline">Link de acesso</a>
+          <a href={accessPath} target="_blank" rel="noopener noreferrer" className="text-primary underline">Link de acesso</a>
+          <Button size="sm" variant="secondary" onClick={() => copyText(copyKey, new URL(accessPath, location.origin).href)}>
+            {copiedKey === copyKey ? "Link copiado" : "Copiar link do álbum"}
+          </Button>
           <span>{linked.hasPin ? "PIN configurado" : "PIN pendente"}</span>
           {canShare && (
             <Button size="sm" variant="secondary" onClick={() => setShareTarget({

@@ -37,44 +37,22 @@ describe("Formato do PIN de álbum", () => {
       });
       await expect(useCase.execute({ galleryId: "gallery-1", pin, clientKey: "http" }))
         .rejects.toMatchObject({ name: "ZodError" });
-      await expect(useCase.executeByEventName({ eventName: "Evento", pin }))
-        .rejects.toMatchObject({ name: "ZodError" });
     },
   );
 });
 
 describe("UnlockGalleryByPinUseCase", () => {
-  it("carrega somente as prévias do ID desbloqueado pelo nome", async () => {
+  it("carrega somente as prévias do álbum desbloqueado pelo ID do link", async () => {
     const harness = createHarness();
     const galleries = harness.repositories.galleries;
     galleries.seedGallery(aDeliveredGallery({ title: "Dom Pizzaria", pinHash: await harness.hasher.hash("Dom007") }));
     galleries.seedPhotos(aPhoto(), aPhoto({ id: "outra", galleryId: "outro" }));
     const deps = { ...harness, galleries };
     const { galleryId } = await new UnlockGalleryByPinUseCase(deps)
-      .executeByEventName({ eventName: "Dom Pizzaria", pin: "Dom007" });
+      .execute({ galleryId: "gallery-1", pin: "Dom007", clientKey: "http" });
     const details = await new GetGalleryDetailsUseCase(deps).execute({ galleryId, pin: "Dom007" });
     expect(details.items).toHaveLength(1);
     expect(details.items[0]).toMatchObject({ photoId: "photo-1", previewUrl: expect.stringContaining("/previews/IMG_0001.jpg") });
-  });
-
-  it("abre álbum privado pelo nome do evento somente com o PIN correspondente", async () => {
-    const harness = createHarness();
-    harness.repositories.galleries.seedGallery(aDeliveredGallery({ title: "Formatura de João" }));
-    const useCase = new UnlockGalleryByPinUseCase({
-      galleries: harness.repositories.galleries,
-      hasher: harness.hasher,
-      rateLimiter: harness.rateLimiter,
-      logger: harness.logger,
-    });
-
-    const eventName = "  FORMATURA DE JOAO ";
-    const missingAlbum = useCase.executeByEventName({ eventName: "Outro evento", pin: "123456" });
-    await expect(missingAlbum).rejects.toBeInstanceOf(AccessDeniedError);
-    const missingAlbumError = await missingAlbum.catch((error: unknown) => error);
-    await expect(useCase.executeByEventName({ eventName, pin: "014826" }))
-      .rejects.toEqual(missingAlbumError);
-    await expect(useCase.executeByEventName({ eventName, pin: "123456" }))
-      .resolves.toMatchObject({ galleryId: "gallery-1", unlocked: true });
   });
 
   it("libera galeria com PIN correto", async () => {

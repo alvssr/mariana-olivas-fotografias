@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
+import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { CrmKanban } from "@/presentation/components/admin/crm-kanban";
 
@@ -147,6 +148,25 @@ describe("CrmKanban — busca por protocolo", () => {
       buttonByText(card!, "Copiar").click();
     });
     expect(writeText).toHaveBeenCalledWith("QUOTE-ABC123");
+  });
+
+  it("mostra e copia o link dedicado do álbum vinculado sem o PIN", async () => {
+    vi.mocked(fetch).mockImplementation(async (path) =>
+      Response.json(path === "/api/admin/quotes"
+        ? {
+          items: [{ ...quotes[0], status: QuoteRequestStatus.WON, linkedGalleryId: "album-1" }],
+          privateAlbums: [{ id: "album-1", title: "Álbum", status: GalleryStatus.DELIVERED, hasPin: true }],
+        }
+        : proposalsPayload()),
+    );
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const card = container.querySelector('[data-protocol="QUOTE-ABC123"]')!;
+    expect(card.querySelector('a[href="/galeria/album-1"]')).not.toBeNull();
+    expect(buttonByText(card, "Gerar PIN e compartilhar")).toBeDefined();
+    await act(async () => buttonByText(card, "Copiar link do álbum").click());
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/galeria/album-1`);
   });
 
   it("filtra por protocolo exato ignorando caixa, espaços e # inicial", async () => {

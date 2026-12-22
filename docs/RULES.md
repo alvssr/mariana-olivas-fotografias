@@ -59,10 +59,10 @@ O desconto do álbum (0 a 99%, inteiro) incide em cada foto cobrada, após a cot
 
 ### 1.5 Descoberta unificada de álbuns
 
-- Existe **uma única página de álbuns** (`/galeria`) para descoberta.
+- A página `/galeria` concentra a descoberta de **álbuns públicos**.
 - A página possui barra de pesquisa por **nome do evento**.
 - Álbuns públicos aparecem com títulos claros de evento e são acessados diretamente.
-- Álbuns privados aparecem no mesmo resultado, mas o conteúdo só é aberto por **modal de PIN**.
+- Álbuns privados são acessados exclusivamente pelo link dedicado `/galeria/[id]` e pelo PIN enviado separadamente pelo estúdio. Antes do PIN, a tela pode mostrar apenas a capa derivada do álbum do link, sem título nem outros dados da galeria.
 - Após o desbloqueio, o cliente visualiza e baixa as fotos tratadas conforme as regras de acesso e pagamento.
 - A antiga página de loja (`/loja`) não deve manter uma experiência concorrente; deve ser alias/redirecionamento para a descoberta unificada.
 - A listagem não deve vazar prévias, títulos sensíveis ou existência de conteúdo privado sem o PIN.

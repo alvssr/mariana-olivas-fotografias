@@ -40,7 +40,7 @@ export function CartCheckout({
   onOpen: () => void;
   removeAlbum: (albumId: string) => void;
   onPurchase: (purchased: readonly CartAlbum[]) => void;
-  onStatus: (status: CartOrderOutput) => void;
+  onStatus?: (status: CartOrderOutput) => void;
   emailAvailable: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -59,7 +59,7 @@ export function CartCheckout({
   const attempt = useRef<{ downloadToken: string; request: string; uncertain: boolean } | null>(null);
   const statusRequest = useRef(0);
   const manualRequest = useRef(false);
-  const statusCallback = useEffectEvent(onStatus);
+  const statusCallback = useEffectEvent((status: CartOrderOutput) => onStatus?.(status));
   const openFromEmail = useEffectEvent(onOpen);
   const [polling, setPolling] = useState(false);
   const [viewSavedOrder, setViewSavedOrder] = useState(false);

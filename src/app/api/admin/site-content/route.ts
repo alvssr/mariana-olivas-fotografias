@@ -12,9 +12,6 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   const response = await updateHandler(request);
-  if (response.ok) {
-    revalidatePath("/");
-    revalidatePath("/galeria-privada");
-  }
+  if (response.ok) revalidatePath("/");
   return response;
 }

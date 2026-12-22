@@ -1,5 +1,8 @@
 import { setupHttpHarness, adminHeaders, asaasWebhookHeaders, galleryCredentials, post } from "./http-test-helpers";
 import { expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import GaleriaPage from "@/app/galeria/[slug]/page";
 import { POST as webhook } from "@/app/api/webhooks/payments/route";
 import { POST as unlock } from "@/app/api/galleries/unlock/route";
 import { POST as download } from "@/app/api/galleries/download/route";
@@ -18,10 +21,71 @@ import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { ExpireGalleriesUseCase } from "@/application/use-cases/admin/expire-galleries.use-case";
+import { defaultSiteContent } from "@/application/use-cases/site-content";
 import { ALBUM_DELIVERY_WINDOW_MS } from "@/domain/services/album-delivery";
 import { aDeliveredGallery, aGallery, aPhoto, anOrder, aPaidOrder } from "../../support/in-memory";
 
 const getHarness = setupHttpHarness();
+
+async function renderAlbumLogin(slug: string) {
+  const stream = await renderToReadableStream(createElement(GaleriaPage, { params: Promise.resolve({ slug }) }));
+  await stream.allReady;
+  return new Response(stream).text();
+}
+
+it("renderiza só a capa derivada selecionada para o álbum do link, sem listar álbuns", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(
+    aDeliveredGallery({ title: "Título privado", coverPhotoId: "photo-1", expiresAt: new Date(h.now().getTime() + 90_000) }),
+    aDeliveredGallery({ id: "outro-album", title: "Outro título privado", coverPhotoId: "other-cover" }),
+  );
+  const cover = aPhoto();
+  h.repositories.galleries.seedPhotos(
+    cover,
+    aPhoto({ id: "other-cover", galleryId: "outro-album", previewKey: "previews/other-cover.jpg" }),
+  );
+  const listAll = vi.spyOn(h.repositories.galleries, "listAll");
+
+  const html = await renderAlbumLogin("gallery-1");
+  expect(html).toContain(`https://r2.test/${cover.previewKey}`);
+  expect(html).toContain('alt="Capa do álbum privado"');
+  expect(html).toContain('name="pin"');
+  for (const privateValue of [cover.originalKey, "other-cover", "Título privado", "Outro título privado", 'name="eventName"']) {
+    expect(html).not.toContain(privateValue);
+  }
+  expect(listAll).not.toHaveBeenCalled();
+  expect(h.storage.downloads).toEqual([{ key: cover.previewKey, expiresInSeconds: 90 }]);
+});
+
+it("renderiza a capa do estúdio quando não há capa ou a foto pertence a outro álbum", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(
+    aDeliveredGallery(),
+    aDeliveredGallery({ id: "capa-invalida", coverPhotoId: "photo-1" }),
+  );
+  h.repositories.galleries.seedPhotos(aPhoto());
+  for (const id of ["gallery-1", "capa-invalida"]) {
+    const html = await renderAlbumLogin(id);
+    expect(html).toContain(`alt="${defaultSiteContent().hero.imageAlt}"`);
+    expect(html).not.toContain("/previews/");
+  }
+  expect(h.storage.downloads).toEqual([]);
+});
+
+it("exige o ID do link e o PIN desse álbum, sem descobrir outro pelo nome ou PIN", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(
+    aDeliveredGallery(),
+    aDeliveredGallery({ id: "outro-album", title: "Evento privado", pinHash: "argon2id$Outro6" }),
+  );
+  const listAll = vi.spyOn(h.repositories.galleries, "listAll");
+  expect((await unlock(post({ eventName: "Evento privado", pin: "Outro6" }))).status).toBe(400);
+  expect((await unlock(post({ galleryId: "gallery-1", pin: "Outro6" }))).status).toBe(403);
+  const response = await unlock(post(galleryCredentials));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ galleryId: "gallery-1", unlocked: true });
+  expect(listAll).not.toHaveBeenCalled();
+});
 
 async function galleryDeletionRequest(mediaIds?: string[], confirmedOrderCount?: number) {
   return new Request(`https://studio.test/api/admin/galleries/gallery-1${mediaIds ? "/media" : ""}`, {

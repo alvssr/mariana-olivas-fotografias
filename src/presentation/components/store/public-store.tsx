@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CartOrderOutput } from "@/application/dtos/cart";
 import {
   listPublicGalleriesOutputSchema,
   listPublicGalleryPhotosOutputSchema,
@@ -12,7 +11,6 @@ import {
 } from "@/application/dtos/public-store";
 import { searchAlbumsByEventName } from "@/application/use-cases/galleries/search-albums";
 import type { CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
-import { PrivateGallery } from "../gallery/private-gallery";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -50,19 +48,13 @@ function formatCurrency(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }
 
-export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
-  initialAlbumId?: string; initialPrivateAlbumId?: string;
-} = {}) {
+export function PublicStore({ initialAlbumId }: { initialAlbumId?: string } = {}) {
   const [phase, setPhase] = useState<AlbumsPhase>("loading");
   const [albums, setAlbums] = useState<ListPublicGalleriesOutput["items"]>([]);
   const [emailAvailable, setEmailAvailable] = useState(false);
   const [albumsError, setAlbumsError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
-  const [privateAlbumPhase, setPrivateAlbumPhase] = useState<
-    "locked" | "open" | null
-  >(initialPrivateAlbumId ? "locked" : null);
-  const privateAlbumId = initialPrivateAlbumId;
 
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PublicGalleryPhoto[]>([]);
@@ -73,7 +65,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
   const [photosPageSize, setPhotosPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [cart, setCart] = useState<CartAlbum[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
-  const [cartOrder, setCartOrder] = useState<CartOrderOutput | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const photosRequestRef = useRef(0);
@@ -212,11 +203,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
     setCart((current) => current.filter((group) => group.albumId !== albumId));
   }
 
-  function addPrivateSelection(group: CartAlbum) {
-    setCart((current) => [...current.filter(({ albumId }) => albumId !== group.albumId), group]);
-    setCartOpen(true);
-  }
-
   const lightboxPhoto =
     lightboxIndex !== null ? (photos[lightboxIndex] ?? null) : null;
 
@@ -270,7 +256,7 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
   const filteredAlbums = searchAlbumsByEventName(albums, query);
 
   const discovery = (
-    <section className="bg-surface" hidden={privateAlbumPhase === "open"}>
+    <section className="bg-surface">
       <div className="border-b border-border py-6">
         <div className="mx-auto flex max-w-[1320px] flex-col gap-5 px-5 md:px-8 lg:px-12">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -659,28 +645,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
   return (
     <>
       {discovery}
-      {privateAlbumPhase ? (
-        <>
-          {privateAlbumPhase === "open" ? (
-            <div className="mx-auto max-w-[1440px] px-5 py-4 md:px-8 lg:px-12">
-              <Button variant="secondary" onClick={() => setPrivateAlbumPhase(null)}>
-                Voltar aos álbuns
-              </Button>
-              <Button variant="secondary" className="ml-2" onClick={() => setCartOpen(true)}>
-                Carrinho e pedidos ({cartSize})
-              </Button>
-            </div>
-          ) : null}
-          <PrivateGallery
-            galleryId={privateAlbumId}
-            initialEventName={query}
-            onClose={() => setPrivateAlbumPhase(null)}
-            onOpened={() => setPrivateAlbumPhase("open")}
-            onAddToCart={addPrivateSelection}
-            cartOrder={cartOrder}
-          />
-        </>
-      ) : null}
       <CartCheckout
         groups={cart}
         open={cartOpen}
@@ -688,7 +652,6 @@ export function PublicStore({ initialAlbumId, initialPrivateAlbumId }: {
         onClose={() => setCartOpen(false)}
         removeAlbum={removeAlbum}
         onPurchase={(purchased) => setCart((current) => current.filter((group) => !purchased.includes(group)))}
-        onStatus={setCartOrder}
         emailAvailable={emailAvailable}
       />
     </>

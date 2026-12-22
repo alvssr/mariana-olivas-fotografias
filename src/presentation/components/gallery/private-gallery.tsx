@@ -94,30 +94,24 @@ function HeartIcon({ filled }: { filled: boolean }) {
 }
 
 export function PrivateGallery({
-  galleryId: initialGalleryId,
-  initialEventName,
+  galleryId,
   initialPin,
   standalone = false,
   onClose,
-  onOpened,
   onAddToCart,
   cartOrder,
 }: {
-  galleryId?: string;
-  initialEventName?: string;
+  galleryId: string;
   /** PIN já validado; quando presente, a galeria carrega sem pedir o PIN novamente. */
   initialPin?: string;
   /** Remove o deslocamento do cabeçalho fixo quando a página não usa o Header global. */
   standalone?: boolean;
   onClose?: () => void;
-  onOpened?: () => void;
   onAddToCart: (group: CartAlbum) => void;
   cartOrder?: CartOrderOutput | null;
 }) {
   const router = useRouter();
-  const hasInitialAccess = Boolean(initialGalleryId && initialPin);
-  const [galleryId, setGalleryId] = useState(initialGalleryId ?? "");
-  const [eventName, setEventName] = useState(initialEventName ?? "");
+  const hasInitialAccess = Boolean(initialPin);
   const [phase, setPhase] = useState<Phase>(hasInitialAccess ? "loading" : "locked");
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
@@ -158,7 +152,7 @@ export function PrivateGallery({
   const loadGallery = useCallback(
     async (
       pinToUse: string,
-      options: { keepSelection: boolean; silent?: boolean; openedGalleryId?: string },
+      options: { keepSelection: boolean; silent?: boolean },
     ) => {
       const requestId = ++loadRequestRef.current;
       if (!options.silent) {
@@ -167,7 +161,7 @@ export function PrivateGallery({
       }
       try {
         const url = new URL("/api/galleries/details", window.location.origin);
-        url.searchParams.set("galleryId", options.openedGalleryId ?? galleryId);
+        url.searchParams.set("galleryId", galleryId);
         url.searchParams.set("limit", "100");
         const response = await fetch(url.toString(), {
           cache: "no-store",
@@ -193,7 +187,7 @@ export function PrivateGallery({
         }
 
         const parsed = getGalleryDetailsOutputSchema.safeParse(body);
-        if (!parsed.success) {
+        if (!parsed.success || parsed.data.galleryId !== galleryId) {
           throw new Error("Resposta inesperada ao carregar a galeria.");
         }
         const data = parsed.data;
@@ -239,10 +233,10 @@ export function PrivateGallery({
   );
 
   useEffect(() => {
-    if (!initialGalleryId || !initialPin || initialLoadRef.current) return;
+    if (!initialPin || initialLoadRef.current) return;
     initialLoadRef.current = true;
-    void loadGallery(initialPin, { keepSelection: false, openedGalleryId: initialGalleryId });
-  }, [initialGalleryId, initialPin, loadGallery]);
+    void loadGallery(initialPin, { keepSelection: false });
+  }, [initialPin, loadGallery]);
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,14 +247,13 @@ export function PrivateGallery({
     }
     setPinError(null);
     setRateLimitSeconds(null);
-    const target = initialGalleryId ? { galleryId: initialGalleryId } : { eventName };
     setPhase("unlocking");
     try {
       const response = await fetch("/api/galleries/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...target,
+          galleryId,
           pin: parsedPin.data,
         }),
       });
@@ -287,17 +280,14 @@ export function PrivateGallery({
         return;
       }
       const parsed = unlockGalleryOutputSchema.safeParse(body);
-      if (!parsed.success) {
+      if (!parsed.success || parsed.data.galleryId !== galleryId) {
         setPinError("Resposta inesperada ao validar o PIN.");
         setPhase("locked");
         return;
       }
-      const openedGalleryId = parsed.data.galleryId;
-      setGalleryId(openedGalleryId);
       setUnlockedPin(parsedPin.data);
       setPin("");
-      onOpened?.();
-      await loadGallery(parsedPin.data, { keepSelection: false, openedGalleryId });
+      await loadGallery(parsedPin.data, { keepSelection: false });
     } catch {
       setPinError(
         "Falha de conexão ao validar o PIN. Verifique sua internet e tente novamente.",
@@ -501,13 +491,10 @@ export function PrivateGallery({
   if (showAccessDialog) {
     return (
       <GalleryPinDialog
-        galleryId={initialGalleryId}
-        eventName={eventName}
         pin={pin}
         pinError={pinError}
         rateLimitSeconds={rateLimitSeconds}
         unlocking={phase === "unlocking"}
-        onEventNameChange={setEventName}
         onPinChange={(value) => { setPin(value); setPinError(null); }}
         onClose={closeAccessDialog}
         onSubmit={handleUnlock}
@@ -539,7 +526,7 @@ export function PrivateGallery({
             Confira o endereço recebido por e-mail ou fale com o estúdio.
           </p>
           <div className="flex flex-wrap gap-3">
-            <ButtonLink href="/galeria">Tentar outro código</ButtonLink>
+            <ButtonLink href="/galeria">Ver eventos públicos</ButtonLink>
           </div>
         </Card>
       </section>

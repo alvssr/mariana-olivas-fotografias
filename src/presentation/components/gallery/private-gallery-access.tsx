@@ -2,16 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { CartOrderOutput } from "@/application/dtos/cart";
 import { galleryPinSchema, unlockGalleryOutputSchema } from "@/application/dtos/galleries";
-import { listPublicGalleriesOutputSchema } from "@/application/dtos/public-store";
 import type { CartAlbum } from "@/application/use-cases/billing/estimate-cart-album";
 import { shouldBypassImageOptimization } from "../home/home-content";
 import { CartCheckout } from "../store/cart-checkout";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { PasswordInput } from "../ui/password-input";
 import { PrivateGallery } from "./private-gallery";
 
@@ -25,16 +23,6 @@ function toErrorMessage(body: unknown, fallback: string): string {
   return parsed.message ?? fallback;
 }
 
-function AlbumIcon() {
-  return (
-    <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="14" rx="2" />
-      <circle cx="8.5" cy="10" r="1.5" />
-      <path d="m21 15-5-5L5 19" />
-    </svg>
-  );
-}
-
 function LockIcon() {
   return (
     <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -45,66 +33,46 @@ function LockIcon() {
 }
 
 interface PrivateGalleryAccessProps {
-  coverImageUrl: string;
-  coverImageAlt: string;
+  galleryId: string;
+  coverUrl: string | null;
+  fallbackCover: { imageUrl: string; imageAlt: string };
   studioName: string;
   studioEmail: string;
   studioWhatsApp?: string;
+  emailAvailable: boolean;
 }
-
-type Session = { galleryId: string; pin: string };
 
 /** Tela de acesso por PIN e galeria privada sem o Header global. */
 export function PrivateGalleryAccess({
-  coverImageUrl,
-  coverImageAlt,
+  galleryId,
+  coverUrl,
+  fallbackCover,
   studioName,
   studioEmail,
   studioWhatsApp,
+  emailAvailable,
 }: PrivateGalleryAccessProps) {
-  const [identifier, setIdentifier] = useState("");
+  const [coverFailed, setCoverFailed] = useState(false);
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [rateLimitSeconds, setRateLimitSeconds] = useState<number | null>(null);
   const [unlocking, setUnlocking] = useState(false);
-  const [session, setSession] = useState<Session | null>(null);
+  const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
   const [cart, setCart] = useState<CartAlbum[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [cartOrder, setCartOrder] = useState<CartOrderOutput | null>(null);
-  const [emailAvailable, setEmailAvailable] = useState(false);
-
   const whatsappDigits = studioWhatsApp?.replace(/\D/g, "");
-  const albumName = identifier.trim();
-  const contactMessage = albumName
-    ? `Olá! Preciso recuperar o PIN do meu Álbum Exclusivo: ${albumName}.`
-    : "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo.";
+  const contactMessage = "Olá! Preciso recuperar o PIN do meu Álbum Exclusivo.";
   const studioContact = whatsappDigits
     ? `https://wa.me/${whatsappDigits}?${new URLSearchParams({ text: contactMessage })}`
     : `mailto:${studioEmail}`;
 
-  useEffect(() => {
-    if (!session) return;
-    let active = true;
-    fetch("/api/store/galleries", { cache: "no-store" })
-      .then(async (response) => (response.ok ? response.json() : null))
-      .then((body: unknown) => {
-        const parsed = listPublicGalleriesOutputSchema.safeParse(body);
-        if (active && parsed.success) setEmailAvailable(parsed.data.orderEmailAvailable);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [session]);
+  const dedicatedCover = !coverFailed ? coverUrl : null;
+  const coverImageUrl = dedicatedCover ?? fallbackCover.imageUrl;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (unlocking) return;
-    const eventName = identifier.trim();
-    if (!eventName) {
-      setError("Informe o nome do evento ou o código da galeria.");
-      return;
-    }
     const parsedPin = galleryPinSchema.safeParse(pin);
     if (!parsedPin.success) {
       setError(parsedPin.error.issues[0]?.message ?? "PIN inválido.");
@@ -117,7 +85,7 @@ export function PrivateGalleryAccess({
       const response = await fetch("/api/galleries/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventName, pin: parsedPin.data }),
+        body: JSON.stringify({ galleryId, pin: parsedPin.data }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (response.status === 429) {
@@ -132,18 +100,18 @@ export function PrivateGalleryAccess({
           response.status === 403
             ? toErrorMessage(
                 body,
-                "Não foi possível abrir a galeria. Confira o nome do evento e o PIN.",
+                "Não foi possível abrir a galeria. Confira o PIN enviado pelo estúdio.",
               )
             : toErrorMessage(body, "Não foi possível validar o PIN."),
         );
         return;
       }
       const parsed = unlockGalleryOutputSchema.safeParse(body);
-      if (!parsed.success) {
+      if (!parsed.success || parsed.data.galleryId !== galleryId) {
         setError("Resposta inesperada ao validar o PIN.");
         return;
       }
-      setSession({ galleryId: parsed.data.galleryId, pin: parsedPin.data });
+      setUnlockedPin(parsedPin.data);
       setPin("");
     } catch {
       setError(
@@ -162,13 +130,14 @@ export function PrivateGalleryAccess({
     setCartOpen(true);
   }
 
-  if (session) {
+  if (unlockedPin) {
     return (
       <div className="flex min-h-screen flex-col bg-background">
         <PrivateGallery
-          galleryId={session.galleryId}
-          initialPin={session.pin}
+          galleryId={galleryId}
+          initialPin={unlockedPin}
           standalone
+          onClose={() => setUnlockedPin(null)}
           onAddToCart={addPrivateSelection}
           cartOrder={cartOrder}
         />
@@ -197,10 +166,11 @@ export function PrivateGalleryAccess({
       <section className="relative flex min-h-[340px] flex-col justify-end overflow-hidden border-b border-border bg-surface-subtle lg:col-span-7 lg:min-h-screen lg:border-b-0 lg:border-r">
         <Image
           src={coverImageUrl}
-          alt={coverImageAlt}
+          alt={dedicatedCover ? "Capa do álbum privado" : fallbackCover.imageAlt}
           fill
           priority
-          unoptimized={shouldBypassImageOptimization(coverImageUrl)}
+          unoptimized={Boolean(dedicatedCover) || shouldBypassImageOptimization(coverImageUrl)}
+          onError={dedicatedCover ? () => setCoverFailed(true) : undefined}
           sizes="(min-width: 1024px) 58vw, 100vw"
           className="object-cover"
         />
@@ -225,12 +195,6 @@ export function PrivateGalleryAccess({
           >
             {studioName}
           </Link>
-          <Link
-            href="/galeria"
-            className="shrink-0 font-label text-label-md text-on-surface-muted transition-colors duration-200 hover:text-primary"
-          >
-            Eventos Públicos
-          </Link>
         </header>
 
         <div className="mx-auto my-auto flex w-full max-w-md flex-col gap-gutter-xl py-section-sm">
@@ -242,8 +206,7 @@ export function PrivateGalleryAccess({
               Acesse sua Galeria Privada
             </h1>
             <p className="text-pretty font-body text-body-md text-on-surface-muted">
-              Informe o nome do evento ou o código do álbum e o PIN enviado pelo
-              estúdio para visualizar, selecionar suas fotografias favoritas e
+              Informe o PIN enviado pelo estúdio para visualizar, selecionar suas fotografias favoritas e
               liberar o download em alta resolução.
             </p>
           </div>
@@ -263,19 +226,6 @@ export function PrivateGalleryAccess({
           ) : null}
 
           <form className="flex flex-col gap-gutter-lg" onSubmit={handleSubmit} noValidate>
-            <Input
-              label="Nome do evento ou código da galeria"
-              name="eventName"
-              value={identifier}
-              onChange={(event) => {
-                setIdentifier(event.target.value);
-                setError(null);
-              }}
-              maxLength={128}
-              placeholder="Ex.: Casamento Camila e Henrique"
-              leadingIcon={<AlbumIcon />}
-              required
-            />
             <PasswordInput
               label="PIN ou senha de acesso"
               name="pin"

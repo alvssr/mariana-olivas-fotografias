@@ -1,20 +1,16 @@
 import { useEffect, useRef, type FormEvent } from "react";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { PasswordInput } from "../ui/password-input";
 
-/** Diálogo de desbloqueio com identificação opcional do álbum. */
+/** Diálogo de revalidação do PIN do álbum atual. */
 export function GalleryPinDialog({
-  galleryId, eventName, pin, pinError, rateLimitSeconds, unlocking, onEventNameChange, onPinChange, onClose, onSubmit,
+  pin, pinError, rateLimitSeconds, unlocking, onPinChange, onClose, onSubmit,
 }: {
-  galleryId?: string;
-  eventName: string;
   pin: string;
   pinError: string | null;
   rateLimitSeconds: number | null;
   unlocking: boolean;
-  onEventNameChange: (value: string) => void;
   onPinChange: (value: string) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -41,16 +37,6 @@ export function GalleryPinDialog({
         Abrir álbum privado
       </h1>
       <form className="mt-4 flex flex-col gap-4" onSubmit={onSubmit}>
-        {!galleryId ? (
-          <Input
-            label="Nome completo do evento ou código da galeria"
-            name="eventName"
-            value={eventName}
-            onChange={(event) => onEventNameChange(event.target.value)}
-            maxLength={128}
-            required
-          />
-        ) : null}
         <PasswordInput
           label="PIN de acesso"
           name="pin"

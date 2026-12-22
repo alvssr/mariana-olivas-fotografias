@@ -55,10 +55,11 @@ Regras:
 
 ### 5. Descoberta unificada
 
-- Uma única página de álbuns (`/galeria`) concentra a descoberta.
+- A página `/galeria` concentra a descoberta de álbuns públicos.
 - Há uma barra de pesquisa por **nome do evento**.
 - Álbuns públicos aparecem com títulos claros de evento e são acessados diretamente.
-- Álbuns privados aparecem no mesmo resultado, mas o conteúdo só é aberto por **modal de PIN**.
+- Álbuns privados têm um link dedicado `/galeria/[id]` com desbloqueio por PIN, sem busca por nome ou link no menu público.
+- Na tela de desbloqueio, o link autoriza apenas a capa com marca d'água escolhida pelo estúdio para aquele álbum ativo. O servidor valida a associação da foto e assina a prévia por até cinco minutos, limitada à validade do álbum. Sem prévia disponível, aplica-se a capa padrão do estúdio. Título, originais e demais mídias continuam protegidos pelo PIN e pelas regras de acesso/download.
 - Após o desbloqueio, o cliente visualiza e baixa as fotos tratadas conforme as regras de acesso e pagamento.
 - A rota antiga de loja (`/loja`) deve ser tratada como alias/redirecionamento para a descoberta unificada, sem manter duas experiências concorrentes.
 
@@ -79,11 +80,11 @@ Regras:
 ## Consequências e trade-offs
 
 - (+) Um único status de ativação simplifica permissões, métricas, painel administrativo e testes.
-- (+) A descoberta unificada reduz atrito e mantém públicos e privados na mesma jornada.
+- (+) A busca pública concentra os eventos à venda; o cliente do álbum privado abre o link que recebeu.
 - (+) A marca d'água obrigatória em todas as prévias públicas protege o acervo e reduz uso indevido.
 - (−) É necessária migração dos estados legados `READY`/`DELIVERED` para `PUBLISHED`, incluindo dados e testes existentes.
 - (−) O feedback pós-download deixa de poder depender de um estado "entregue"; o gatilho passa a ser o evento de download concluído (ADR-0010).
-- (−) A descoberta unificada exige que a busca diferencie título público de álbum privado bloqueado sem vazar conteúdo.
+- (−) Quem perder o link de um álbum privado precisa pedi-lo ao estúdio. A capa derivada fica visível a quem tem o link.
 - **Nota de implementação:** esta decisão é normativa. O código atual ainda pode usar `READY`/`DELIVERED`; qualquer evolução deve convergir para `PUBLISHED` e não criar novos estados de entrega.
 
 ## Atualização sobre edição e preço

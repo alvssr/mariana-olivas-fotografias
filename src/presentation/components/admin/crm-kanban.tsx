@@ -129,7 +129,13 @@ export function CrmKanban() {
                           key={quote.id}
                           quote={quote}
                           albumAccess={isWonQuoteStatus(quote.status) ? (
-                            <CrmAlbumAccess quote={quote} albums={crm.privateAlbums} onSaved={crm.refresh} />
+                            <CrmAlbumAccess
+                              quote={quote}
+                              albums={crm.privateAlbums}
+                              onSaved={crm.refresh}
+                              copyText={crm.copyText}
+                              copiedKey={crm.copiedKey}
+                            />
                           ) : null}
                           column={column}
                           proposal={proposal}

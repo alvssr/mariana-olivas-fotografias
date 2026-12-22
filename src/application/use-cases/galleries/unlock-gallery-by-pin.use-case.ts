@@ -1,8 +1,6 @@
 import { GalleryStatus } from "@/domain/enums/gallery-status";
-import { normalizeEventName } from "./search-albums";
 import { AccessDeniedError } from "@/domain/errors/domain-error";
 import {
-  unlockGalleryByEventInputSchema,
   unlockGalleryInputSchema,
   unlockGalleryOutputSchema,
   type UnlockGalleryOutput,
@@ -31,32 +29,6 @@ export interface UnlockGalleryByPinDeps {
 export class UnlockGalleryByPinUseCase {
   constructor(private readonly deps: UnlockGalleryByPinDeps) {}
 
-  async executeByEventName(rawInput: unknown): Promise<UnlockGalleryOutput> {
-    const { eventName, pin } = unlockGalleryByEventInputSchema.parse(rawInput);
-    const now = this.deps.now?.() ?? new Date();
-    const search = normalizeEventName(eventName);
-    const galleries = (await this.deps.galleries.listAll()).filter(
-      (gallery) =>
-        gallery.isPrivate &&
-        (gallery.status === GalleryStatus.READY || gallery.status === GalleryStatus.DELIVERED) &&
-        !gallery.isExpired(now) &&
-        (gallery.id === eventName || normalizeEventName(gallery.title) === search),
-    );
-
-    const matches: UnlockGalleryOutput[] = [];
-    for (const gallery of galleries) {
-      try {
-        matches.push(await this.execute({ galleryId: gallery.id, pin, clientKey: "http" }));
-      } catch (error) {
-        if (!(error instanceof AccessDeniedError || error instanceof NotFoundError ||
-            error instanceof RateLimitExceededError)) throw error;
-      }
-    }
-
-    if (matches.length === 1) return matches[0]!;
-    throw new AccessDeniedError("Não foi possível abrir o álbum. Confira o nome ou código do evento e o PIN.");
-  }
-
   async execute(rawInput: unknown): Promise<UnlockGalleryOutput> {
     const input = unlockGalleryInputSchema.parse(rawInput);
 
@@ -71,6 +43,8 @@ export class UnlockGalleryByPinUseCase {
           !(await this.deps.galleries.listPhotos(gallery.id, { limit: 1, delivery: { closedAt, now } })).items.length) {
         gallery.assertNotExpired(now);
       }
+    } else if (gallery.status !== GalleryStatus.READY && gallery.status !== GalleryStatus.DELIVERED) {
+      throw new AccessDeniedError("Galeria indisponível.");
     }
 
     const rateKey = `gallery-pin:${input.galleryId}:${input.clientKey}`;
