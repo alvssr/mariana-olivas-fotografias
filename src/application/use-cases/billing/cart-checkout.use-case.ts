@@ -43,7 +43,7 @@ export class CartCheckoutUseCase {
     const requiredGroups = [...input.groups].sort((left, right) => left.albumId.localeCompare(right.albumId));
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
-    const clientEmail = input.clientEmail ? Email.create(input.clientEmail) : undefined;
+    const clientEmail = Email.create(input.clientEmail);
     for (const group of requiredGroups) {
       if (group.kind === "PRIVATE_EXTRA") {
         await new UnlockGalleryByPinUseCase(this.deps).execute({
@@ -65,15 +65,13 @@ export class CartCheckoutUseCase {
       key,
       phone: input.phone,
       cpfCnpj: input.cpfCnpj,
+      customerName: input.clientName,
       request: [requiredGroups.map(({ albumId, photoIds, kind, expectedPrice }) =>
-        [albumId, kind, [...photoIds].sort(), expectedPrice]), input.paymentMethod, input.phone, input.cpfCnpj, clientEmail?.value],
+        [albumId, kind, [...photoIds].sort(), expectedPrice]), input.paymentMethod, input.phone, input.cpfCnpj, clientEmail.value, input.clientName],
       parseOutput: (value) => cartCheckoutOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       replayLegacy: async () => { throw new IdempotencyConflictError(); },
       prepare: async (tx) => {
-        if (this.deps.sendOrderRecoveryMail && !clientEmail) {
-          throw new BusinessRuleError("Informe o e-mail para receber as mídias compradas.");
-        }
         const orderId = idFactory("order");
         const items: OrderItem[] = [];
         const purchasedIds: string[] = [];
@@ -143,7 +141,7 @@ export class CartCheckoutUseCase {
       },
       afterChargeRejected: (tx, order) => tx.galleries.releaseOrderPhotos(order.id),
     });
-    if (!output.duplicate && clientEmail && this.deps.sendOrderRecoveryMail) {
+    if (!output.duplicate && this.deps.sendOrderRecoveryMail) {
       try {
         await this.deps.sendOrderRecoveryMail({
           email: clientEmail.value, downloadToken: input.downloadToken, orderId: output.orderId, resend: false,

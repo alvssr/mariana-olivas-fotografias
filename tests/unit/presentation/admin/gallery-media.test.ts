@@ -13,13 +13,34 @@ function makeFile(name: string, type: string, size = 1024): File {
 }
 
 describe("gallery-media", () => {
-  it("aceita vídeo somente em álbum privado e monta o accept do input", () => {
+  it("inclui MIME e extensões de vídeo no accept apenas para álbuns privados", () => {
     expect(acceptedUploadMimeTypes(GalleryType.PRIVATE)).toContain(
       "video/mp4",
     );
+    expect(acceptedUploadMimeTypes(GalleryType.PRIVATE)).toContain(".mov");
     expect(acceptedUploadMimeTypes(GalleryType.PUBLIC_EVENT)).not.toContain(
       "video/mp4",
     );
+    expect(acceptedUploadMimeTypes(GalleryType.PUBLIC_EVENT)).not.toContain(".mov");
+  });
+
+  it("preserva os formatos aceitos quando o navegador omite o MIME e rejeita divergências", () => {
+    const files = [
+      makeFile("foto.JPEG", ""),
+      makeFile("foto.webp", "image/webp"),
+      makeFile("clipe.MOV", ""),
+      makeFile("clipe.webm", "video/webm"),
+      makeFile("divergente.png", "image/jpeg"),
+    ];
+    const { accepted, rejected } = classifyUploadFiles(files, GalleryType.PRIVATE);
+
+    expect(accepted.map(({ name, type }) => [name, type])).toEqual([
+      ["foto.JPEG", "image/jpeg"],
+      ["foto.webp", "image/webp"],
+      ["clipe.MOV", "video/quicktime"],
+      ["clipe.webm", "video/webm"],
+    ]);
+    expect(rejected).toEqual(["divergente.png (formato não suportado)"]);
   });
 
   it("classifica arquivos aceitos e rejeitados com as mensagens da UI", () => {

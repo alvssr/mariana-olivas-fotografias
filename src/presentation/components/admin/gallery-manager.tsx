@@ -30,6 +30,7 @@ export function GalleryManager() {
     notice,
     busy,
     savingGallery,
+    uploading,
     updatingStatus,
     cover,
     form,
@@ -190,7 +191,7 @@ export function GalleryManager() {
             activeTab={activeTab}
             onTabChange={setActiveTab}
             albumType={form.type}
-            busy={busy}
+            filesDisabled={busy && !uploading}
             mediaCount={mediaCount}
             queueCount={queue.length}
             onAddFiles={addFiles}

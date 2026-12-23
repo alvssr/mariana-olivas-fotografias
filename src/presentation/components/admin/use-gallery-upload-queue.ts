@@ -99,25 +99,20 @@ export function useGalleryUploadQueue({
   );
 
   function addFiles(fileList: FileList | File[]) {
-    const incoming = Array.from(fileList);
-    const { accepted, rejected } = classifyUploadFiles(incoming, albumType);
-    const acceptedSet = new Set(accepted);
-    const added: GalleryQueueItem[] = [];
-
-    incoming.forEach((file, index) => {
-      if (!acceptedSet.has(file)) return;
+    const { accepted, rejected } = classifyUploadFiles(Array.from(fileList), albumType);
+    const added = accepted.map<GalleryQueueItem>((file, index) => {
       const previewUrl = URL.createObjectURL(file);
       previewUrlsRef.current.push(previewUrl);
-      added.push({
+      return {
         id: makeQueueId(file, index),
         file,
         previewUrl,
         status: "pending",
-      });
+      };
     });
 
     if (added.length > 0) {
-      if (queue.length === 0) setRemovedCompletedCount(0);
+      if (queue.length === 0 && !uploading) setRemovedCompletedCount(0);
       setQueue((current) => [...current, ...added]);
       onShowQueueTab();
       setNotice(null);

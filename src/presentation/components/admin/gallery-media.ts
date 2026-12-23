@@ -1,8 +1,8 @@
 import type { RequestPhotoUploadBatchOutput } from "@/application/dtos/admin";
+import { MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import type { BadgeTone } from "../ui/badge";
 
-const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_TICKET_FILES = 5;
 export const DIMENSION_CONCURRENCY = 3;
 
@@ -16,6 +16,16 @@ export const VIDEO_MIME_TYPES = [
   "video/webm",
   "video/quicktime",
 ] as const;
+
+const UPLOAD_MIME_BY_EXTENSION: Readonly<Partial<Record<string, string>>> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+};
 
 export type UploadStatus =
   | "pending"
@@ -67,12 +77,16 @@ export function acceptsVideoForAlbum(type: GalleryType): boolean {
   return type === GalleryType.PRIVATE;
 }
 
-/** Lista de tipos MIME aceitos pelo input de arquivos conforme o tipo do álbum. */
+/** Lista de tipos MIME e extensões aceitos pelo input conforme o tipo do álbum. */
 export function acceptedUploadMimeTypes(type: GalleryType): string {
-  return [
+  const mimeTypes: readonly string[] = [
     ...PHOTO_MIME_TYPES,
     ...(acceptsVideoForAlbum(type) ? VIDEO_MIME_TYPES : []),
-  ].join(",");
+  ];
+  const extensions = Object.entries(UPLOAD_MIME_BY_EXTENSION)
+    .filter(([, mimeType]) => mimeType && mimeTypes.includes(mimeType))
+    .map(([extension]) => extension);
+  return [...mimeTypes, ...extensions].join(",");
 }
 
 /**
@@ -87,18 +101,18 @@ export function classifyUploadFiles(
   const rejected: string[] = [];
 
   files.forEach((file) => {
-    const allowed =
-      isPhotoMimeType(file.type) ||
-      (acceptsVideoForAlbum(albumType) && isVideoMimeType(file.type));
-    if (!allowed) {
+    const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
+    const mimeType = UPLOAD_MIME_BY_EXTENSION[extension];
+    if (!mimeType || (file.type && file.type !== mimeType) ||
+        (isVideoMimeType(mimeType) && !acceptsVideoForAlbum(albumType))) {
       rejected.push(`${file.name} (formato não suportado)`);
       return;
     }
-    if (file.size <= 0 || file.size > MAX_UPLOAD_FILE_BYTES) {
+    if (file.size <= 0 || file.size > MAX_PHOTO_UPLOAD_BYTES) {
       rejected.push(`${file.name} (acima de 50 MB)`);
       return;
     }
-    accepted.push(file);
+    accepted.push(file.type ? file : new File([file], file.name, { type: mimeType, lastModified: file.lastModified }));
   });
 
   return { accepted, rejected };

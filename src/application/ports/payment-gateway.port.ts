@@ -9,6 +9,7 @@ export interface CreateChargeInput {
   description: string;
   phone?: string;
   cpfCnpj?: string;
+  customerName?: string;
   customerEmail?: string;
   idempotencyKey: string;
 }

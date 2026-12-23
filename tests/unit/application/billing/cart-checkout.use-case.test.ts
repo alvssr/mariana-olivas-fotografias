@@ -41,7 +41,7 @@ function setup() {
   const input = {
     downloadToken: "a".repeat(64),
     paymentMethod: "PIX", phone: "11987654321", cpfCnpj: "00000000000",
-    clientEmail: "cliente@example.com",
+    clientName: "Ana Olivas", clientEmail: "cliente@example.com",
     groups: [
       { albumId: "public", kind: "PUBLIC_ALBUM", photoIds: ["public-1", "public-2"], expectedPrice: { photoCount: 2, videoCount: 0, totalCents: 102 } },
       { albumId: "private", kind: "PRIVATE_EXTRA", pin: "123456", photoIds: ["private-1", "private-2", "private-3"], expectedPrice: { photoCount: 2, videoCount: 0, totalCents: 1800 } },
@@ -52,13 +52,33 @@ function setup() {
 }
 
 describe("checkout unificado", () => {
+  it.each([
+    ["clientName", undefined],
+    ["clientName", "   "],
+    ["clientEmail", undefined],
+    ["clientEmail", "inválido"],
+  ] as const)("rejeita %s inválido (%s) antes de criar o pedido", async (field, value) => {
+    const { harness, galleries, input } = setup();
+    const checkout = new CartCheckoutUseCase({ ...harness, galleries });
+
+    await expect(checkout.execute({ ...input, [field]: value })).rejects.toMatchObject({
+      issues: [expect.objectContaining({ path: [field] })],
+    });
+    expect(harness.repositories.orders.all()).toHaveLength(0);
+    expect(harness.payments.charges).toHaveLength(0);
+  });
+
   it("cobra uma vez, aplica descontos por álbum após a cota e entrega pelo webhook", async () => {
     const { harness, galleries, checkout, download, input, sendOrderRecoveryMail } = setup();
     const receipt = await checkout.execute(input);
     const replay = await checkout.execute({ ...input, groups: [...input.groups].reverse() });
     expect(replay).toMatchObject({ orderId: receipt.orderId, duplicate: true });
+    await expect(checkout.execute({ ...input, clientName: "Outro Pagador" }))
+      .rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
     expect(harness.payments.charges).toHaveLength(1);
-    expect(harness.payments.charges[0]).toMatchObject({ amountCents: 2002 });
+    expect(harness.payments.charges[0]).toMatchObject({
+      amountCents: 2002, customerName: input.clientName, customerEmail: input.clientEmail,
+    });
     expect(receipt.groups).toEqual([
       expect.objectContaining({ albumId: "other", subtotalCents: 100, discountCents: 0, totalCents: 100 }),
       expect.objectContaining({ albumId: "private", title: "Álbum privado", subtotalCents: 2000, discountCents: 200, totalCents: 1800, publicPhotos: [] }),

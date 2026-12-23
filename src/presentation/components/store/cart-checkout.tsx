@@ -51,6 +51,7 @@ export function CartCheckout({
   const [paymentMethod, setPaymentMethod] = useState<"PIX" | "CREDIT_CARD">("PIX");
   const [phone, setPhone] = useState("");
   const [cpfCnpj, setCpfCnpj] = useState("");
+  const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
@@ -176,8 +177,7 @@ export function CartCheckout({
         expectedPrice: estimateAlbum(group),
         ...(group.kind === "PRIVATE_EXTRA" ? { pin: group.pin } : {}),
       })),
-      paymentMethod, phone, cpfCnpj,
-      ...(clientEmail.trim() ? { clientEmail: clientEmail.trim() } : {}),
+      paymentMethod, phone, cpfCnpj, clientName: clientName.trim(), clientEmail: clientEmail.trim(),
     };
     const request = JSON.stringify(details);
     if (attempt.current?.uncertain && attempt.current.request !== request) {
@@ -187,7 +187,7 @@ export function CartCheckout({
     const candidate = attempt.current?.request === request ? attempt.current.downloadToken : createDownloadToken();
     const parsed = cartCheckoutInputSchema.safeParse({ ...details, downloadToken: candidate });
     if (!parsed.success) {
-      setFeedback({ message: "Confira o telefone com DDD, CPF/CNPJ, e-mail e a seleção de mídias.", error: true });
+      setFeedback({ message: "Confira o nome completo, e-mail, telefone com DDD, CPF/CNPJ e a seleção de mídias.", error: true });
       return;
     }
     attempt.current = { downloadToken: candidate, request, uncertain: true };
@@ -196,7 +196,7 @@ export function CartCheckout({
     setBusy(true);
     setFeedback(null);
     try {
-      const { response, payload } = await post("/api/store/cart", { ...details, downloadToken: candidate });
+      const { response, payload } = await post("/api/store/cart", parsed.data);
       if (!response.ok) {
         const error = responseError.safeParse(payload).data;
         if (error?.error === "PAYMENT_CHARGE_NOT_CREATED" ||
@@ -301,7 +301,7 @@ export function CartCheckout({
           ) : receipt.groups.map((group) => <div className="space-y-2" key={group.albumId}>
             <h3 className="font-semibold">{group.title}</h3>
             <p className="text-body-sm">{group.photoCount} foto(s) · {group.videoCount} vídeo(s)</p>
-            {"totalCents" in group && <CartTotals {...group} />}
+            {receipt.groups.length > 1 && "totalCents" in group && <CartTotals {...group} />}
           </div>)}
           {!receipt.deliveryOnly && <CartTotals {...sumCartTotals(receipt.groups)} />}
           {!receipt.deliveryOnly && receipt.status === "PENDING" && receipt.checkoutUrl ? (
@@ -322,11 +322,13 @@ export function CartCheckout({
                 </label>
               ))}
             </fieldset>
+            <Input name="cartName" label="Nome completo" required autoComplete="name" minLength={2} maxLength={120}
+              value={clientName} onChange={(event) => setClientName(event.target.value)} />
+            <Input name="cartEmail" label="E-mail" type="email" required autoComplete="email" maxLength={254}
+              value={clientEmail} onChange={(event) => setClientEmail(event.target.value)} />
             <PhoneInput name="payerPhone" label="Telefone com DDD" value={phone} onValueChange={setPhone} />
             <Input name="payerDocument" label="CPF ou CNPJ do pagador" inputMode="numeric" maxLength={14}
               value={cpfCnpj} onChange={(event) => setCpfCnpj(event.target.value.replace(/\D/g, ""))} />
-            {emailAvailable ? <Input name="cartEmail" label="E-mail para receber os arquivos" type="email" required
-              autoComplete="email" value={clientEmail} onChange={(event) => setClientEmail(event.target.value)} /> : null}
             <Button type="submit" loading={busy}>Gerar cobrança no Asaas</Button>
           </form>
         ) : <p className="text-body-sm text-on-surface-muted">Adicione fotos de um álbum para montar seu pedido.</p>}

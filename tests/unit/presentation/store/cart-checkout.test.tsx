@@ -39,15 +39,15 @@ const trackedOrder = "mo-current-order";
 const signedUrl = "https://storage.example/original.jpg?signature=temporary";
 const signedDownload = { url: signedUrl, expiresAt: "2026-05-01T12:00:00.000Z", expiresInSeconds: 120 };
 
-function Checkout({ initialGroups = groups, initialOpen = true }: {
-  initialGroups?: CartAlbum[]; initialOpen?: boolean;
+function Checkout({ initialGroups = groups, initialOpen = true, emailAvailable = true }: {
+  initialGroups?: CartAlbum[]; initialOpen?: boolean; emailAvailable?: boolean;
 }) {
   const [cart, setCart] = useState(initialGroups);
   const [open, setOpen] = useState(initialOpen);
   return <><button type="button" onClick={() => setOpen(true)}>Abrir carrinho</button>
     <CartCheckout groups={cart} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}
     removeAlbum={(albumId) => setCart(cart.filter((group) => group.albumId !== albumId))}
-    onPurchase={() => setCart([])} onStatus={() => {}} emailAvailable /></>;
+    onPurchase={() => setCart([])} onStatus={() => {}} emailAvailable={emailAvailable} /></>;
 }
 
 describe("carrinho de álbuns", () => {
@@ -83,6 +83,26 @@ describe("carrinho de álbuns", () => {
     });
   }
 
+  it("exige nome e e-mail acima do telefone e CPF, mesmo sem envio de e-mail", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(<Checkout initialGroups={[groups[0]!]} emailAvailable={false} />));
+    const form = container.querySelector("form")!;
+    expect(Array.from(form.querySelectorAll<HTMLInputElement>("input:not([type=radio])"), (input) =>
+      input.labels?.[0]?.textContent)).toEqual(["Nome completo", "E-mail", "Telefone com DDD", "CPF ou CNPJ do pagador"]);
+    expect(form.querySelector<HTMLInputElement>('[name="cartName"]')?.required).toBe(true);
+    expect(form.querySelector<HTMLInputElement>('[name="cartEmail"]')?.required).toBe(true);
+    expect(Array.from(form.querySelectorAll("dt"), (label) => label.textContent)).toEqual(["Subtotal", "Desconto", "Total"]);
+
+    await fillInput("cartName", "  ");
+    await fillInput("cartEmail", "inválido");
+    await fillInput("payerPhone", "11912345678");
+    await fillInput("payerDocument", "12345678901");
+    await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Confira o nome completo, e-mail");
+  });
+
   it("exibe o desconto por álbum, gera uma cobrança e atualiza automaticamente", async () => {
     let status = "PENDING";
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -104,6 +124,7 @@ describe("carrinho de álbuns", () => {
     expect(container.textContent).toMatch(/Desconto− R\$\s*2,00/);
     expect(container.textContent).toMatch(/TotalR\$\s*24,00/);
     expect(container.textContent).toContain("extra.jpg");
+    await fillInput("cartName", "  Ana Olivas  ");
     await fillInput("payerPhone", "11912345678");
     await fillInput("payerDocument", "12345678901");
     await fillInput("cartEmail", "cliente@example.com");
@@ -113,6 +134,8 @@ describe("carrinho de álbuns", () => {
     expect(path).toBe("/api/store/cart");
     const request = cartCheckoutInputSchema.parse(JSON.parse(String(init.body)));
     expect(request).toMatchObject({
+      clientName: "Ana Olivas",
+      clientEmail: "cliente@example.com",
       groups: [
         { kind: "PUBLIC_ALBUM", albumId: "public", expectedPrice: { totalCents: 1800 } },
         { kind: "PRIVATE_EXTRA", albumId: "private", expectedPrice: { totalCents: 600 } },

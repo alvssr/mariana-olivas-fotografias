@@ -2,6 +2,7 @@ import { z } from "zod";
 import { downloadTokenSchema, idSchema } from "./common";
 import { galleryPinSchema } from "./galleries";
 import { purchasePublicPhotosInputSchema } from "./public-store";
+import { createQuoteRequestInputSchema, quoteEmailSchema } from "./quotes";
 
 const photoIds = purchasePublicPhotosInputSchema.shape.photoIds;
 const expectedPrice = z.object({
@@ -11,9 +12,12 @@ const expectedPrice = z.object({
 });
 const albumGroup = z.object({ albumId: idSchema, photoIds, expectedPrice });
 
+/** Valida os dados do pagador na interface e antes de emitir a cobrança. */
 export const cartCheckoutInputSchema = purchasePublicPhotosInputSchema
-  .pick({ downloadToken: true, paymentMethod: true, clientEmail: true })
+  .pick({ downloadToken: true, paymentMethod: true })
   .extend({
+    clientName: createQuoteRequestInputSchema.shape.clientName,
+    clientEmail: quoteEmailSchema.pipe(purchasePublicPhotosInputSchema.shape.clientEmail.unwrap()),
     phone: purchasePublicPhotosInputSchema.shape.phone.unwrap(),
     cpfCnpj: purchasePublicPhotosInputSchema.shape.cpfCnpj.unwrap(),
     groups: z.array(z.discriminatedUnion("kind", [

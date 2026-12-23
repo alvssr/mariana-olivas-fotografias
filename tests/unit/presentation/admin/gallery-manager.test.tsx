@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import { MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { GalleryManager } from "@/presentation/components/admin/gallery-manager";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
@@ -454,7 +455,7 @@ it("regenera e salva somente o PIN antes de liberar a mensagem privada", async (
   }
 });
 
-it("fecha a confirmação durante o envio, atualiza o progresso e tenta novamente só a falha", async () => {
+it("aceita arquivos soltos no card durante o envio e preserva o progresso e as retentativas", async () => {
   const tickets = Promise.withResolvers<Response>();
   const put = Promise.withResolvers<Response>();
   const derivatives = Promise.withResolvers<Response>();
@@ -500,16 +501,52 @@ it("fecha a confirmação durante o envio, atualiza o progresso e tenta novament
 
     await act(async () => put.resolve(new Response()));
     expect(progress().getAttribute("aria-valuetext")).toContain("Processando prévias");
+
+    const card = container.querySelector<HTMLElement>('[aria-label="Enviar mídias em lote"]')!;
+    const heading = card.querySelector("h2")!;
+    const oversized = new File(["photo"], "enorme.webp", { type: "image/webp" });
+    Object.defineProperty(oversized, "size", { value: MAX_PHOTO_UPLOAD_BYTES + 1 });
+    const dataTransfer = {
+      types: ["Files"],
+      files: [
+        new File(["photo"], "nova.PNG", { type: "image/png" }),
+        new File(["photo"], "errada.txt", { type: "image/jpeg" }),
+        oversized,
+      ],
+      dropEffect: "none",
+    };
+    async function drag(type: string, target: HTMLElement) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      await act(async () => target.dispatchEvent(event));
+      return event.defaultPrevented;
+    }
+
+    expect(await drag("dragenter", card)).toBe(true);
+    expect(card.dataset.dragging).toBe("true");
+    await drag("dragenter", heading);
+    await drag("dragleave", card);
+    expect(card.dataset.dragging).toBe("true");
+    expect(await drag("dragover", heading)).toBe(true);
+    expect(dataTransfer.dropEffect).toBe("copy");
+    expect(await drag("drop", heading)).toBe(true);
+    expect(card.dataset.dragging).toBe("false");
+    expect(progress().getAttribute("aria-valuetext")).toBe("0/3 concluídas · 0% · Processando prévias");
+    expect(container.querySelector('img[alt="nova.PNG"]')).not.toBeNull();
+    expect(container.querySelector('img[alt="errada.txt"], img[alt="enorme.webp"]')).toBeNull();
+    expect(container.textContent).toContain("errada.txt (formato não suportado), enorme.webp (acima de 50 MB)");
+
     await act(async () => derivatives.resolve(Response.json({
       processed: 1,
       skipped: 0,
       failed: [{ photoId: "p2", reason: "Falha na prévia" }],
     })));
-    expect(progress().getAttribute("aria-valuetext")).toBe("1/2 concluídas · 50% · 1 arquivo(s) com falha");
+    expect(progress().getAttribute("aria-valuetext")).toBe("1/3 concluídas · 33% · 1 arquivo(s) com falha");
     const retry = findButton(container, "Tentar novamente")!;
     expect(retry.parentElement?.textContent).toContain("b.jpg");
     await act(async () => retry.click());
-    expect(progress().getAttribute("aria-valuetext")).toBe("2/2 concluídas · 100% · Envio concluído");
+    expect(progress().getAttribute("aria-valuetext")).toBe("2/3 concluídas · 66% · Aguardando envio");
+    expect(container.querySelector('img[alt="nova.PNG"]')).not.toBeNull();
     expect(process.mock.calls.map(([body]) => JSON.parse(body))).toEqual([
       expect.objectContaining({ photoIds: ["p1", "p2"] }),
       expect.objectContaining({ photoIds: ["p2"] }),

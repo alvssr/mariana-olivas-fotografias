@@ -112,6 +112,7 @@ async function createChargeWithRecovery<T extends CheckoutResult>(
       description: intent.description,
       phone: options.phone,
       cpfCnpj: options.cpfCnpj,
+      customerName: options.customerName,
       customerEmail: order.clientEmail?.value,
       idempotencyKey: order.id,
     });

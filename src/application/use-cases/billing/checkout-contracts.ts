@@ -65,6 +65,7 @@ export interface CheckoutOptions<T extends CheckoutResult> {
   paymentMethod?: PaymentMethod;
   phone?: string;
   cpfCnpj?: string;
+  customerName?: string;
   request: readonly unknown[];
   exclusiveResource?: string;
   prepare(tx: UnitOfWorkContext): Promise<CheckoutPlan<T>>;

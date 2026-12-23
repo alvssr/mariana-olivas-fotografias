@@ -63,7 +63,7 @@ export function CartSummary({ groups, removeAlbum }: {
             <ul className="space-y-1 text-body-sm">{group.items.map((item) => (
               <li key={item.photoId} className="truncate">{item.fileName}</li>
             ))}</ul>
-            <CartTotals {...group} />
+            {priced.length > 1 && <CartTotals {...group} />}
           </li>
         ))}
       </ul>

@@ -187,7 +187,7 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
       method: "POST",
       idempotencyKey: createIdempotencyKey("cust", customerIdentity),
       body: {
-        name: DEFAULT_CUSTOMER_NAME,
+        name: input.customerName ?? DEFAULT_CUSTOMER_NAME,
         email: input.customerEmail,
         cpfCnpj,
         phone: phone?.length === SHORT_PHONE_LENGTH ? phone : undefined,

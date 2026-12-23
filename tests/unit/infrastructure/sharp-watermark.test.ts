@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
 import { SharpWatermarkAdapter } from "@/infrastructure/storage/sharp-watermark";
+import { watermarkOverlay } from "@/infrastructure/storage/watermark-overlay";
 
 const input = { sourceKey: "originals/test.jpg", outputKey: "previews/test.jpg" };
 const etag = '"original-version"';
@@ -39,6 +40,22 @@ async function renderPreview(original: Buffer): Promise<Buffer> {
 function image(width: number, height: number) {
   return sharp({ create: { width, height, channels: 3, background: "#446655" } });
 }
+
+describe("watermarkOverlay", () => {
+  it("gera três linhas centralizadas com passo de 168 px e opacidade de 0.18", () => {
+    const width = 640;
+    const height = 480;
+    const svg = watermarkOverlay(width, height, Buffer.alloc(width * height * 3)).toString();
+
+    expect(svg).toContain('opacity="0.18"');
+    expect(svg).toContain('stroke="#2C4A3E"');
+    expect(svg.match(/translate\(320 \d+\) rotate\(-8\)/g)).toEqual([
+      "translate(320 72) rotate(-8)",
+      "translate(320 240) rotate(-8)",
+      "translate(320 408) rotate(-8)",
+    ]);
+  });
+});
 
 describe("SharpWatermarkAdapter", () => {
   it.each(["jpeg", "png", "webp"] as const)("valida %s pelo cabeçalho e fixa o ETag na leitura integral", async (format) => {

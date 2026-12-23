@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { GalleryType } from "@/domain/enums/gallery-type";
+import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { cn } from "../ui/cn";
-import {
-  acceptedUploadMimeTypes,
-} from "./gallery-media";
+import { acceptedUploadMimeTypes } from "./gallery-media";
 import {
   GalleryMediaPanel,
   type GalleryMediaPanelProps,
@@ -21,7 +20,7 @@ export interface GalleryUploadSectionProps {
   activeTab: GalleryTab;
   onTabChange: (tab: GalleryTab) => void;
   albumType: GalleryType;
-  busy: boolean;
+  filesDisabled: boolean;
   mediaCount: number;
   queueCount: number;
   onAddFiles: (files: FileList | File[]) => void;
@@ -37,7 +36,7 @@ export function GalleryUploadSection({
   activeTab,
   onTabChange,
   albumType,
-  busy,
+  filesDisabled,
   mediaCount,
   queueCount,
   onAddFiles,
@@ -45,19 +44,46 @@ export function GalleryUploadSection({
   queuePanel,
 }: GalleryUploadSectionProps) {
   const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function handleDragLeave() {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    dragDepth.current = 0;
     setDragging(false);
-    if (busy) return;
-    if (event.dataTransfer.files.length > 0) {
+    if (!filesDisabled && event.dataTransfer.files.length > 0) {
       onAddFiles(event.dataTransfer.files);
     }
   }
 
   return (
     <section className="flex flex-col gap-gutter-md lg:col-span-8">
-      <Card className="flex flex-col gap-gutter-sm p-gutter-md">
+      <Card
+        role="region"
+        aria-label="Enviar mídias em lote"
+        data-dragging={dragging && !filesDisabled}
+        className="flex flex-col gap-gutter-sm p-gutter-md transition-colors data-[dragging=true]:border-dashed data-[dragging=true]:border-[#2C4A3E] data-[dragging=true]:bg-[#EAF3EE]/60"
+        onDragEnter={handleDragEnter}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = filesDisabled ? "none" : "copy";
+        }}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
@@ -67,35 +93,25 @@ export function GalleryUploadSection({
               {albumType === GalleryType.PRIVATE
                 ? "JPG, PNG, WEBP, MP4, MOV e WEBM"
                 : "JPG, PNG e WEBP"}{" "}
-              · até 50 MB por arquivo
+              · até 50 MB por arquivo. Arraste e solte aqui.
             </p>
           </div>
-          <label
-            htmlFor="gallery-batch-files"
-            onDragOver={(event) => {
-              event.preventDefault();
-              if (!busy) setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-            className={cn(
-              "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm border px-4 py-2 font-label text-label-md transition-colors duration-state-change",
-              dragging
-                ? "border-primary bg-soft-highlight text-primary"
-                : "border-primary bg-primary text-on-primary hover:bg-primary-hover",
-              busy && "cursor-not-allowed opacity-70",
-            )}
+          <Button
+            size="sm"
+            className="min-h-11"
+            disabled={filesDisabled}
+            onClick={() => fileInput.current?.click()}
           >
             Selecionar arquivos
-          </label>
+          </Button>
         </div>
         <input
-          id="gallery-batch-files"
+          ref={fileInput}
           type="file"
           multiple
           accept={acceptedUploadMimeTypes(albumType)}
           className="hidden"
-          disabled={busy}
+          disabled={filesDisabled}
           onChange={(event) => {
             if (event.target.files && event.target.files.length > 0) {
               onAddFiles(event.target.files);

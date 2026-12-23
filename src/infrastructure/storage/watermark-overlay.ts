@@ -17,9 +17,9 @@ const GLYPHS: Readonly<Partial<Record<string, string>>> = {
 const WATERMARK = {
   text: "MARIANA OLIVAS FOTOGRAFIAS",
   scalePercent: 85,
-  opacity: 0.27,
+  opacity: 0.18,
   rotationDeg: -8,
-  spacingPx: 120,
+  spacingPx: 168,
   colorHex: "#2C4A3E",
 } as const;
 
