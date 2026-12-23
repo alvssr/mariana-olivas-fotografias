@@ -260,6 +260,7 @@ describe("CrmKanban — bloco da proposta no card", () => {
     expect(link.target).toBe("_blank");
     expect(link.rel).toBe("noopener noreferrer");
     expect(link.title).toBe("Abrir conversa no WhatsApp");
+    expect(card.querySelector('a[href^="/admin/crm/contratos/"]')).toBeNull();
   });
 
   it("pré-preenche a mensagem de WhatsApp quando a proposta está aceita com sinal", async () => {
@@ -277,6 +278,7 @@ describe("CrmKanban — bloco da proposta no card", () => {
     await flush();
 
     const card = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]')!;
+    expect(card.querySelector('a[href="/admin/crm/contratos/proposal-1"]')?.textContent).toBe("Editar contrato");
     const link = card.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!;
     expect(link).not.toBeNull();
     expect(link.href).toBe(

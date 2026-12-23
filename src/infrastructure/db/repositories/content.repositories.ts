@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import type { PortfolioCollection } from "@/domain/entities/portfolio-collection";
 import type { PortfolioItem } from "@/domain/entities/portfolio-item";
 import type { Proposal } from "@/domain/entities/proposal";
@@ -32,6 +32,7 @@ import {
 import {
   portfolioCollections,
   portfolioItems,
+  proposalContracts,
   proposals,
   quoteRequests,
   testimonials,
@@ -115,6 +116,25 @@ export class DrizzleQuoteRequestRepository implements QuoteRequestRepository {
 
 export class DrizzleProposalRepository implements ProposalRepository {
   constructor(private readonly db: Database) {}
+
+  async findContractClauses(proposalId: string): Promise<string | null> {
+    const [row] = await this.db.select({ clauses: proposalContracts.clauses })
+      .from(proposalContracts).where(eq(proposalContracts.proposalId, proposalId));
+    return row?.clauses ?? null;
+  }
+
+  async saveContractClauses(proposalId: string, clauses: string): Promise<void> {
+    // shortcut: the latest save wins; add revision checks if multiple editors need to coordinate.
+    await this.db.insert(proposalContracts).values({ proposalId, clauses })
+      .onConflictDoUpdate({ target: proposalContracts.proposalId, set: { clauses } });
+  }
+
+  async deleteContractsByQuoteRequestId(quoteRequestId: string): Promise<void> {
+    await this.db.delete(proposalContracts).where(inArray(
+      proposalContracts.proposalId,
+      this.db.select({ id: proposals.id }).from(proposals).where(eq(proposals.quoteRequestId, quoteRequestId)),
+    ));
+  }
 
   findById(id: string): Promise<Proposal | null> {
     return this.findOne(id, false);

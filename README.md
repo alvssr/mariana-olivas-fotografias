@@ -30,7 +30,7 @@ Consulte as [regras de negócio](docs/RULES.md), o [histórico de ADRs](docs/adr
 
 ### Evolução do banco
 
-As [migrations SQL](drizzle/) são aplicadas em ordem numérica. Use `0000`–`0025` em banco vazio; em um banco existente, aplique apenas as migrations ainda não executadas.
+As [migrations SQL](drizzle/) são aplicadas em ordem numérica. Use `0000`–`0026` em banco vazio; em um banco existente, aplique apenas as migrations ainda não executadas.
 
 | Migration | Mudança |
 | --- | --- |
@@ -43,6 +43,7 @@ As [migrations SQL](drizzle/) são aplicadas em ordem numérica. Use `0000`–`0
 | [`0023`](drizzle/0023_quote_event_time_and_proposal_terms.sql) | Horário opcional do lead, termos negociados e valor da hora extra. |
 | [`0024`](drizzle/0024_transaction_gateway_net.sql) | Valor líquido retornado pelo Asaas para conciliação no painel. |
 | [`0025`](drizzle/0025_order_buyer_phone.sql) | Telefone do comprador para atendimento e entrega por WhatsApp. |
+| [`0026`](drizzle/0026_proposal_contracts.sql) | Cláusulas do contrato vinculadas à proposta aceita. |
 
 ## Stack e infraestrutura de baixo custo
 

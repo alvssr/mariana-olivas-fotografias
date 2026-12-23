@@ -103,6 +103,11 @@ export const proposals = pgTable(
   ],
 );
 
+export const proposalContracts = pgTable("proposal_contracts", {
+  proposalId: text("proposal_id").primaryKey().references(() => proposals.id, { onDelete: "cascade" }),
+  clauses: text("clauses").notNull(),
+});
+
 export const galleries = pgTable("galleries", {
   id: text("id").primaryKey(),
   type: text("type").notNull(),

@@ -120,6 +120,11 @@ export class QuoteRequest {
     return this.linkedGalleryIdValue;
   }
 
+  get isAnonymized(): boolean {
+    const email = this.emailValue.value;
+    return email.startsWith("anonimizado+") && email.endsWith("@example.invalid");
+  }
+
   /** Vincula o álbum cadastrado sem alterar o andamento do lead. */
   linkGallery(galleryId: string): void {
     this.linkedGalleryIdValue = requireNonEmptyString(galleryId, "ID do álbum");

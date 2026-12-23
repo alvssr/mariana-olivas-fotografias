@@ -133,6 +133,21 @@ export class InMemoryProposalRepository
   implements ProposalRepository, Snapshotable
 {
   private items = new Map<string, Proposal>();
+  private contractClauses = new Map<string, string>();
+
+  async findContractClauses(proposalId: string): Promise<string | null> {
+    return this.contractClauses.get(proposalId) ?? null;
+  }
+
+  async saveContractClauses(proposalId: string, clauses: string): Promise<void> {
+    this.contractClauses.set(proposalId, clauses);
+  }
+
+  async deleteContractsByQuoteRequestId(quoteRequestId: string): Promise<void> {
+    for (const proposal of await this.findByQuoteRequestId(quoteRequestId)) {
+      this.contractClauses.delete(proposal.id);
+    }
+  }
 
   async findById(id: string): Promise<Proposal | null> {
     return this.items.get(id) ?? null;
@@ -180,11 +195,15 @@ export class InMemoryProposalRepository
   }
 
   snapshot(): Map<string, unknown> {
-    return new Map(this.items);
+    return new Map<string, unknown>([
+      ["items", new Map(this.items)],
+      ["contractClauses", new Map(this.contractClauses)],
+    ]);
   }
 
   restore(state: Map<string, unknown>): void {
-    this.items = new Map(state as Map<string, Proposal>);
+    this.items = new Map(state.get("items") as Map<string, Proposal>);
+    this.contractClauses = new Map(state.get("contractClauses") as Map<string, string>);
   }
 }
 

@@ -8,4 +8,7 @@ export interface ProposalRepository {
   /** Lista completa para métricas do CRM, incluindo rascunhos. */
   listAll(): Promise<Proposal[]>;
   save(proposal: Proposal): Promise<void>;
+  findContractClauses(proposalId: string): Promise<string | null>;
+  saveContractClauses(proposalId: string, clauses: string): Promise<void>;
+  deleteContractsByQuoteRequestId(quoteRequestId: string): Promise<void>;
 }

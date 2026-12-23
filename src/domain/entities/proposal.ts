@@ -1,5 +1,6 @@
 import { ProposalStatus } from "../enums/proposal-status";
 import {
+  BusinessRuleError,
   InvalidStateTransitionError,
   ProposalExpiredError,
   ValidationError,
@@ -459,6 +460,9 @@ export class Proposal {
 
   /** Edita o plano comercial mantendo identidade, código público e histórico. */
   updatePlan(changes: ProposalPlanUpdate): void {
+    if (this.statusValue === ProposalStatus.ACCEPTED) {
+      throw new BusinessRuleError("O plano comercial de uma proposta aceita não pode ser alterado.");
+    }
     const nextTitle = requireNonEmptyString(
       changes.title ?? this.titleValue,
       "Título da proposta",

@@ -56,12 +56,15 @@ export class AnonymizeCustomerDataUseCase {
 
       const anonymousPhone = Phone.create(ANONYMOUS_PHONE);
       let anonymizedQuotes = 0;
-      for (const quote of quotes.values()) {
+      for (const quoteId of [...quotes.keys()].sort()) {
+        const quote = await tx.quoteRequests.findById(quoteId, "for-update");
+        if (!quote) continue;
         const anonymousEmail = Email.create(
           `anonimizado+${idFactory("anon")}@example.invalid`,
         );
         quote.anonymize(anonymousEmail, anonymousPhone);
         await tx.quoteRequests.save(quote);
+        await tx.proposals.deleteContractsByQuoteRequestId(quote.id);
         anonymizedQuotes += 1;
       }
 

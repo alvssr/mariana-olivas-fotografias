@@ -6,7 +6,7 @@ import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { getPreviousQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { formatPhoneBr } from "@/domain/value-objects/phone";
 import { AdminIcon } from "../shell/admin-icon";
-import { Button } from "../../ui/button";
+import { Button, ButtonLink } from "../../ui/button";
 import { cn } from "../../ui/cn";
 import type { ColumnDefinition } from "./crm-kanban-columns";
 import {
@@ -240,6 +240,18 @@ export function CrmLeadCard({
         >
           {cardProposalCtaLabel(Boolean(proposal))}
         </Button>
+      ) : null}
+
+      {proposal?.status === ProposalStatus.ACCEPTED ? (
+        <ButtonLink
+          href={`/admin/crm/contratos/${encodeURIComponent(proposal.id)}`}
+          prefetch={false}
+          size="sm"
+          variant="secondary"
+          className="min-h-11 w-full"
+        >
+          Editar contrato
+        </ButtonLink>
       ) : null}
 
       {column.next.length > 0 || previousStatus ? (

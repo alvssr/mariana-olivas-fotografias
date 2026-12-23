@@ -15,6 +15,12 @@ import {
 
 export const paymentMethodSchema = z.enum(PaymentMethod);
 export const proposalStatusSchema = z.enum(ProposalStatus);
+export const CONTRACT_CLAUSES_LIMIT = 12000;
+export const saveContractSchema = z.strictObject({
+  proposalId: idSchema,
+  clauses: z.string().trim().min(1).max(CONTRACT_CLAUSES_LIMIT),
+});
+
 const deadlineDaysSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.deadlineDays);
 const durationMinutesSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.durationMinutes);
 const includedPhotosSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.includedPhotos);
