@@ -1,4 +1,4 @@
-/** Utilitários HTTP compartilhados pelo painel administrativo. */
+/** Utilitários HTTP para os clientes do painel administrativo. */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

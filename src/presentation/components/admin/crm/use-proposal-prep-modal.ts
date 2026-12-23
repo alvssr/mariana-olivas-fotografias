@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
-import { readApiErrorMessage } from "../admin-http";
+import { readApiErrorMessage } from "@/presentation/http/admin-client";
 import {
   buildProposalPayload,
   calculateProposalTotals,

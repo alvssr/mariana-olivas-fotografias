@@ -10,7 +10,7 @@ import {
   AdminHttpError,
   HTTP_UNAUTHORIZED,
   assertAdminResponse,
-} from "../admin-http";
+} from "@/presentation/http/admin-client";
 
 const PORTFOLIO_ENDPOINT = "/api/admin/portfolio";
 const COLLECTIONS_ENDPOINT = "/api/admin/portfolio/collections";

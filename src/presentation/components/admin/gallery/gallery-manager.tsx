@@ -7,7 +7,7 @@ import { Button } from "../../ui/button";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { GalleryAlbumList } from "./gallery-album-list";
 import { GalleryConfigPanel } from "./gallery-config-panel";
-import { AdminHttpError, HTTP_UNAUTHORIZED } from "../admin-http";
+import { AdminHttpError, HTTP_UNAUTHORIZED } from "@/presentation/http/admin-client";
 import { updateAdminGallery } from "./gallery-manager-api";
 import { gallerySharePath } from "./gallery-manager-helpers";
 import { GalleryShareDialog } from "./gallery-share-dialog";

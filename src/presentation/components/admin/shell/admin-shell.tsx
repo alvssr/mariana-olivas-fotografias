@@ -14,7 +14,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { cn } from "../../ui/cn";
-import { AdminIcon } from "../admin-icon";
+import { AdminIcon } from "./admin-icon";
 import { AdminLogoutButton } from "../auth/admin-logout-button";
 
 const NAV_ITEMS = [

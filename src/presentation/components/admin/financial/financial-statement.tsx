@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { FinancialDashboard, StatementEntry } from "@/application/dtos/admin";
 import { OrderType } from "@/domain/enums/order-type";
 import { Alert } from "../../ui/alert";
-import { AdminIcon } from "../admin-icon";
+import { AdminIcon } from "../shell/admin-icon";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
 import { FinancialBadge } from "./financial-badge";
 import { OrderDetailsDialog } from "./order-details-dialog";

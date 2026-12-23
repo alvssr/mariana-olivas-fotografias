@@ -14,7 +14,7 @@ import {
   paginateItems,
   type PageSize,
 } from "../../ui/pagination";
-import { AdminHttpError, HTTP_UNAUTHORIZED } from "../admin-http";
+import { AdminHttpError, HTTP_UNAUTHORIZED } from "@/presentation/http/admin-client";
 import {
   queueHasVideo,
 } from "./gallery-media";

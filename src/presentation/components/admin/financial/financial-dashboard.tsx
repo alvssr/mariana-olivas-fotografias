@@ -7,7 +7,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import type { FinancialDashboard } from "@/application/dtos/admin";
 import { OrderType } from "@/domain/enums/order-type";
-import { AdminIcon } from "../admin-icon";
+import { AdminIcon } from "../shell/admin-icon";
 import { AdminShell } from "../shell/admin-shell";
 import { Badge } from "../../ui/badge";
 import { ButtonLink } from "../../ui/button";

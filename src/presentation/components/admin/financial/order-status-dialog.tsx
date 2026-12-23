@@ -7,8 +7,8 @@ import { OrderStatus } from "@/domain/enums/order-status";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
-import { assertAdminResponse } from "../admin-http";
-import { AdminIcon } from "../admin-icon";
+import { assertAdminResponse } from "@/presentation/http/admin-client";
+import { AdminIcon } from "../shell/admin-icon";
 
 /** Confirma uma conciliação antes de enviar a alteração do pedido ao servidor. */
 export function OrderStatusDialog({ entry, onClose, onSaved }: {

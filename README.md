@@ -1,89 +1,60 @@
 # Mariana Olivas Fotografias
 
-## Resumo executivo
+Aplicação full-stack para um estúdio de fotografia: da descoberta do portfólio e do orçamento à venda, entrega de fotos e acompanhamento financeiro. A mesma aplicação atende visitantes, clientes e a operação do estúdio.
 
-Aplicação web para o estúdio Mariana Olivas Fotografias e seus clientes. Inclui portfólio, pedidos de orçamento, propostas com sinal, área do cliente para álbuns privados, loja de fotos de eventos públicos e painel administrativo. A descoberta unificada de álbuns em `/galeria` está prevista no ADR-0008 e ainda pendente de implementação.
+## O produto
 
-## Principais funcionalidades
-
-### Implementadas
-
-- Cadastro de pedidos de orçamento com consentimento de privacidade, validação de e-mail/telefone e atualização de status.
-- Criação, envio e aceite de propostas por identificador (`/proposta/[id]`), com geração de cobrança do sinal.
-- Acesso a álbuns privados com PIN exclusivamente numérico e limitação de tentativas.
-- Álbuns privados no modelo cota + excedente: seleção livre além da cota, cálculo automático da diferença e checkout idempotente.
-- Álbuns públicos de eventos com venda por valor unitário por foto; todas as imagens públicas e prévias ampliadas (lightbox) exibem marca d’água.
-- Upload em lote, geração de prévias com marca d’água e emissão de links temporários para originais.
-- Integração com webhooks de pagamento Asaas, verificação de autenticidade e processamento idempotente.
-- Dashboard financeiro em JSON ou CSV, com evolução da receita líquida dos últimos 6 meses, extrato filtrável por status, método e origem e exportação CSV da consulta filtrada; anonimização de dados de clientes.
-- Autorização JWT para operações administrativas.
-
-### Planejadas / pendentes (decisões normativas)
-
-- **Propostas por link opaco e versionamento (ADR-0009):** acesso por `/proposta/[token]` com token opaco, PIN alfanumérico separado, validade de 7 dias, revogação/regeneração, versionamento (`v1`, `v2`...) e auditoria de visualização/resposta integrada ao Kanban. O código atual ainda expõe a proposta por ID e não implementa esses fluxos.
-- **Descoberta unificada de álbuns (ADR-0008):** página única `/galeria` com busca por nome do evento, listando álbuns públicos e privados (estes com desbloqueio por modal de PIN) e tornando `/loja` alias/redirecionamento. Hoje `/galeria` atende apenas a área da galeria privada e `/loja` mantém a loja pública.
-- **Feedback pós-download e prova social (ADR-0010):** gatilho exclusivo de álbum privado após download, link único sem login em `/feedback/[token]` e moderação obrigatória no painel administrativo. Ainda não implementado.
-
-As regras normativas de álbuns, propostas/CRM, feedback, privacidade e fidelidade visual estão consolidadas em [`docs/RULES.md`](docs/RULES.md). Itens aprovados ainda não implementados estão marcados como pendentes; em caso de dúvida, o ADR específico prevalece.
-
-## Stack tecnológica
-
-| Tecnologia | Papel neste projeto |
+| Jornada | O que a aplicação entrega |
 | --- | --- |
-| Next.js 16 e React 19 | App Router, interface e endpoints HTTP. |
-| TypeScript 5 | Tipagem estática; o `tsconfig.json` habilita `strict`. |
-| Zod 4 | Validação de DTOs e variáveis de ambiente. |
-| Drizzle ORM e PostgreSQL (`pg`) | Persistência, repositórios e transações; o schema inicial está em `drizzle/0000_init.sql`. |
-| ioredis | Rate limiting distribuído das tentativas de PIN. |
-| AWS SDK para S3 e Cloudflare R2 | Armazenamento de arquivos e criação de URLs temporárias para upload/download. |
-| Sharp | Processamento de imagens e marca d’água. |
-| Asaas | Criação de cobranças e integração de webhooks de pagamento. |
-| `jose` e `scrypt` (Node.js) | Sessões JWT, hash de PINs e da senha administrativa. |
-| Tailwind CSS 4 | Estilos da página inicial e pipeline CSS do Next/Turbopack. |
-| Vitest, ESLint e TypeScript | Testes, lint e verificação de tipos. |
+| **Vitrine editorial** | Portfólio por coleções em `/portfolio`, formulário de orçamento em `/orcamento` e propostas comerciais protegidas por PIN em `/proposta`. |
+| **Álbum Exclusivo** | O estúdio compartilha o link dedicado `/galeria/[slug]` e envia o PIN separadamente. O cliente seleciona as fotos da cota contratada e pode comprar as extras. O álbum privado não aparece na busca pública. |
+| **Loja e pagamentos** | `/galeria` reúne os eventos públicos pesquisáveis, com prévias marcadas e venda por foto. O checkout gera cobranças no Asaas; o webhook autenticado e idempotente confirma o pagamento e permite liberar os originais autorizados. |
+| **CRM Kanban** | Acompanha o orçamento da análise ao fechamento. Depois do ganho/agendamento, o card segue para edição e montagem do álbum e, então, para entrega. O estúdio pode vincular um álbum privado ao card. |
+| **Painel administrativo** | Dashboard financeiro com extrato filtrável e exportação CSV; gestão de galerias com upload em lote; edição do portfólio, da vitrine e do perfil do estúdio. |
 
-## Arquitetura e decisões técnicas
+## Arquitetura e decisões
 
-O código separa regras do domínio, casos de uso, integrações e adaptação HTTP:
+| Camada | Responsabilidade |
+| --- | --- |
+| [`src/domain/`](src/domain) | Entidades, políticas de acesso, transições de estado e dinheiro em centavos inteiros. |
+| [`src/application/`](src/application) | Casos de uso e portas para persistência, pagamentos e armazenamento. |
+| [`src/infrastructure/`](src/infrastructure) | Adaptadores Drizzle/PostgreSQL, Asaas, Redis e R2/Sharp. O composition root monta as dependências concretas. |
+| [`src/app/`](src/app) e [`src/presentation/`](src/presentation) | Rotas, adaptadores HTTP e componentes. O [painel](src/presentation/components/admin) usa `auth/`, `shell/`, `crm/`, `financial/`, `content/` e `gallery/`, com imports diretos. |
 
-```text
-src/
-├── app/
-│   └── api/                 # Route Handlers do Next.js
-├── domain/                  # Entidades, value objects, políticas e cálculos
-├── application/
-│   ├── dtos/                # Contratos validados
-│   ├── ports/               # Interfaces para persistência e serviços externos
-│   └── use-cases/           # Fluxos de negócio por contexto
-├── infrastructure/
-│   ├── composition/         # Composition root e container de dependências
-│   ├── config/              # Schema de ambiente
-│   ├── db/                  # Drizzle, repositórios, migração e seed
-│   ├── payments/            # Asaas e webhooks
-│   ├── security/            # Autorização, hash, rate limiter e logger
-│   └── storage/             # R2 e processamento de imagens
-└── presentation/           # Componentes de interface e adaptadores HTTP
-```
+- [ADR-0020 · Pós-fechamento e perfil](docs/adr/ADR-0020-pos-fechamento-e-perfil-do-estudio.md): transições do Kanban, vínculo com álbum, contato público do estúdio e invalidação de sessões na troca de senha.
+- [ADR-0020 · Entrega segura de originais](docs/adr/ADR-0020-entrega-segura-de-originais.md): comprovante por pedido, revalidação do acesso e URLs assinadas de curta duração para arquivos privados.
+- [ADR-0021 · Semântica financeira e marca d’água](docs/adr/ADR-0021-semantica-financeira-e-marca-dagua.md): disputa separada do status da cobrança e marca aplicada pelo Sharp às prévias JPEG, na grade e na ampliação.
 
-`tests/` contém testes unitários, de integração HTTP e cenários de segurança, com fakes em memória para os fluxos que não dependem de serviços externos. As dependências concretas são montadas em `infrastructure/composition`; os casos de uso recebem portas da camada de aplicação. Valores monetários são persistidos em centavos inteiros. As decisões registradas estão em [`docs/adr/`](docs/adr/).
+Consulte as [regras de negócio](docs/RULES.md), o [histórico de ADRs](docs/adr) e os [layouts de referência do Google Stitch](design/stitch).
 
-Decisões de negócio recentes:
+### Evolução do banco
 
-- [ADR-0008 — Semântica de álbuns, publicação e descoberta unificada](docs/adr/ADR-0008-semantica-de-albuns.md): status único `PUBLISHED`, álbuns públicos por foto com marca d’água, álbuns privados com cota + excedente e PIN numérico.
-- [ADR-0009 — Propostas versionadas, link seguro e CRM/Kanban](docs/adr/ADR-0009-propostas-versionadas-crm.md): `/proposta/[token]`, PIN alfanumérico separado, 7 dias, versionamento e auditoria.
-- [ADR-0010 — Feedback pós-download e prova social](docs/adr/ADR-0010-feedback-pos-download.md): gatilho exclusivo em álbum privado após download, link sem login e moderação obrigatória.
+As [migrations SQL](drizzle/) são aplicadas em ordem numérica. Use `0000`–`0022` em banco vazio; em um banco existente, aplique apenas as migrations ainda não executadas.
 
-`design/stitch/` mantém os [layouts de referência](design/stitch). Os componentes seguem o [sistema de design](docs/DESIGN_SYSTEM_STITCH.md) e a fidelidade visual obrigatória aos protótipos aprovados.
+| Migration | Mudança |
+| --- | --- |
+| [`0017`](drizzle/0017_order_status_override.sql) | Registro de ajuste manual do status do pedido. |
+| [`0018`](drizzle/0018_order_purchase_details.sql) | Registro do desconto e da data de estorno. |
+| [`0019`](drizzle/0019_album_cleanup_upload_deadlines.sql) | Prazos de upload e agendamento da limpeza de mídias. |
+| [`0020`](drizzle/0020_crm_quote_album.sql) | Chave estrangeira do orçamento para o álbum. |
+| [`0021`](drizzle/0021_studio_whatsapp.sql) | WhatsApp público do estúdio. |
+| [`0022`](drizzle/0022_admin_password_rotation.sql) | Credencial administrativa e versão associada às sessões. |
 
-## Como executar localmente
+## Stack e infraestrutura de baixo custo
 
-### Requisitos
+| Tecnologia | Papel |
+| --- | --- |
+| **Next.js 16, React 19 e TypeScript estrito** | App Router, interface e endpoints HTTP na mesma aplicação. Zod valida entradas e variáveis de ambiente. |
+| **Drizzle e PostgreSQL** | Repositórios e transações. PostgreSQL local para desenvolvimento ou Neon como opção gerenciada. |
+| **Cloudflare R2 e Sharp** | Bucket privado compatível com S3 para os arquivos; geração de derivados com marca d’água na aplicação. |
+| **Redis e Asaas** | Limitação de tentativas de acesso e integração de cobranças e webhooks. |
+| **Vitest e Playwright** | Testes unitários, de integração e segurança no Vitest; captura de vídeo no Chromium com Playwright. |
 
-- Node.js 24 e npm.
-- PostgreSQL para persistência e Redis para limitação de tentativas.
-- Credenciais de desenvolvimento para um bucket privado R2 e para o sandbox do Asaas, caso vá exercitar as operações que usam esses serviços.
+Uma aplicação Next.js, um banco gerenciado e armazenamento de objetos mantêm pequena a infraestrutura do estúdio. O custo depende do uso e dos planos contratados.
 
-### Instalação e configuração
+## Rodar localmente
+
+**Pré-requisitos:** Node.js 24 com npm, PostgreSQL com o cliente `psql` e Redis para login e operações com limite de tentativas. Use um bucket R2 de desenvolvimento para upload e download, e o sandbox do Asaas para checkout.
 
 ```sh
 git clone https://github.com/alvssr/mariana-olivas-fotografias.git
@@ -92,97 +63,44 @@ npm ci
 cp .env.example .env
 ```
 
-No PowerShell, copie o arquivo com `Copy-Item .env.example .env`. Preencha `.env` conforme o [schema de ambiente](src/infrastructure/config/env.ts), usando dados fictícios e credenciais de sandbox. Mantenha o arquivo fora do Git.
+No PowerShell, copie com `Copy-Item .env.example .env`. Preencha o arquivo seguindo o [exemplo](.env.example) e o [schema de ambiente](src/infrastructure/config/env.ts). Use um banco de desenvolvimento, credenciais de sandbox e um `JWT_SECRET` próprio para o ambiente. Não versione o `.env`.
 
-### Banco, seed e servidor
+### Banco, dados fictícios e servidor
 
-Com PostgreSQL disponível, confirme que `DATABASE_URL` aponta para o banco de desenvolvimento e aplique as migrações em ordem:
+Com `DATABASE_URL` apontando para um banco **vazio de desenvolvimento**, aplique as migrations e, opcionalmente, carregue o seed:
 
 ```sh
-DATABASE_URL="$(node --env-file=.env -p 'process.env.DATABASE_URL')"
+DATABASE_URL="$(node --env-file=.env -p 'process.env.DATABASE_URL || ""')" || exit 1
+[ -n "$DATABASE_URL" ] || exit 1
 export DATABASE_URL
 for migration in drizzle/*.sql; do
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration" || exit 1
 done
+npm run seed
+npm run dev
 ```
 
 No PowerShell:
 
 ```powershell
-$env:DATABASE_URL = node --env-file=.env -p "process.env.DATABASE_URL"
+$env:DATABASE_URL = node --env-file=.env -p "process.env.DATABASE_URL || ''"
+if ($LASTEXITCODE -ne 0 -or -not $env:DATABASE_URL) { throw "Configure DATABASE_URL no .env" }
 foreach ($migration in (Get-ChildItem drizzle/*.sql | Sort-Object Name)) {
   psql --dbname="$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f $migration.FullName
   if ($LASTEXITCODE -ne 0) { throw "Falha ao aplicar $($migration.Name)" }
 }
+npm run seed
+npm run dev
 ```
 
-Execute `npm run seed` se quiser carregar os dados de demonstração. O [seed](src/infrastructure/db/seed.ts) preserva registros existentes e grava referências de mídia. Adicione os arquivos ao R2 para exercitar a entrega dos originais. Inicie o servidor com `npm run dev` e abra `http://localhost:3000`.
+Abra [localhost:3000](http://localhost:3000). O [seed](src/infrastructure/db/seed.ts) inclui o álbum `/galeria/demo-private` com PIN fictício `246810` e pedidos de demonstração. Ele grava referências de mídia; para demonstrar imagens e downloads, use o painel para carregar fotos autorizadas para a demo no bucket de desenvolvimento.
 
-| Dado de demonstração | Valor |
-| --- | --- |
-| Galeria privada | `demo-private` |
-| PIN exclusivo de desenvolvimento | `246810` |
-| Foto com pedido pago | `demo-1-photo` • `demo-1-order` |
-| Foto com pagamento pendente | `demo-2-photo` • `demo-2-order` |
+### Login administrativo
 
-### Testar o acesso à galeria
-
-Com o servidor em execução, abra outro terminal PowerShell e faça uma requisição à galeria de demonstração.
+Defina `ADMIN_EMAIL` e `ADMIN_PASSWORD_HASH` no ambiente local. No PowerShell, gere o hash scrypt sem exibir a senha digitada:
 
 ```powershell
-$body = @{ galleryId = "demo-private"; pin = "246810" } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/galleries/unlock" -ContentType "application/json" -Body $body
-```
-
-Uma resposta com `unlocked: true` confirma o PIN. O checkout e o download privado também exigem o PIN no corpo de cada requisição. Após cinco tentativas incorretas em cinco minutos, a API responde com HTTP 429 e informa o tempo de espera em `Retry-After`.
-
-### Verificações
-
-Os testes usam implementações em memória e podem ser executados sem credenciais de produção.
-
-```sh
-npm run typecheck
-npm run lint
-npm run test:run
-```
-
-Use `npm test` para executar o Vitest em modo de observação.
-
-## Referência da API
-
-Envie JSON nas requisições POST e PATCH. Use parâmetros de consulta nas requisições GET. Os [DTOs Zod](src/application/dtos) definem os campos e as respostas. Valores monetários são inteiros em centavos.
-
-| Método | Rota | Operação |
-| --- | --- | --- |
-| `POST` | `/api/quotes` | Criar pedido de orçamento. |
-| `GET` | `/api/portfolio` | Listar itens do portfólio. |
-| `GET` | `/api/admin/quotes` | Listar pedidos de orçamento (admin). |
-| `PATCH` | `/api/admin/quotes/status` | Atualizar status de orçamento (admin). |
-| `POST` | `/api/admin/proposals` | Criar proposta (admin). |
-| `GET` | `/api/proposals/[id]` | Consultar uma proposta. |
-| `POST` | `/api/proposals/accept` | Aceitar proposta e criar cobrança do sinal. |
-| `POST` | `/api/galleries/unlock` | Validar PIN de galeria. |
-| `GET` | `/api/galleries/details` | Consultar detalhes e prévias de uma galeria. |
-| `POST` | `/api/galleries/checkout` | Finalizar seleção e calcular fotos extras. |
-| `POST` | `/api/galleries/download` | Solicitar link temporário para originais autorizados. |
-| `GET` | `/api/store/photos` | Listar fotos de uma galeria pública. |
-| `GET` | `/api/store/galleries` | Listar álbuns públicos. |
-| `POST` | `/api/store/purchase` | Comprar fotos de evento público. |
-| `POST` | `/api/webhooks/payments` | Processar webhook Asaas autenticado. |
-| `POST` | `/api/admin/login` | Iniciar sessão administrativa. |
-| `POST` | `/api/admin/logout` | Apagar o cookie da sessão administrativa. |
-| `GET` | `/api/admin/dashboard` | Consultar dashboard (evolução mensal e extrato filtrável por `status`, `method` e `origin`) ou exportar CSV da consulta filtrada (admin). |
-| `GET` / `POST` | `/api/admin/galleries` | Listar ou criar galerias (admin). |
-| `POST` | `/api/admin/uploads` | Emitir URLs assinadas para upload em lote (admin). |
-| `POST` | `/api/admin/derivatives` | Gerar prévias com marca d’água (admin). |
-| `POST` | `/api/admin/anonymize` | Anonimizar dados de cliente (admin). |
-
-As rotas administrativas aceitam o cookie de sessão ou `Authorization: Bearer <JWT>` com assinatura HS256, `role` igual a `admin` e `sub` textual. Para habilitar o login, configure `ADMIN_EMAIL` e `ADMIN_PASSWORD_HASH`. Remova a configuração legada `ADMIN_PASSWORD`.
-
-No PowerShell, gere o hash com um prompt que oculta a senha:
-
-```powershell
-$adminPassword = Read-Host -AsSecureString 'Senha administrativa'
+$adminPassword = Read-Host -AsSecureString 'Senha administrativa de desenvolvimento'
 $env:MARIANA_HASH_INPUT = [System.Net.NetworkCredential]::new('', $adminPassword).Password
 try {
   npx tsx -e "import { ADMIN_PASSWORD_COST, ScryptHasher } from './src/infrastructure/security/scrypt-hasher'; new ScryptHasher(ADMIN_PASSWORD_COST).hash(process.env.MARIANA_HASH_INPUT!).then(console.log)"
@@ -192,12 +110,30 @@ try {
 }
 ```
 
-Defina o resultado como `ADMIN_PASSWORD_HASH` no ambiente de deploy. No arquivo `.env` lido pelo Next.js, escape cada delimitador `$` como `\$` para evitar expansão de variáveis.
+No `.env` do Next.js, escape cada `$` do hash como `\$` para evitar expansão de variáveis. Acesse `/admin/login` com as credenciais locais.
 
-No aceite, checkout e compra, reutilize a mesma `idempotencyKey` ao repetir a mesma operação. No checkout público, o cliente gera um `downloadToken` aleatório de 32 bytes em hexadecimal, envia-o no JSON e guarda-o para solicitar o original. Envie `galleryId`, `photoId` e `downloadToken` no corpo de `POST /api/galleries/download`. Guarde o mesmo código durante retentativas do checkout. Uma foto pública pode ser comprada por pedidos distintos. Cada comprovante dá acesso às fotos do próprio pedido enquanto ele estiver pago ou entregue. Pedidos públicos antigos sem comprovante cadastrado requerem reemissão por um fluxo autorizado.
+## Testes e build
 
-## Preview e demonstração
+```sh
+npm run typecheck   # TypeScript sem emissão
+npm run lint        # ESLint
+npm run test:run    # Vitest em execução única
+npm run build       # Build de produção do Next.js
+```
 
-**Produção:** ainda não há URL configurada no repositório.
+Para rodar só os testes da interface administrativa: `npm run test:run -- tests/unit/presentation/admin`. A suíte usa fakes para fluxos HTTP; testes específicos de persistência podem exigir PostgreSQL de teste.
 
-Para explorar as telas funcionais, execute a aplicação localmente e use os dados de demonstração.
+## Gravar a demonstração
+
+Com `npm run dev` ativo na porta `3000`, execute em outro terminal:
+
+```sh
+npx playwright install chromium
+npm run demo:record
+```
+
+Sugestão de roteiro: **vitrine → Álbum Exclusivo → CRM pós-fechamento → extrato financeiro**. Navegue na janela aberta pelo Playwright e pressione **Enter no terminal** para finalizar. O caminho do vídeo `.webm` é exibido ao final; `tmp/demo/` é ignorado pelo Git.
+
+Use banco, contatos, pagamentos e imagens de demonstração. Antes de compartilhar o vídeo, confira se não aparecem credenciais, links privados ativos, comprovantes ou dados de clientes.
+
+Os contratos HTTP estão em [`src/application/dtos/`](src/application/dtos/) e as rotas em [`src/app/api/`](src/app/api/).

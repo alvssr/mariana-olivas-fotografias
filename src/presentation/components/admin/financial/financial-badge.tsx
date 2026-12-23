@@ -1,4 +1,4 @@
-import { AdminIcon } from "../admin-icon";
+import { AdminIcon } from "../shell/admin-icon";
 import type { FinanceBadgeStyle } from "./statement-format";
 
 /** Exibe um rótulo financeiro legível com pictograma complementar. */

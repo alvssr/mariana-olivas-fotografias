@@ -19,7 +19,7 @@ import {
   HTTP_UNAUTHORIZED,
   assertAdminResponse,
   readApiErrorMessage,
-} from "../admin-http";
+} from "@/presentation/http/admin-client";
 
 const GALLERIES_ENDPOINT = "/api/admin/galleries";
 const UPLOADS_ENDPOINT = "/api/admin/uploads";

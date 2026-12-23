@@ -20,7 +20,7 @@ import type {
   ListAdminProposalsOutput,
 } from "@/application/dtos/proposals";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
-import { readApiErrorMessage } from "../admin-http";
+import { readApiErrorMessage } from "@/presentation/http/admin-client";
 import {
   fetchCrmResponses,
   parseProposalsResponse,

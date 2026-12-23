@@ -11,7 +11,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Input } from "../../ui/input";
 import { PasswordInput } from "../../ui/password-input";
-import { AdminHttpError, assertAdminResponse, HTTP_UNAUTHORIZED } from "../admin-http";
+import { AdminHttpError, assertAdminResponse, HTTP_UNAUTHORIZED } from "@/presentation/http/admin-client";
 
 /** Formata o WhatsApp sem remover o DDI exigido pelo cadastro. */
 function formatStudioWhatsApp(value: string): string {

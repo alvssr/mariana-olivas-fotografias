@@ -11,7 +11,7 @@ import type { ConfirmDialogController } from "../../ui/confirm-dialog";
 import {
   AdminHttpError,
   HTTP_UNAUTHORIZED,
-} from "../admin-http";
+} from "@/presentation/http/admin-client";
 import {
   DIMENSION_CONCURRENCY,
   MAX_TICKET_FILES,

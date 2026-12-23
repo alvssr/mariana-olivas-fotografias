@@ -12,7 +12,7 @@ import type {
   AdminPortfolioItem,
 } from "@/application/dtos/content";
 import { useConfirmDialog } from "../../ui/confirm-dialog";
-import { AdminHttpError, HTTP_UNAUTHORIZED } from "../admin-http";
+import { AdminHttpError, HTTP_UNAUTHORIZED } from "@/presentation/http/admin-client";
 import {
   ContentUploadError,
   isValidContentImageFile,

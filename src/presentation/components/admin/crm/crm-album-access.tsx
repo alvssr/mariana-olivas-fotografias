@@ -7,7 +7,7 @@ import { GalleryStatus } from "@/domain/enums/gallery-status";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
-import { assertAdminResponse, AdminHttpError } from "../admin-http";
+import { assertAdminResponse, AdminHttpError } from "@/presentation/http/admin-client";
 import { updateAdminGallery } from "../gallery/gallery-manager-api";
 import { gallerySharePath } from "../gallery/gallery-manager-helpers";
 import { GalleryShareDialog } from "../gallery/gallery-share-dialog";
