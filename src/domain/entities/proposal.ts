@@ -65,6 +65,21 @@ export class ProposalItem {
   }
 }
 
+/** Termos negociados da proposta, independentes das preferências do lead. */
+export interface ProposalServiceDetails {
+  eventLocation: string;
+  eventTime: string | null;
+  introduction: string;
+  includedScope: string;
+  excludedScope: string;
+  previewBusinessDays: number | null;
+  finalDeliveryBusinessDays: number | null;
+  includesRaw: boolean;
+  balanceTerms: string;
+  reschedulingTerms: string;
+  usageTerms: string;
+}
+
 export interface ProposalProps {
   id: string;
   quoteRequestId: string;
@@ -90,6 +105,8 @@ export interface ProposalProps {
   extraPhotoPrice?: Money;
   travelFee?: Money;
   scopeNotes?: string;
+  serviceDetails?: ProposalServiceDetails | null;
+  extraHourPrice?: Money | null;
   paymentCondition?: string;
   counterProposalMessage?: string | null;
   counterProposedAt?: Date | null;
@@ -110,6 +127,8 @@ export interface ProposalPlanUpdate {
   extraPhotoPrice?: Money;
   travelFee?: Money;
   scopeNotes?: string;
+  serviceDetails?: ProposalServiceDetails;
+  extraHourPrice?: Money | null;
   paymentCondition?: string;
 }
 
@@ -212,6 +231,8 @@ export class Proposal {
   private extraPhotoPriceValue: Money;
   private travelFeeValue: Money;
   private scopeNotesValue: string;
+  private serviceDetailsValue: ProposalServiceDetails | null;
+  private extraHourPriceValue: Money | null;
   private paymentConditionValue: string;
   private counterProposalMessageValue: string | null;
   private counterProposedAtValue: Date | null;
@@ -269,6 +290,11 @@ export class Proposal {
       throw new ValidationError("Taxa de deslocamento não pode ser negativa.");
     }
     this.scopeNotesValue = props.scopeNotes?.trim() ?? "";
+    this.serviceDetailsValue = props.serviceDetails ? { ...props.serviceDetails } : null;
+    this.extraHourPriceValue = props.extraHourPrice ?? null;
+    if (this.extraHourPriceValue?.isNegative()) {
+      throw new ValidationError("Valor da hora extra não pode ser negativo.");
+    }
     this.paymentConditionValue = props.paymentCondition?.trim() ?? "";
     this.pinHashValue = props.pinHash ?? null;
     this.counterProposalMessageValue = props.counterProposalMessage?.trim()
@@ -408,6 +434,14 @@ export class Proposal {
     return this.scopeNotesValue;
   }
 
+  get serviceDetails(): ProposalServiceDetails | null {
+    return this.serviceDetailsValue ? { ...this.serviceDetailsValue } : null;
+  }
+
+  get extraHourPrice(): Money | null {
+    return this.extraHourPriceValue;
+  }
+
   get paymentCondition(): string {
     return this.paymentConditionValue;
   }
@@ -458,6 +492,9 @@ export class Proposal {
     if (nextTravelFee.isNegative()) {
       throw new ValidationError("Taxa de deslocamento não pode ser negativa.");
     }
+    if (changes.extraHourPrice?.isNegative()) {
+      throw new ValidationError("Valor da hora extra não pode ser negativo.");
+    }
 
     this.titleValue = nextTitle;
     this.itemsValue = [...nextItems];
@@ -478,6 +515,12 @@ export class Proposal {
     }
     if (changes.scopeNotes !== undefined) {
       this.scopeNotesValue = changes.scopeNotes.trim();
+    }
+    if (changes.serviceDetails !== undefined) {
+      this.serviceDetailsValue = { ...changes.serviceDetails };
+    }
+    if (changes.extraHourPrice !== undefined) {
+      this.extraHourPriceValue = changes.extraHourPrice;
     }
     if (changes.paymentCondition !== undefined) {
       this.paymentConditionValue = changes.paymentCondition.trim();

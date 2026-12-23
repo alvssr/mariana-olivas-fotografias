@@ -1,4 +1,5 @@
 import type { OrderStatusOverride } from "@/domain/entities/order";
+import type { ProposalServiceDetails } from "@/domain/entities/proposal";
 import type { SiteImageFraming } from "@/domain/entities/site-content";
 import {
   bigint,
@@ -33,6 +34,7 @@ export const quoteRequests = pgTable(
       withTimezone: true,
       mode: "date",
     }).notNull(),
+    eventTime: text("event_time"),
     location: text("location").notNull(),
     message: text("message").notNull().default(""),
     status: text("status").notNull(),
@@ -79,6 +81,8 @@ export const proposals = pgTable(
       .notNull()
       .default(0),
     scopeNotes: text("scope_notes").notNull().default(""),
+    serviceDetails: jsonb("service_details").$type<ProposalServiceDetails>(),
+    extraHourPriceCents: bigint("extra_hour_price_cents", { mode: "number" }),
     paymentCondition: text("payment_condition").notNull().default(""),
     counterProposalMessage: text("counter_proposal_message"),
     counterProposedAt: timestamp("counter_proposed_at", {

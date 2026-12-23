@@ -53,15 +53,20 @@ it("mantém o álbum privado vinculado nas etapas pós-fechamento, sem devolver 
   }
 });
 
-it("valida consentimento antes de persistir o orçamento", async () => {
+it("valida consentimento e horário antes de persistir o orçamento e listá-lo no CRM", async () => {
   const h = getHarness();
   const input = {
     clientName: "Ana Silva", email: "ana@example.com", phone: "11912345678",
     eventType: "Casamento", eventDate: "2030-06-01", location: "Cuiabá",
   };
   expect((await quote(post(input))).status).toBe(400);
-  expect((await quote(post({ ...input, privacyConsent: true }))).status).toBe(201);
-  expect(h.repositories.quoteRequests.all()).toHaveLength(1);
+  expect((await quote(post({ ...input, privacyConsent: true, eventTime: "24:00" }))).status).toBe(400);
+  const created = await quote(post({ ...input, privacyConsent: true, eventTime: "16:30" }));
+  expect(created.status).toBe(201);
+  const { id } = await created.json();
+  expect((await h.repositories.quoteRequests.findById(id))?.eventTime).toBe("16:30");
+  const listed = await listQuotes(new Request("https://studio.test", { headers: await adminHeaders() }));
+  expect(await listed.json()).toMatchObject({ items: [{ id, eventTime: "16:30" }] });
 });
 
 it("atualiza a agenda pública após o aceite e o fechamento no CRM", async () => {

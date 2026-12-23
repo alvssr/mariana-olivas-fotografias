@@ -156,7 +156,7 @@ export function CrmLeadCard({
         {quote.clientName}
       </h3>
       <p className="font-body text-body-sm text-on-surface-muted tabular-nums">
-        {formatLeadDate(quote.eventDate)} · {quote.location}
+        {formatLeadDate(quote.eventDate)}{quote.eventTime ? ` às ${quote.eventTime}` : ""} · {quote.location}
       </p>
       {quote.message ? (
         <p className="line-clamp-2 font-body text-body-sm text-on-surface-muted">

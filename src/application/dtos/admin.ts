@@ -6,7 +6,7 @@ import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
-import { dateInputSchema, idSchema } from "./common";
+import { dateInputSchema, eventTimeSchema, idSchema } from "./common";
 import { GalleryPin } from "@/domain/value-objects/gallery-pin";
 
 const newPinSchema = z.string().refine(GalleryPin.isValid, "Use 6 ou mais caracteres alfanuméricos, evitando repetições e sequências.");
@@ -195,6 +195,7 @@ export const adminQuoteRequestSchema = z.object({
   phone: z.string(),
   eventType: z.string(),
   eventDate: z.iso.datetime(),
+  eventTime: eventTimeSchema.nullish(),
   location: z.string(),
   message: z.string(),
   status: quoteRequestStatusSchema,

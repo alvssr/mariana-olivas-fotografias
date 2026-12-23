@@ -74,6 +74,7 @@ type StepIndex = 0 | 1 | 2 | 3;
 type QuoteField =
   | "eventType"
   | "eventDate"
+  | "eventTime"
   | "location"
   | "notes"
   | "clientName"
@@ -87,6 +88,7 @@ interface QuoteFormValues {
   eventType: string;
   customEventType: string;
   eventDate: string;
+  eventTime: string;
   location: string;
   packagePreference: string;
   notes: string;
@@ -106,6 +108,7 @@ const INITIAL_VALUES: QuoteFormValues = {
   eventType: "",
   customEventType: "",
   eventDate: "",
+  eventTime: "",
   location: "",
   packagePreference: "",
   notes: "",
@@ -118,6 +121,7 @@ const INITIAL_VALUES: QuoteFormValues = {
 const FIELD_STEP: Record<QuoteField, StepIndex> = {
   eventType: 0,
   eventDate: 1,
+  eventTime: 1,
   location: 1,
   notes: 2,
   clientName: 3,
@@ -159,6 +163,7 @@ function buildPayload(values: QuoteFormValues) {
     phone: values.phone.trim(),
     eventType: effectiveEventType(values),
     eventDate: values.eventDate,
+    eventTime: values.eventTime || undefined,
     location: values.location.trim(),
     message: composeMessage(values),
     privacyConsent: values.privacyConsent,
@@ -229,6 +234,8 @@ export function QuoteForm() {
           ? dateMessage
           : "Informe a data do ensaio ou evento.";
       }
+      const timeMessage = firstIssueMessage(schema.eventTime.safeParse(values.eventTime || undefined));
+      if (timeMessage) nextErrors.eventTime = timeMessage;
       const locationMessage = firstIssueMessage(
         schema.location.safeParse(values.location.trim()),
       );
@@ -318,6 +325,7 @@ export function QuoteForm() {
             ? "notes"
             : rawPath === "eventType" ||
                 rawPath === "eventDate" ||
+                rawPath === "eventTime" ||
                 rawPath === "location" ||
                 rawPath === "clientName" ||
                 rawPath === "email" ||
@@ -360,6 +368,7 @@ export function QuoteForm() {
                 ? "notes"
                 : rawPath === "eventType" ||
                     rawPath === "eventDate" ||
+                    rawPath === "eventTime" ||
                     rawPath === "location" ||
                     rawPath === "clientName" ||
                     rawPath === "email" ||
@@ -575,17 +584,25 @@ export function QuoteForm() {
 
         {step === 1 ? (
           <div className="flex flex-col gap-5">
-            <Input
-              label="Data do ensaio ou evento"
-              name="eventDate"
-              type="date"
-              value={values.eventDate}
-              onChange={(event) =>
-                updateValue("eventDate", event.target.value, "eventDate")
-              }
-              error={errors.eventDate}
-              required
-            />
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Input
+                label="Data do ensaio ou evento"
+                name="eventDate"
+                type="date"
+                value={values.eventDate}
+                onChange={(event) => updateValue("eventDate", event.target.value, "eventDate")}
+                error={errors.eventDate}
+                required
+              />
+              <Input
+                label="Horário previsto (opcional)"
+                name="eventTime"
+                type="time"
+                value={values.eventTime}
+                onChange={(event) => updateValue("eventTime", event.target.value, "eventTime")}
+                error={errors.eventTime}
+              />
+            </div>
             <Input
               label="Local"
               name="location"

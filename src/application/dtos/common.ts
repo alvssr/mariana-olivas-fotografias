@@ -48,6 +48,9 @@ export const positiveCentsSchema = z
   .int("Valor deve estar em centavos inteiros.")
   .positive("Valor deve ser positivo.");
 
+/** Horário local do evento, sem segundos nem conversão de fuso. */
+export const eventTimeSchema = z.iso.time({ precision: -1, error: "Informe um horário válido no formato HH:mm." });
+
 export const dateInputSchema = z
   .string()
   .trim()

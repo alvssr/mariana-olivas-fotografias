@@ -2,7 +2,7 @@ import { z } from "zod";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { Email } from "@/domain/value-objects/email";
 import { Phone } from "@/domain/value-objects/phone";
-import { dateInputSchema, idSchema } from "./common";
+import { dateInputSchema, eventTimeSchema, idSchema } from "./common";
 
 export const quoteRequestStatusSchema = z.enum(QuoteRequestStatus);
 
@@ -53,6 +53,7 @@ export const createQuoteRequestInputSchema = z.object({
   phone: quotePhoneSchema,
   eventType: z.string().trim().min(2, "Tipo de evento obrigatório.").max(80),
   eventDate: dateInputSchema,
+  eventTime: eventTimeSchema.optional(),
   location: z.string().trim().min(2, "Local obrigatório.").max(200),
   message: z.string().trim().max(2000).optional(),
   privacyConsent: z

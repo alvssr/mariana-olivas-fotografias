@@ -8,7 +8,7 @@ import { Button, ButtonLink } from "../ui/button";
 import { Card } from "../ui/card";
 import { PasswordInput } from "../ui/password-input";
 import { Spinner } from "../ui/spinner";
-import { formatCurrency, formatDateTime } from "./proposal-display-format";
+import { formatCurrency, formatDateTime, formatDurationMinutes } from "./proposal-display-format";
 import { ProposalResponsePanel } from "./proposal-response-panel";
 
 type LoadState = "loading" | "ready" | "pin" | "not-found" | "error";
@@ -221,7 +221,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
     proposal.totalCents - proposal.depositCents,
   );
   const eventType = proposal.event?.type ?? "Ensaio";
-  const serviceType = proposal.serviceType || eventType;
+  const details = proposal.serviceDetails;
   const items =
     proposal.items.length > 0
       ? proposal.items.map((item) => {
@@ -232,28 +232,23 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
               : "";
           return `${item.description}${quantity}${subtotal}`;
         })
-      : includedItems(eventType);
-  const durationLabel =
-    proposal.durationMinutes > 0
-      ? proposal.durationMinutes >= 60
-        ? `${Math.floor(proposal.durationMinutes / 60)}h${
-            proposal.durationMinutes % 60 > 0
-              ? `${String(proposal.durationMinutes % 60).padStart(2, "0")}min`
-              : ""
-          }`
-        : `${proposal.durationMinutes}min`
-      : null;
-  const hasServiceDetails = Boolean(
-    proposal.serviceType ||
-      durationLabel ||
-      proposal.includedPhotos > 0 ||
-      proposal.extraPhotoPriceCents > 0 ||
-      proposal.travelFeeCents > 0 ||
-      proposal.deadlineDays > 0 ||
-      proposal.scopeNotes ||
-      proposal.paymentCondition ||
-      proposal.paymentTerms,
-  );
+      : details ? [] : includedItems(eventType);
+  const duration = formatDurationMinutes(proposal.durationMinutes);
+  const serviceRows = [
+    ["Categoria / ensaio", proposal.serviceType],
+    ["Horário de início", details?.eventTime],
+    ["Duração", duration ? `${duration} (${proposal.durationMinutes} min)` : null],
+    ["Fotos incluídas", details || proposal.includedPhotos > 0 ? String(proposal.includedPhotos) : null],
+    ["Valor por foto extra", proposal.extraPhotoPriceCents > 0 ? formatCurrency(proposal.extraPhotoPriceCents) : null],
+    ["Valor da hora extra", proposal.extraHourPriceCents == null ? null : formatCurrency(proposal.extraHourPriceCents)],
+    ["Deslocamento e adicionais", !details && proposal.travelFeeCents > 0 ? formatCurrency(proposal.travelFeeCents) : null],
+    ["Prazo de entrega", !details && proposal.deadlineDays > 0 ? `${proposal.deadlineDays} dia(s)` : null],
+  ].filter(([, value]) => Boolean(value));
+  const scopeSections = [
+    ["O que está incluído", details?.includedScope],
+    ["O que não está incluído / observações", details?.excludedScope],
+    ["Escopo e observações", proposal.scopeNotes],
+  ].filter(([, text]) => Boolean(text));
 
   return (
     <div className="flex flex-col gap-8">
@@ -267,6 +262,11 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
         <h2 className="text-balance font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
           {proposal.title}
         </h2>
+        {details?.introduction ? (
+          <p className="whitespace-pre-line break-words font-body text-body-md text-on-surface-muted">
+            {details.introduction}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-x-6 gap-y-1 font-body text-body-md text-on-surface-muted">
           <span>{eventType}</span>
           {proposal.event ? (
@@ -281,14 +281,14 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
         <div className="flex flex-col gap-6 lg:col-span-7">
-          <Card className="flex flex-col gap-4 p-6">
+          {items.length > 0 ? <Card className="flex flex-col gap-4 p-6">
             <h3 className="font-headline text-headline-sm text-on-surface">
-              Itens inclusos
+              {details ? "Valores do pacote" : "Itens inclusos"}
             </h3>
             <ul className="flex flex-col gap-3">
-              {items.map((item) => (
+              {items.map((item, index) => (
                 <li
-                  key={item}
+                  key={`${index}-${item}`}
                   className="flex items-start gap-3 border-t border-border pt-3 font-body text-body-md text-on-surface first:border-t-0 first:pt-0"
                 >
                   <span
@@ -299,91 +299,60 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                 </li>
               ))}
             </ul>
-          </Card>
+            {details && proposal.discountCents > 0 ? (
+              <p className="font-body text-body-md text-on-surface-muted">
+                Desconto: {formatCurrency(proposal.discountCents)}
+              </p>
+            ) : null}
+          </Card> : null}
 
-          {hasServiceDetails ? (
+          {serviceRows.length > 0 || scopeSections.length > 0 ? (
             <Card className="flex flex-col gap-4 p-6">
               <h3 className="font-headline text-headline-sm text-on-surface">
-                Detalhes do serviço e pagamento
+                Detalhes do serviço
               </h3>
+              {serviceRows.length > 0 ? <dl className="flex flex-col gap-3 font-body text-body-md">
+                {serviceRows.map(([label, value]) => (
+                  <div key={label} className="flex items-start justify-between gap-4 border-b border-border pb-3">
+                    <dt className="text-on-surface-muted">{label}</dt>
+                    <dd className="text-right text-on-surface tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl> : null}
+              {scopeSections.map(([label, text]) => (
+                <div key={label} className="flex flex-col gap-2">
+                  <h4 className="font-title text-title-md text-on-surface">{label}</h4>
+                  <p className="whitespace-pre-line break-words font-body text-body-md text-on-surface-muted">
+                    {text}
+                  </p>
+                </div>
+              ))}
+            </Card>
+          ) : null}
+
+          {details ? (
+            <Card className="flex flex-col gap-4 p-6">
+              <h3 className="font-headline text-headline-sm text-on-surface">Prazos e entrega</h3>
               <dl className="flex flex-col gap-3 font-body text-body-md">
-                {proposal.serviceType ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">Categoria / ensaio</dt>
-                    <dd className="text-right text-on-surface">{serviceType}</dd>
-                  </div>
-                ) : null}
-                {durationLabel ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">Duração</dt>
-                    <dd className="text-on-surface tabular-nums">{durationLabel}</dd>
-                  </div>
-                ) : null}
-                {proposal.includedPhotos > 0 ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">Fotos incluídas</dt>
-                    <dd className="text-on-surface tabular-nums">
-                      {proposal.includedPhotos}
-                    </dd>
-                  </div>
-                ) : null}
-                {proposal.extraPhotoPriceCents > 0 ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">Valor por foto extra</dt>
-                    <dd className="text-on-surface tabular-nums">
-                      {formatCurrency(proposal.extraPhotoPriceCents)}
-                    </dd>
-                  </div>
-                ) : null}
-                {proposal.travelFeeCents > 0 ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">
-                      Deslocamento e adicionais
-                    </dt>
-                    <dd className="text-on-surface tabular-nums">
-                      {formatCurrency(proposal.travelFeeCents)}
-                    </dd>
-                  </div>
-                ) : null}
-                {proposal.deadlineDays > 0 ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">Prazo de entrega</dt>
-                    <dd className="text-on-surface tabular-nums">
-                      {proposal.deadlineDays} dia(s)
-                    </dd>
-                  </div>
-                ) : null}
-                {proposal.paymentCondition ? (
-                  <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-                    <dt className="text-on-surface-muted">
-                      Forma de pagamento
-                    </dt>
-                    <dd className="text-right text-on-surface">
-                      {proposal.paymentCondition}
-                    </dd>
-                  </div>
-                ) : null}
+                <div className="flex justify-between gap-4">
+                  <dt>Prazo de prévia/seleção</dt>
+                  <dd className="text-right text-on-surface-muted">
+                    {details.previewBusinessDays === null ? "Não informado" : `${details.previewBusinessDays} dia(s) úteis`}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt>Prazo de entrega final</dt>
+                  <dd className="text-right text-on-surface-muted">
+                    {details.finalDeliveryBusinessDays !== null
+                      ? `${details.finalDeliveryBusinessDays} dia(s) úteis`
+                      : proposal.deadlineDays > 0 ? `${proposal.deadlineDays} dia(s)` : "Não informado"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt>Arquivos brutos (RAW)</dt>
+                  <dd className="text-right text-on-surface-muted">{details.includesRaw ? "Inclusos" : "Não inclusos"}</dd>
+                </div>
               </dl>
-              {proposal.scopeNotes ? (
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  <h4 className="font-title text-title-md text-on-surface">
-                    Escopo e observações
-                  </h4>
-                  <p className="whitespace-pre-line font-body text-body-md text-on-surface-muted">
-                    {proposal.scopeNotes}
-                  </p>
-                </div>
-              ) : null}
-              {proposal.paymentTerms ? (
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  <h4 className="font-title text-title-md text-on-surface">
-                    Instruções de pagamento
-                  </h4>
-                  <p className="whitespace-pre-line font-body text-body-md text-on-surface-muted">
-                    {proposal.paymentTerms}
-                  </p>
-                </div>
-              ) : null}
             </Card>
           ) : null}
 
@@ -417,6 +386,14 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                 </dd>
               </div>
             </dl>
+            {proposal.paymentCondition ? (
+              <p className="font-body text-body-md text-on-surface-muted">Forma de pagamento: {proposal.paymentCondition}</p>
+            ) : null}
+            {proposal.paymentTerms && proposal.paymentTerms !== details?.balanceTerms ? (
+              <p className="whitespace-pre-line break-words font-body text-body-md text-on-surface-muted">
+                {proposal.paymentTerms}
+              </p>
+            ) : null}
             <ul className="flex flex-col gap-2 border-t border-border pt-4 font-body text-body-sm text-on-surface-muted">
               <li>
                 O aceite digital registra data e hora e confirma os termos desta
@@ -426,12 +403,33 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                 O sinal é deduzido do valor total e reserva a data na agenda do
                 estúdio.
               </li>
-              <li>
-                O saldo restante é combinado diretamente com o estúdio antes do
-                ensaio ou evento.
-              </li>
+              {remainingCents > 0 ? (
+                <li className="whitespace-pre-line break-words">
+                  Condição do saldo: {details?.balanceTerms || "a combinar com o estúdio antes do ensaio ou evento."}
+                </li>
+              ) : null}
             </ul>
           </Card>
+
+          {details && (details.reschedulingTerms || details.usageTerms) ? (
+            <Card className="p-6">
+              <details>
+                <summary className="cursor-pointer font-headline text-headline-sm text-on-surface">Regras e condições</summary>
+                {details.reschedulingTerms ? (
+                  <div className="mt-4">
+                    <h4 className="font-title text-title-md">Remarcação e chuva em externas</h4>
+                    <p className="whitespace-pre-line break-words font-body text-body-md text-on-surface-muted">{details.reschedulingTerms}</p>
+                  </div>
+                ) : null}
+                {details.usageTerms ? (
+                  <div className="mt-4">
+                    <h4 className="font-title text-title-md">Direitos de uso e autorização de portfólio</h4>
+                    <p className="whitespace-pre-line break-words font-body text-body-md text-on-surface-muted">{details.usageTerms}</p>
+                  </div>
+                ) : null}
+              </details>
+            </Card>
+          ) : null}
 
           {proposal.event?.notes ? (
             <Card className="flex flex-col gap-3 p-6">

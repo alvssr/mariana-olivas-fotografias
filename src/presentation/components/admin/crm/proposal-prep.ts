@@ -13,13 +13,15 @@
  */
 
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
-import type {
-  AdminProposal,
-  ProposalItemInput,
+import { centsSchema } from "@/application/dtos/common";
+import {
+  proposalServiceDetailsSchema,
+  type AdminProposal,
+  type ProposalItemInput,
 } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
-import { isProposalDeadlineReached } from "@/domain/entities/proposal";
+import { isProposalDeadlineReached, type ProposalServiceDetails } from "@/domain/entities/proposal";
 import { InvalidMoneyError } from "@/domain/errors/domain-error";
 import { Money } from "@/domain/value-objects/money";
 import {
@@ -55,10 +57,13 @@ export interface ProposalPrepValues {
   includedPhotos: number;
   deadlineDays: number;
   scopeNotes: string;
+  serviceDetails: ProposalServiceDetails;
   baseValueCents: number;
   extraPhotoPriceCents: number;
   discountCents: number;
   travelFeeCents: number;
+  additionalFeeCents: number;
+  extraHourPriceCents: number | null;
   paymentCondition: string;
   paymentTerms: string;
   depositCents: number;
@@ -71,7 +76,9 @@ export interface ProposalTotals {
   remainingCents: number;
 }
 
-export const TRAVEL_FEE_DESCRIPTION = "Deslocamento e adicionais";
+const LEGACY_TRAVEL_FEE_DESCRIPTION = "Deslocamento e adicionais";
+const TRAVEL_FEE_DESCRIPTION = "Taxa de deslocamento";
+const ADDITIONAL_FEE_DESCRIPTION = "Outros adicionais";
 export const PROPOSAL_DEADLINE_DAYS = 15;
 export const PROPOSAL_EXPIRATION_DAYS = 14;
 export const DEFAULT_PAYMENT_CONDITION = "Pix";
@@ -84,7 +91,7 @@ const DATE_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 type ProposalPrepAmounts = Pick<
   ProposalPrepValues,
   "baseValueCents" | "travelFeeCents" | "discountCents" | "depositCents"
->;
+> & Partial<Pick<ProposalPrepValues, "additionalFeeCents">>;
 
 const AMOUNT_MESSAGES: Record<ProposalAmountIssue, string> = {
   negativeDiscount: "O desconto não pode ser negativo.",
@@ -99,7 +106,11 @@ const AMOUNT_MESSAGES: Record<ProposalAmountIssue, string> = {
 function evaluatePrepAmounts(values: ProposalPrepAmounts) {
   try {
     return evaluateProposalAmounts(
-      [Money.fromCents(Math.max(0, values.baseValueCents)), Money.fromCents(Math.max(0, values.travelFeeCents))],
+      [
+        Money.fromCents(Math.max(0, values.baseValueCents)),
+        Money.fromCents(Math.max(0, values.travelFeeCents)),
+        Money.fromCents(Math.max(0, values.additionalFeeCents ?? 0)),
+      ],
       Money.fromCents(values.discountCents),
       Money.fromCents(values.depositCents),
     );
@@ -126,7 +137,7 @@ export function buildProposalItems(
   const items: ProposalItemInput[] = [];
   if (values.baseValueCents > 0) {
     items.push({
-      description: `${PACKAGE_PREFIX} — ${values.title.trim() || "Serviço fotográfico"}`,
+      description: `${PACKAGE_PREFIX} — ${values.title.trim() || "Serviço fotográfico"}`.slice(0, 200),
       quantity: 1,
       unitPriceCents: values.baseValueCents,
     });
@@ -136,6 +147,13 @@ export function buildProposalItems(
       description: TRAVEL_FEE_DESCRIPTION,
       quantity: 1,
       unitPriceCents: values.travelFeeCents,
+    });
+  }
+  if (values.additionalFeeCents > 0) {
+    items.push({
+      description: ADDITIONAL_FEE_DESCRIPTION,
+      quantity: 1,
+      unitPriceCents: values.additionalFeeCents,
     });
   }
   return items;
@@ -154,6 +172,14 @@ export function validateProposalPrep(values: ProposalPrepValues): string[] {
       !Number.isSafeInteger(values.extraPhotoPriceCents) || values.extraPhotoPriceCents < 0) {
     errors.push("Informe valores válidos para deslocamento e foto extra.");
   }
+  if (!centsSchema.safeParse(values.additionalFeeCents).success) {
+    errors.push("Informe um valor válido para outros adicionais.");
+  }
+  if (!centsSchema.nullable().safeParse(values.extraHourPriceCents).success) {
+    errors.push("Informe um valor válido para a hora extra.");
+  }
+  const details = proposalServiceDetailsSchema.safeParse(values.serviceDetails);
+  if (!details.success) errors.push(...details.error.issues.map((issue) => issue.message));
   const plan = evaluatePrepAmounts(values);
   if (plan) errors.push(...plan.issues.map((issue) => AMOUNT_MESSAGES[issue]));
   else errors.push("Informe valores monetários válidos em centavos.");
@@ -201,15 +227,13 @@ export function defaultExpirationDate(now: Date = new Date()): string {
 
 function deriveBaseValueCents(proposal: AdminProposal | null | undefined): number {
   if (!proposal) return 0;
-  const packageItem = proposal.items.find((item) =>
-    item.description.startsWith(PACKAGE_PREFIX),
-  );
-  if (packageItem) return packageItem.subtotalCents;
-  const travelItem = proposal.items.find(
-    (item) => item.description === TRAVEL_FEE_DESCRIPTION,
-  );
   if (proposal.items.length > 0) {
-    return Math.max(0, proposal.subtotalCents - (travelItem?.subtotalCents ?? 0));
+    const fees = proposal.items.filter((item) =>
+      item.description === TRAVEL_FEE_DESCRIPTION ||
+      item.description === LEGACY_TRAVEL_FEE_DESCRIPTION ||
+      item.description === ADDITIONAL_FEE_DESCRIPTION,
+    );
+    return Math.max(0, proposal.subtotalCents - fees.reduce((sum, item) => sum + item.subtotalCents, 0));
   }
   return Math.max(0, proposal.totalCents + proposal.discountCents);
 }
@@ -218,7 +242,9 @@ function deriveTravelFeeCents(proposal: AdminProposal | null | undefined): numbe
   if (!proposal) return 0;
   if (proposal.travelFeeCents > 0) return proposal.travelFeeCents;
   return (
-    proposal.items.find((item) => item.description === TRAVEL_FEE_DESCRIPTION)
+    proposal.items.find((item) =>
+      item.description === TRAVEL_FEE_DESCRIPTION || item.description === LEGACY_TRAVEL_FEE_DESCRIPTION,
+    )
       ?.subtotalCents ?? 0
   );
 }
@@ -232,16 +258,32 @@ export function proposalPrepValuesFrom(
   return {
     title:
       proposal?.title ??
-      `${PROPOSAL_TITLE_PREFIX} ${quote.eventType} — ${quote.clientName}`,
+      `${PROPOSAL_TITLE_PREFIX} ${quote.eventType} — ${quote.clientName}`.slice(0, 200),
     serviceType: proposal?.serviceType || quote.eventType,
     durationMinutes: proposal?.durationMinutes ?? 0,
     includedPhotos: proposal?.includedPhotos ?? 0,
-    deadlineDays: proposal?.deadlineDays ?? PROPOSAL_DEADLINE_DAYS,
-    scopeNotes: proposal?.scopeNotes || quote.message,
+    deadlineDays: proposal?.deadlineDays ?? 0,
+    scopeNotes: proposal?.scopeNotes ?? "",
+    serviceDetails: proposal?.serviceDetails ?? {
+      eventLocation: quote.location,
+      eventTime: quote.eventTime ?? null,
+      introduction: "Olá! Que alegria fazer parte desse momento. Preparamos esta proposta com carinho para contar a sua história em fotografias. Conte com a gente para tirar qualquer dúvida!",
+      includedScope: "",
+      excludedScope: "",
+      previewBusinessDays: null,
+      // O prazo legado não especificava dias úteis; só muda quando for preenchido.
+      finalDeliveryBusinessDays: proposal?.deadlineDays ? null : PROPOSAL_DEADLINE_DAYS,
+      includesRaw: false,
+      balanceTerms: proposal?.paymentTerms || "Saldo até a data do ensaio ou evento.",
+      reschedulingTerms: "Em caso de chuva ou condições inadequadas para um ensaio externo, combinaremos uma nova data conforme a disponibilidade. Outros pedidos de remarcação devem ser comunicados com antecedência.",
+      usageTerms: "As imagens são licenciadas para uso pessoal. A publicação no portfólio ou nas redes do estúdio depende de autorização expressa do cliente.",
+    },
     baseValueCents: deriveBaseValueCents(proposal),
     extraPhotoPriceCents: proposal?.extraPhotoPriceCents ?? 0,
     discountCents: proposal?.discountCents ?? 0,
     travelFeeCents: deriveTravelFeeCents(proposal),
+    additionalFeeCents: proposal?.items.find((item) => item.description === ADDITIONAL_FEE_DESCRIPTION)?.subtotalCents ?? 0,
+    extraHourPriceCents: proposal?.extraHourPriceCents ?? null,
     paymentCondition: proposal?.paymentCondition || DEFAULT_PAYMENT_CONDITION,
     paymentTerms: proposal?.paymentTerms ?? "",
     depositCents: proposal?.depositCents ?? 0,
@@ -266,6 +308,8 @@ export function buildProposalPayload(values: ProposalPrepValues) {
     extraPhotoPriceCents: values.extraPhotoPriceCents,
     travelFeeCents: values.travelFeeCents,
     scopeNotes: values.scopeNotes.trim(),
+    serviceDetails: values.serviceDetails,
+    extraHourPriceCents: values.extraHourPriceCents,
     paymentCondition: values.paymentCondition.trim(),
     expiresAt: fromDateInputToIso(values.expiresAt),
   };

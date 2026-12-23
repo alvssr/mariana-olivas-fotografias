@@ -33,6 +33,7 @@ export class CreateQuoteRequestUseCase {
       phone: Phone.create(input.phone),
       eventType: input.eventType,
       eventDate: input.eventDate,
+      eventTime: input.eventTime,
       location: input.location,
       message: input.message,
       createdAt: now,

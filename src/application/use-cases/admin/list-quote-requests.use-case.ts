@@ -31,6 +31,7 @@ export class ListQuoteRequestsUseCase {
         phone: quote.phone.value,
         eventType: quote.eventType,
         eventDate: quote.eventDate.toISOString(),
+        eventTime: quote.eventTime,
         location: quote.location,
         message: quote.message,
         status: quote.status,

@@ -60,6 +60,11 @@ export class UpdateProposalUseCase {
             ? Money.fromCents(input.travelFeeCents)
             : undefined,
         scopeNotes: input.scopeNotes,
+        serviceDetails: input.serviceDetails,
+        extraHourPrice:
+          input.extraHourPriceCents == null
+            ? input.extraHourPriceCents
+            : Money.fromCents(input.extraHourPriceCents),
         paymentCondition: input.paymentCondition,
       });
       await tx.proposals.save(current);

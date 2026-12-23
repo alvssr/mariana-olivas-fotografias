@@ -15,6 +15,7 @@ export interface QuoteRequestProps {
   phone: Phone;
   eventType: string;
   eventDate: Date;
+  eventTime?: string | null;
   location: string;
   message?: string;
   status?: QuoteRequestStatus;
@@ -34,6 +35,7 @@ export class QuoteRequest {
   private phoneValue: Phone;
   private readonly eventTypeValue: string;
   private readonly eventDateValue: Date;
+  private eventTimeValue: string | null;
   private locationValue: string;
   private messageValue: string;
   private readonly createdAtValue: Date;
@@ -48,6 +50,7 @@ export class QuoteRequest {
     this.phoneValue = props.phone;
     this.eventTypeValue = requireNonEmptyString(props.eventType, "Tipo de evento");
     this.eventDateValue = requireValidDate(props.eventDate, "Data do evento");
+    this.eventTimeValue = props.eventTime ?? null;
     this.locationValue = requireNonEmptyString(props.location, "Local do evento");
     this.messageValue = props.message?.trim() ?? "";
     this.statusValue = props.status ?? QuoteRequestStatus.NEW;
@@ -87,6 +90,10 @@ export class QuoteRequest {
 
   get eventDate(): Date {
     return new Date(this.eventDateValue.getTime());
+  }
+
+  get eventTime(): string | null {
+    return this.eventTimeValue;
   }
 
   get location(): string {
@@ -149,6 +156,7 @@ export class QuoteRequest {
     this.emailValue = anonymousEmail;
     this.phoneValue = anonymousPhone;
     this.messageValue = "";
+    this.eventTimeValue = null;
     this.locationValue = "Local anonimizado";
   }
 }

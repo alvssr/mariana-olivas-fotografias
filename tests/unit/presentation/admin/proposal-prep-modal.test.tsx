@@ -17,6 +17,7 @@ const quote: AdminQuoteRequest = {
   phone: "11912345678",
   eventType: "Casamento",
   eventDate: "2026-09-12T12:00:00.000Z",
+  eventTime: "16:30",
   location: "São Paulo",
   message: "Cerimônia ao ar livre",
   status: QuoteRequestStatus.NEW,
@@ -141,7 +142,12 @@ describe("ProposalPrepModal", () => {
     });
 
     const baseInput = container.querySelector<HTMLInputElement>('input[name="baseValue"]')!;
+    const locationInput = container.querySelector<HTMLInputElement>('input[name="eventLocation"]')!;
+    expect(locationInput.value).toBe("São Paulo");
+    expect(container.textContent).toContain("Cerimônia ao ar livre");
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[name="includedScope"]')?.value).toBe("");
     await act(async () => setInputValue(baseInput, "1500,00"));
+    await act(async () => setInputValue(locationInput, "Rua das Flores, 123"));
 
     await act(async () => buttonByText(container, "Salvar rascunho").click());
     await act(async () => buttonByText(container, "Confirmar").click());
@@ -149,6 +155,10 @@ describe("ProposalPrepModal", () => {
 
     const calledUrls = fetchMock.mock.calls.map(([path]) => path);
     expect(calledUrls).toEqual(["/api/admin/proposals"]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      serviceDetails: { eventLocation: "Rua das Flores, 123", eventTime: "16:30", includesRaw: false },
+      scopeNotes: "",
+    });
     expect(calledUrls).not.toContain("/api/admin/proposals/send");
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onProposalSent).not.toHaveBeenCalled();

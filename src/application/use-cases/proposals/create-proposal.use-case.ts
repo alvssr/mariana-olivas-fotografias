@@ -90,6 +90,8 @@ export class CreateProposalUseCase {
         extraPhotoPrice: Money.fromCents(input.extraPhotoPriceCents),
         travelFee: Money.fromCents(input.travelFeeCents),
         scopeNotes: input.scopeNotes,
+        serviceDetails: input.serviceDetails,
+        extraHourPrice: input.extraHourPriceCents == null ? null : Money.fromCents(input.extraHourPriceCents),
         paymentCondition: input.paymentCondition,
       });
 

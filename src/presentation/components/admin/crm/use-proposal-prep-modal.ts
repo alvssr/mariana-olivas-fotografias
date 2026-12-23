@@ -43,6 +43,8 @@ export type MoneyField =
   | "extraPhoto"
   | "discount"
   | "travelFee"
+  | "additionalFee"
+  | "extraHour"
   | "deposit";
 
 type MoneyCentsKey =
@@ -50,13 +52,15 @@ type MoneyCentsKey =
   | "extraPhotoPriceCents"
   | "discountCents"
   | "travelFeeCents"
+  | "additionalFeeCents"
   | "depositCents";
 
-const MONEY_FIELD_TO_CENTS_KEY: Record<MoneyField, MoneyCentsKey> = {
+const MONEY_FIELD_TO_CENTS_KEY: Record<Exclude<MoneyField, "extraHour">, MoneyCentsKey> = {
   base: "baseValueCents",
   extraPhoto: "extraPhotoPriceCents",
   discount: "discountCents",
   travelFee: "travelFeeCents",
+  additionalFee: "additionalFeeCents",
   deposit: "depositCents",
 };
 
@@ -125,6 +129,8 @@ export function useProposalPrepModal({
       extraPhoto: formatCentsForInput(initialValues.extraPhotoPriceCents),
       discount: formatCentsForInput(initialValues.discountCents),
       travelFee: formatCentsForInput(initialValues.travelFeeCents),
+      additionalFee: formatCentsForInput(initialValues.additionalFeeCents),
+      extraHour: initialValues.extraHourPriceCents === null ? "" : formatCentsForInput(initialValues.extraHourPriceCents),
       deposit: formatCentsForInput(initialValues.depositCents),
     }),
   );
@@ -171,13 +177,12 @@ export function useProposalPrepModal({
 
   function setMoney(field: MoneyField, raw: string) {
     setMoneyText((current) => ({ ...current, [field]: raw }));
-    const centsKey = MONEY_FIELD_TO_CENTS_KEY[field];
     const cents = parseCurrencyToCents(raw);
-    setValues((current) => {
-      const next: ProposalPrepValues = { ...current };
-      next[centsKey] = cents;
-      return next;
-    });
+    if (field === "extraHour") {
+      setField("extraHourPriceCents", raw.trim() ? cents : null);
+    } else {
+      setField(MONEY_FIELD_TO_CENTS_KEY[field], cents);
+    }
   }
 
   function setDepositPercent(percentInput: number) {

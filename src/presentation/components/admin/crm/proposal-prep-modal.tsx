@@ -69,7 +69,7 @@ export function ProposalPrepModal(props: ProposalPrepModalProps) {
                 : "Preparar proposta"}
             </h2>
             <p className="font-body text-body-sm text-on-surface-muted">
-              {eventDate} ·{" "}
+              {eventDate}{quote.eventTime ? ` às ${quote.eventTime}` : ""} ·{" "}
               {quote.location}
             </p>
           </div>
@@ -105,14 +105,22 @@ export function ProposalPrepModal(props: ProposalPrepModalProps) {
           />
         ) : null}
 
+        <section className="mt-5 rounded-sm border border-border bg-soft-highlight p-4">
+          <h3 className="font-title text-title-md text-on-surface">Contexto do lead</h3>
+          <p className="mt-1 font-body text-body-sm text-on-surface-muted">Preferências e observações enviadas pelo cliente</p>
+          <p className="mt-2 whitespace-pre-line break-words font-body text-body-md text-on-surface">
+            {quote.message || "Nenhuma preferência ou observação informada."}
+          </p>
+        </section>
+
         <form
           className="mt-5 flex flex-col gap-6"
           onSubmit={(event) => event.preventDefault()}
           noValidate
         >
           <ProposalFormFields
-            quote={quote}
             eventDate={eventDate}
+            showLegacyScope={Boolean(proposal?.scopeNotes)}
             values={values}
             moneyText={moneyText}
             totals={totals}

@@ -76,8 +76,19 @@ it("expõe proposta por id sem dados de contato e retorna 404 quando ausente", a
 
 it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública", async () => {
   const h = getHarness();
-  h.repositories.quoteRequests.seed(aQuoteRequest());
+  h.repositories.quoteRequests.seed(aQuoteRequest({ eventTime: "16:00", message: "Preferência privada" }));
   const headers = await adminHeaders();
+  const serviceDetails = {
+    eventLocation: "Rua das Flores, 123",
+    eventTime: "17:30",
+    includedScope: "Cobertura da cerimônia",
+    excludedScope: "Álbum impresso",
+    previewBusinessDays: 4,
+    finalDeliveryBusinessDays: 20,
+    balanceTerms: "Saldo na entrega",
+    reschedulingTerms: "Remarcar em caso de chuva",
+    usageTerms: "Portfólio apenas com autorização",
+  };
 
   const created = await createProposal(post({
     quoteRequestId: "quote-1",
@@ -86,18 +97,23 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
     expiresAt: "2030-06-01T12:00:00.000Z",
     paymentTerms: "50% no aceite",
     deadlineDays: 30,
+    serviceDetails,
+    extraHourPriceCents: 25000,
     items: [
       { description: "Cobertura 8h", quantity: 2, unitPriceCents: 200000 },
       { description: "Álbum 30x30", quantity: 1, unitPriceCents: 100000 },
+      { description: "Outros adicionais", quantity: 1, unitPriceCents: 20000 },
     ],
     discountCents: 50000,
   }, headers));
   expect(created.status).toBe(201);
   const proposal = await created.json();
   expect(proposal).toMatchObject({
-    totalCents: 450000,
-    subtotalCents: 500000,
+    totalCents: 470000,
+    subtotalCents: 520000,
     discountCents: 50000,
+    serviceDetails: { ...serviceDetails, includesRaw: false },
+    extraHourPriceCents: 25000,
   });
   expect(proposal.publicCode).toMatch(/^PROP-[A-Z0-9]{6}$/);
   expect(proposal.pin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
@@ -124,18 +140,23 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   const patch = (body: unknown, extra?: Record<string, string>) =>
     new Request(url, { method: "PATCH", body: JSON.stringify(body), headers: extra });
   expect((await updateProposal(patch({ title: "Sem auth" }))).status).toBe(401);
+  expect((await updateProposal(patch({ serviceDetails: { ...serviceDetails, previewBusinessDays: 1.5 } }, headers))).status).toBe(400);
+  expect((await updateProposal(patch({ extraHourPriceCents: -1 }, headers))).status).toBe(400);
   const updated = await updateProposal(patch({
     title: "Casamento revisado",
     depositCents: 100000,
     deadlineDays: 20,
+    serviceDetails: { ...serviceDetails, eventTime: "18:00", previewBusinessDays: null, includesRaw: true },
+    extraHourPriceCents: null,
   }, headers));
   expect(updated.status).toBe(200);
   expect(await updated.json()).toMatchObject({
     id: proposal.id,
     title: "Casamento revisado",
-    totalCents: 450000,
+    totalCents: 470000,
     depositCents: 100000,
     deadlineDays: 20,
+    extraHourPriceCents: null,
   });
 
   expect((await counterProposal(post({
@@ -146,6 +167,14 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   const sent = await sendProposal(post({ proposalId: proposal.id }, headers));
   expect(sent.status).toBe(200);
   const customerHeaders = { "x-proposal-pin": (await sent.json()).pin };
+  const publicProposal = await proposalById(new Request(`https://studio.test/api/proposals/${proposal.id}`, { headers: customerHeaders }));
+  const publicBody = await publicProposal.json();
+  expect(publicBody).toMatchObject({
+    event: { location: serviceDetails.eventLocation, notes: null },
+    serviceDetails: { ...serviceDetails, eventTime: "18:00", previewBusinessDays: null, includesRaw: true },
+    extraHourPriceCents: null,
+  });
+  expect(JSON.stringify(publicBody)).not.toContain("Preferência privada");
   const countered = await counterProposal(post({
     publicCode: proposal.publicCode.toLowerCase(),
     message: "Podemos incluir o álbum impresso no pacote?",
@@ -167,7 +196,7 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
   });
   expect(afterCounter.metrics).toMatchObject({
     openCount: 1,
-    openValueCents: 450000,
+    openValueCents: 470000,
     acceptedCount: 0,
     closedRevenueCents: 0,
     conversionRatePct: 0,
@@ -183,6 +212,7 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
     items: [
       { description: "Cobertura 8h", quantity: 2, unitPriceCents: 200000, subtotalCents: 400000 },
       { description: "Álbum 30x30", quantity: 1, unitPriceCents: 100000, subtotalCents: 100000 },
+      { description: "Outros adicionais", quantity: 1, unitPriceCents: 20000, subtotalCents: 20000 },
     ],
   });
 

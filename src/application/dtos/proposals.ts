@@ -5,6 +5,7 @@ import { PROPOSAL_PLAN_LIMITS } from "@/domain/value-objects/proposal-plan";
 import {
   centsSchema,
   dateInputSchema,
+  eventTimeSchema,
   idSchema,
   idempotencyKeySchema,
   positiveCentsSchema,
@@ -15,6 +16,31 @@ export const proposalStatusSchema = z.enum(ProposalStatus);
 const deadlineDaysSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.deadlineDays);
 const durationMinutesSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.durationMinutes);
 const includedPhotosSchema = z.coerce.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.includedPhotos);
+
+const businessDaysSchema = z.number().int().min(0).max(PROPOSAL_PLAN_LIMITS.deadlineDays);
+export const proposalServiceDetailsSchema = z.object({
+  eventLocation: z.string().trim().min(2, "Informe o local do evento.").max(400),
+  eventTime: eventTimeSchema.nullable(),
+  introduction: z.string().trim().max(2000).default(""),
+  includedScope: z.string().trim().max(2000),
+  excludedScope: z.string().trim().max(2000),
+  previewBusinessDays: businessDaysSchema.nullable(),
+  finalDeliveryBusinessDays: businessDaysSchema.nullable(),
+  includesRaw: z.boolean().default(false),
+  balanceTerms: z.string().trim().min(1, "Informe a condição do saldo restante.").max(1000),
+  reschedulingTerms: z.string().trim().max(2000),
+  usageTerms: z.string().trim().max(2000),
+});
+
+const proposalServiceFields = {
+  serviceDetails: proposalServiceDetailsSchema.optional(),
+  extraHourPriceCents: centsSchema.nullable().optional(),
+};
+
+const proposalServiceOutputFields = {
+  serviceDetails: proposalServiceDetailsSchema.nullish(),
+  extraHourPriceCents: centsSchema.nullish(),
+};
 
 export const proposalItemInputSchema = z.object({
   description: z.string().trim().min(2, "Descrição do item muito curta.").max(200),
@@ -51,6 +77,7 @@ export const createProposalInputSchema = z
     travelFeeCents: centsSchema.default(0),
     scopeNotes: z.string().trim().max(2000).default(""),
     paymentCondition: z.string().trim().max(200).default(""),
+    ...proposalServiceFields,
   })
   .refine((value) => value.items.length > 0 || value.totalCents !== undefined, {
     message: "Informe ao menos um item ou o valor total.",
@@ -85,6 +112,7 @@ export const createProposalOutputSchema = z.object({
   travelFeeCents: z.number().int().nonnegative(),
   scopeNotes: z.string(),
   paymentCondition: z.string(),
+  ...proposalServiceOutputFields,
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   /** PIN em claro retornado apenas na criação administrativa (o banco guarda só o hash). */
@@ -111,6 +139,7 @@ export const updateProposalInputSchema = z
     scopeNotes: z.string().trim().max(2000).optional(),
     paymentCondition: z.string().trim().max(200).optional(),
     expiresAt: dateInputSchema.optional(),
+    ...proposalServiceFields,
   })
   .refine(
     (value) =>
@@ -128,6 +157,8 @@ export const updateProposalInputSchema = z
       value.travelFeeCents !== undefined ||
       value.scopeNotes !== undefined ||
       value.paymentCondition !== undefined ||
+      value.serviceDetails !== undefined ||
+      value.extraHourPriceCents !== undefined ||
       value.expiresAt !== undefined,
     { message: "Informe ao menos um campo para atualizar." },
   );
@@ -180,6 +211,7 @@ export const getProposalOutputSchema = z.object({
   travelFeeCents: z.number().int().nonnegative(),
   scopeNotes: z.string(),
   paymentCondition: z.string(),
+  ...proposalServiceOutputFields,
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   acceptedAt: z.iso.datetime().nullable(),
@@ -273,6 +305,7 @@ export const adminProposalSchema = z.object({
   travelFeeCents: z.number().int().nonnegative(),
   scopeNotes: z.string(),
   paymentCondition: z.string(),
+  ...proposalServiceOutputFields,
   expiresAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   sentAt: z.iso.datetime().nullable(),

@@ -41,6 +41,8 @@ function toProposalContractFields(proposal: Proposal) {
     extraPhotoPriceCents: proposal.extraPhotoPrice.toCents(),
     travelFeeCents: proposal.travelFee.toCents(),
     scopeNotes: proposal.scopeNotes,
+    serviceDetails: proposal.serviceDetails,
+    extraHourPriceCents: proposal.extraHourPrice?.toCents() ?? null,
     paymentCondition: proposal.paymentCondition,
     expiresAt: proposal.expiresAt.toISOString(),
     createdAt: proposal.createdAt.toISOString(),
@@ -91,7 +93,7 @@ export function toGetProposalOutput(
       ? {
           type: quote.eventType,
           date: quote.eventDate.toISOString(),
-          location: quote.location,
+          location: proposal.serviceDetails?.eventLocation ?? quote.location,
           notes: null,
         }
       : null,

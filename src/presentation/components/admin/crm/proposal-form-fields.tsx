@@ -1,7 +1,6 @@
-import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
-import { formatCents } from "./proposal-format";
+import { formatCents, formatDurationMinutes } from "./proposal-format";
 import type { ProposalPrepValues, ProposalTotals } from "./proposal-prep";
 import type { MoneyField, ProposalPrepFieldChange } from "./use-proposal-prep-modal";
 
@@ -17,8 +16,8 @@ const PAYMENT_CONDITIONS = [
 const PERCENT_SCALE = 100;
 
 interface ProposalFormFieldsProps {
-  quote: AdminQuoteRequest;
   eventDate: string;
+  showLegacyScope: boolean;
   values: ProposalPrepValues;
   moneyText: Record<MoneyField, string>;
   totals: ProposalTotals;
@@ -34,12 +33,19 @@ function depositPercent(depositCents: number, totalCents: number, clamp = true) 
 }
 
 function ServiceFields({
-  quote,
   eventDate,
+  showLegacyScope,
   values,
   setField,
-}: Pick<ProposalFormFieldsProps, "quote" | "eventDate" | "values" | "setField">) {
+}: Pick<ProposalFormFieldsProps, "eventDate" | "showLegacyScope" | "values" | "setField">) {
+  const { serviceDetails } = values;
+  const duration = formatDurationMinutes(values.durationMinutes);
+  function setDetail<K extends keyof typeof serviceDetails>(key: K, value: (typeof serviceDetails)[K]) {
+    setField("serviceDetails", { ...serviceDetails, [key]: value });
+  }
+
   return (
+    <>
     <section className="flex flex-col gap-4">
       <h3 className="font-title text-title-md text-on-surface">
         Detalhes do serviço
@@ -72,40 +78,38 @@ function ServiceFields({
           hint="Definida no lead recebido pelo formulário."
         />
         <Input
-          label="Local"
+          label="Local / endereço do evento"
           name="eventLocation"
-          value={quote.location}
-          readOnly
-          disabled
+          value={serviceDetails.eventLocation}
+          onChange={(event) => setDetail("eventLocation", event.target.value)}
+          maxLength={400}
+          required
         />
-        <div className="grid grid-cols-2 gap-3">
-          <Input
-            label="Duração (min)"
-            name="durationMinutes"
-            type="number"
-            min={0}
-            max={1440}
-            value={values.durationMinutes}
-            onChange={(event) => setField("durationMinutes", Number(event.target.value) || 0)}
-          />
-          <Input
-            label="Fotos incluídas"
-            name="includedPhotos"
-            type="number"
-            min={0}
-            max={10000}
-            value={values.includedPhotos}
-            onChange={(event) => setField("includedPhotos", Number(event.target.value) || 0)}
-          />
-        </div>
         <Input
-          label="Prazo de entrega (dias)"
-          name="deadlineDays"
+          label="Horário de início"
+          name="eventTime"
+          type="time"
+          value={serviceDetails.eventTime ?? ""}
+          onChange={(event) => setDetail("eventTime", event.target.value || null)}
+        />
+        <Input
+          label="Duração (min)"
+          name="durationMinutes"
           type="number"
           min={0}
-          max={3650}
-          value={values.deadlineDays}
-          onChange={(event) => setField("deadlineDays", Number(event.target.value) || 0)}
+          max={1440}
+          value={values.durationMinutes}
+          hint={duration ? `${duration} (${values.durationMinutes} min)` : undefined}
+          onChange={(event) => setField("durationMinutes", Number(event.target.value) || 0)}
+        />
+        <Input
+          label="Fotos incluídas"
+          name="includedPhotos"
+          type="number"
+          min={0}
+          max={10000}
+          value={values.includedPhotos}
+          onChange={(event) => setField("includedPhotos", Number(event.target.value) || 0)}
         />
         <Input
           label="Validade da proposta"
@@ -116,16 +120,44 @@ function ServiceFields({
           required
         />
         <div className="md:col-span-2">
-          <Textarea
-            label="Escopo / observações detalhadas"
-            name="scopeNotes"
-            value={values.scopeNotes}
-            maxLength={2000}
-            onChange={(event) => setField("scopeNotes", event.target.value)}
-          />
+          <Textarea label="Mensagem de apresentação (opcional)" name="introduction"
+            value={serviceDetails.introduction} maxLength={2000}
+            onChange={(event) => setDetail("introduction", event.target.value)} />
         </div>
+        <Textarea label="O que está incluído" name="includedScope"
+          value={serviceDetails.includedScope} maxLength={2000}
+          onChange={(event) => setDetail("includedScope", event.target.value)} />
+        <Textarea label="O que não está incluído / observações" name="excludedScope"
+          value={serviceDetails.excludedScope} maxLength={2000}
+          onChange={(event) => setDetail("excludedScope", event.target.value)} />
+        {showLegacyScope ? (
+          <div className="md:col-span-2">
+            <Textarea label="Escopo e observações da proposta anterior" name="scopeNotes"
+              value={values.scopeNotes} maxLength={2000}
+              onChange={(event) => setField("scopeNotes", event.target.value)} />
+          </div>
+        ) : null}
       </div>
     </section>
+    <section className="flex flex-col gap-4 border-t border-border pt-5">
+      <h3 className="font-title text-title-md text-on-surface">Prazos e entrega</h3>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Input label="Prazo de prévia/seleção (dias úteis)" name="previewBusinessDays"
+          type="number" min={0} max={3650} value={serviceDetails.previewBusinessDays ?? ""}
+          onChange={(event) => setDetail("previewBusinessDays", event.target.value === "" ? null : event.target.valueAsNumber)} />
+        <Input label="Prazo de entrega final (dias úteis)" name="finalDeliveryBusinessDays"
+          type="number" min={0} max={3650} value={serviceDetails.finalDeliveryBusinessDays ?? ""}
+          hint={values.deadlineDays > 0 ? `Prazo anterior: ${values.deadlineDays} dia(s). Preencha para substituir por dias úteis.` : undefined}
+          onChange={(event) => setDetail("finalDeliveryBusinessDays", event.target.value === "" ? null : event.target.valueAsNumber)} />
+      </div>
+      <label className="flex min-h-11 items-center gap-3 font-body text-body-md text-on-surface">
+        <input type="checkbox" name="includesRaw" checked={serviceDetails.includesRaw}
+          className="size-4 accent-primary"
+          onChange={(event) => setDetail("includesRaw", event.target.checked)} />
+        Arquivos brutos (RAW): {serviceDetails.includesRaw ? "Inclusos" : "Não inclusos"}
+      </label>
+    </section>
+    </>
   );
 }
 
@@ -164,7 +196,7 @@ function PricingFields({
           placeholder="0,00"
         />
         <Input
-          label="Taxa de deslocamento/adicionais (R$)"
+          label="Taxa de deslocamento (R$)"
           name="travelFee"
           inputMode="decimal"
           value={moneyText.travelFee}
@@ -173,6 +205,9 @@ function PricingFields({
           }
           placeholder="0,00"
         />
+        <Input label="Outros adicionais (R$)" name="additionalFee" inputMode="decimal"
+          value={moneyText.additionalFee} onChange={(event) => setMoney("additionalFee", event.target.value)}
+          placeholder="0,00" />
         <Input
           label="Desconto (R$)"
           name="discount"
@@ -183,6 +218,9 @@ function PricingFields({
           }
           placeholder="0,00"
         />
+        <Input label="Valor da hora extra (R$) (opcional)" name="extraHourPrice" inputMode="decimal"
+          value={moneyText.extraHour} onChange={(event) => setMoney("extraHour", event.target.value)}
+          placeholder="0,00" />
         <Input
           label="Sinal / entrada (R$)"
           name="deposit"
@@ -213,6 +251,11 @@ function PricingFields({
             Subtotal {formatCents(totals.subtotalCents)} · Saldo{" "}
             {formatCents(totals.remainingCents)}
           </p>
+          {totals.remainingCents > 0 ? (
+            <p className="break-words font-body text-body-sm text-on-surface-muted">
+              Condição do saldo: {values.serviceDetails.balanceTerms.trim() || "A definir"}
+            </p>
+          ) : null}
         </div>
       </div>
     </section>
@@ -224,6 +267,7 @@ function PaymentFields({
   totalCents,
   setField,
 }: Pick<ProposalFormFieldsProps, "values" | "setField"> & { totalCents: number }) {
+  const { serviceDetails } = values;
   return (
     <section className="flex flex-col gap-4 border-t border-border pt-5">
       <h3 className="font-title text-title-md text-on-surface">
@@ -264,6 +308,16 @@ function PaymentFields({
         </div>
         <div className="md:col-span-2">
           <Textarea
+            label="Vencimento / condição do saldo restante"
+            name="balanceTerms"
+            value={serviceDetails.balanceTerms}
+            maxLength={1000}
+            onChange={(event) => setField("serviceDetails", { ...serviceDetails, balanceTerms: event.target.value })}
+            required
+          />
+        </div>
+        <div className="md:col-span-2">
+          <Textarea
             label="Instruções de pagamento"
             name="paymentTerms"
             value={values.paymentTerms}
@@ -279,8 +333,8 @@ function PaymentFields({
 
 /** Renderiza os campos de serviço, valores e pagamento da proposta. */
 export function ProposalFormFields({
-  quote,
   eventDate,
+  showLegacyScope,
   values,
   moneyText,
   totals,
@@ -290,7 +344,7 @@ export function ProposalFormFields({
 }: ProposalFormFieldsProps) {
   return (
     <>
-      <ServiceFields quote={quote} eventDate={eventDate} values={values} setField={setField} />
+      <ServiceFields eventDate={eventDate} showLegacyScope={showLegacyScope} values={values} setField={setField} />
       <PricingFields
         values={values}
         moneyText={moneyText}
@@ -299,6 +353,17 @@ export function ProposalFormFields({
         setDepositPercent={setDepositPercent}
       />
       <PaymentFields values={values} totalCents={totals.totalCents} setField={setField} />
+      <details className="rounded-sm border border-border p-4">
+        <summary className="cursor-pointer font-title text-title-md text-on-surface">Regras e condições</summary>
+        <div className="mt-3 grid gap-4 md:grid-cols-2">
+          <Textarea label="Remarcação e chuva em externas" name="reschedulingTerms"
+            value={values.serviceDetails.reschedulingTerms} maxLength={2000}
+            onChange={(event) => setField("serviceDetails", { ...values.serviceDetails, reschedulingTerms: event.target.value })} />
+          <Textarea label="Direitos de uso e autorização de portfólio" name="usageTerms"
+            value={values.serviceDetails.usageTerms} maxLength={2000}
+            onChange={(event) => setField("serviceDetails", { ...values.serviceDetails, usageTerms: event.target.value })} />
+        </div>
+      </details>
     </>
   );
 }

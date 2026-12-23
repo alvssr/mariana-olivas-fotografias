@@ -32,6 +32,7 @@ const quote: AdminQuoteRequest = {
   phone: "11912345678",
   eventType: "Casamento",
   eventDate: "2026-09-12T12:00:00.000Z",
+  eventTime: "16:30",
   location: "São Paulo",
   message: "Cerimônia ao ar livre",
   status: QuoteRequestStatus.NEW,
@@ -73,6 +74,7 @@ const proposal: AdminProposal = {
 
 function validValues(overrides: Partial<ProposalPrepValues> = {}): ProposalPrepValues {
   return {
+    ...proposalPrepValuesFrom(quote, proposal),
     title: "Pacote Casamento",
     serviceType: "Casamento",
     durationMinutes: 480,
@@ -97,20 +99,22 @@ describe("cálculo e payload da proposta", () => {
       calculateProposalTotals({
         baseValueCents: 400000,
         travelFeeCents: 50000,
+        additionalFeeCents: 20000,
         discountCents: 30000,
         depositCents: 100000,
       }),
     ).toEqual({
-      subtotalCents: 450000,
-      totalCents: 420000,
-      remainingCents: 320000,
+      subtotalCents: 470000,
+      totalCents: 440000,
+      remainingCents: 340000,
     });
   });
 
   it("monta itens do pacote e do deslocamento somente quando necessários", () => {
-    expect(buildProposalItems(validValues())).toEqual([
+    expect(buildProposalItems(validValues({ additionalFeeCents: 20000 }))).toEqual([
       { description: "Pacote — Pacote Casamento", quantity: 1, unitPriceCents: 400000 },
-      { description: "Deslocamento e adicionais", quantity: 1, unitPriceCents: 50000 },
+      { description: "Taxa de deslocamento", quantity: 1, unitPriceCents: 50000 },
+      { description: "Outros adicionais", quantity: 1, unitPriceCents: 20000 },
     ]);
     expect(
       buildProposalItems(validValues({ travelFeeCents: 0 })),
@@ -125,6 +129,8 @@ describe("cálculo e payload da proposta", () => {
     expect(parseCurrencyToCents("1500.50")).toBe(150050);
     expect(parseCurrencyToCents("R$ 2.000,00")).toBe(200000);
     expect(parseCurrencyToCents("")).toBe(0);
+    expect(parseCurrencyToCents("-50,00")).toBeNaN();
+    expect(parseCurrencyToCents("50 reais")).toBeNaN();
     expect(formatCentsForInput(150050)).toBe("1500,50");
   });
 
@@ -133,6 +139,12 @@ describe("cálculo e payload da proposta", () => {
     expect(validateProposalPrep(validValues({ title: "x" }))).toContain(
       "Informe o título/pacote da proposta.",
     );
+    const values = validValues();
+    expect(validateProposalPrep({
+      ...values, serviceDetails: { ...values.serviceDetails, eventTime: "24:00" },
+    })).toContain("Informe um horário válido no formato HH:mm.");
+    expect(validateProposalPrep(validValues({ extraHourPriceCents: -1 })))
+      .toContain("Informe um valor válido para a hora extra.");
     expect(validateProposalPrep(validValues({ baseValueCents: 0 }))).toContain(
       "Informe um valor base maior que zero.",
     );
@@ -220,6 +232,7 @@ describe("abertura do modal no CRM", () => {
       durationMinutes: 480,
       includedPhotos: 300,
       baseValueCents: 400000,
+      serviceDetails: { finalDeliveryBusinessDays: null },
       travelFeeCents: 50000,
       extraPhotoPriceCents: 4500,
       discountCents: 30000,
@@ -236,7 +249,8 @@ describe("abertura do modal no CRM", () => {
     expect(fromQuote).toMatchObject({
       title: "Ensaio Casamento — Ana Souza",
       serviceType: "Casamento",
-      scopeNotes: "Cerimônia ao ar livre",
+      scopeNotes: "",
+      serviceDetails: { eventTime: "16:30", eventLocation: "São Paulo", includedScope: "", includesRaw: false },
       baseValueCents: 0,
       expiresAt: "2026-05-15",
     });

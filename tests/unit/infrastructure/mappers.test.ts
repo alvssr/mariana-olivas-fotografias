@@ -6,6 +6,7 @@ import {
   proposalFromRow,
   proposalToRow,
   quoteRequestFromRow,
+  quoteRequestToRow,
 } from "@/infrastructure/db/mappers";
 import type { QuoteRequestRow } from "@/infrastructure/db/schema";
 import { aProposal } from "../../support/in-memory";
@@ -18,6 +19,7 @@ function aRow(overrides: Partial<QuoteRequestRow> = {}): QuoteRequestRow {
     phone: "11912345678",
     eventType: "Casamento",
     eventDate: new Date("2026-09-12T12:00:00.000Z"),
+    eventTime: null,
     location: "São Paulo",
     message: "Quero fotos",
     status: QuoteRequestStatus.NEW,
@@ -43,11 +45,12 @@ describe("quoteRequestFromRow", () => {
     const onLegacyEmail = vi.fn();
 
     const quote = quoteRequestFromRow(
-      aRow({ email: "Ana@Example.com" }),
+      aRow({ email: "Ana@Example.com", eventTime: "16:30" }),
       { onLegacyEmail },
     );
 
     expect(quote.email.value).toBe("ana@example.com");
+    expect(quoteRequestToRow(quote).eventTime).toBe("16:30");
     expect(onLegacyEmail).not.toHaveBeenCalled();
   });
 });
@@ -73,6 +76,20 @@ describe("proposalToRow / proposalFromRow", () => {
       depositAmount: Money.fromCents(150000),
       paymentTerms: "50% no aceite, 50% na entrega",
       deadlineDays: 30,
+      extraHourPrice: Money.fromCents(25000),
+      serviceDetails: {
+        eventLocation: "Rua das Flores, 123",
+        eventTime: "17:30",
+        introduction: "Obrigada pelo contato!",
+        includedScope: "Cobertura do evento",
+        excludedScope: "Álbum impresso",
+        previewBusinessDays: 3,
+        finalDeliveryBusinessDays: 15,
+        includesRaw: false,
+        balanceTerms: "Até o dia do evento.",
+        reschedulingTerms: "Remarcação em caso de chuva.",
+        usageTerms: "Portfólio somente com autorização.",
+      },
     });
     proposal.send(new Date("2026-05-02T12:00:00.000Z"));
     proposal.counterPropose(
@@ -97,6 +114,8 @@ describe("proposalToRow / proposalFromRow", () => {
     expect(restored.total.toCents()).toBe(450000);
     expect(restored.paymentTerms).toBe("50% no aceite, 50% na entrega");
     expect(restored.deadlineDays).toBe(30);
+    expect(restored.serviceDetails).toEqual(proposal.serviceDetails);
+    expect(restored.extraHourPrice?.toCents()).toBe(25000);
     expect(restored.counterProposalMessage).toBe(
       "Podemos incluir o álbum impresso?",
     );
