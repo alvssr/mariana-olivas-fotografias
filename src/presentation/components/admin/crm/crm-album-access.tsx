@@ -22,7 +22,7 @@ export function CrmAlbumAccess({ quote, albums, onSaved, copyText, copiedKey }: 
 }) {
   const router = useRouter();
   const [selection, setSelection] = useState<string | null>(null);
-  const [shareTarget, setShareTarget] = useState<{ id: string; link: string } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ id: string; title: string; link: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const selectedId = selection ?? quote.linkedGalleryId ?? "";
@@ -83,7 +83,7 @@ export function CrmAlbumAccess({ quote, albums, onSaved, copyText, copiedKey }: 
           <span>{linked.hasPin ? "PIN configurado" : "PIN pendente"}</span>
           {canShare && (
             <Button size="sm" variant="secondary" onClick={() => setShareTarget({
-              id: linked.id, link: new URL(accessPath, location.origin).href,
+              id: linked.id, title: linked.title, link: new URL(accessPath, location.origin).href,
             })}>
               Gerar PIN e compartilhar
             </Button>
@@ -93,6 +93,10 @@ export function CrmAlbumAccess({ quote, albums, onSaved, copyText, copiedKey }: 
       {error && <Alert tone="error">{error}</Alert>}
       {shareTarget && (
         <GalleryShareDialog
+          clientName={quote.clientName}
+          clientEmail={quote.email}
+          clientPhone={quote.phone}
+          albumTitle={shareTarget.title}
           link={shareTarget.link}
           onClose={() => setShareTarget(null)}
           onSavePin={async (pin) => {

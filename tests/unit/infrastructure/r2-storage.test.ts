@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/infrastructure/config/env";
@@ -105,5 +105,14 @@ describe("R2StorageAdapter", () => {
     expect(command).toBeInstanceOf(DeleteObjectCommand);
     expect(command.input).toEqual({ Bucket: "test-bucket", Key: previews });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the original size without fetching its body", async () => {
+    const adapter = setup();
+    const send = vi.spyOn(adapter.s3, "send").mockImplementationOnce(async () => ({ ContentLength: 123 }));
+    const { signal } = new AbortController();
+    await expect(adapter.getObjectSize(originals, signal)).resolves.toBe(123);
+    expect(send).toHaveBeenCalledWith(expect.any(HeadObjectCommand), { abortSignal: signal });
+    expect(send.mock.calls[0]![0].input).toEqual({ Bucket: "test-bucket", Key: originals });
   });
 });

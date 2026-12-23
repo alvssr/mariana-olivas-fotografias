@@ -200,6 +200,11 @@ export class FakeStorage implements StoragePort {
     return this.sign(input.key, input.expiresInSeconds ?? 120);
   }
 
+  async getObjectSize(_key: string, signal: AbortSignal): Promise<number | undefined> {
+    signal.throwIfAborted();
+    return undefined;
+  }
+
   async deleteObject(key: string): Promise<void> {
     this.deleted.push(key);
   }

@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -90,6 +91,11 @@ export class R2StorageAdapter implements StoragePort {
       key: input.key,
       expiresAt: new Date(Date.now() + ttl * 1000),
     };
+  }
+
+  async getObjectSize(key: string, signal: AbortSignal): Promise<number | undefined> {
+    const object = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }), { abortSignal: signal });
+    return object.ContentLength;
   }
 
   async deleteObject(key: string): Promise<void> {

@@ -36,9 +36,11 @@ export const overrideOrderStatus = route(async (deps, request) => {
 });
 
 /** Detalhes solicitados sob demanda, sem acrescentar dados pessoais ao extrato. */
-export const orderDetails = route(async (deps, request) =>
-  json(await new AdminOrderDetailsUseCase(deps).execute(query(request))),
-true);
+export const orderDetails = route(async (deps, request) => {
+  const input = query(request);
+  const order = new AdminOrderDetailsUseCase(deps);
+  return json(input.photoId === undefined ? await order.execute(input) : await order.download(input));
+}, true);
 
 /** Emite o acesso da compra liquidada para e-mail ou compartilhamento pelo Admin. */
 export const resendOrderDelivery = route(async (deps, request) => {

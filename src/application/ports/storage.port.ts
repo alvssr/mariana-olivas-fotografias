@@ -25,5 +25,6 @@ export interface PresignedDownloadInput {
 export interface StoragePort {
   createUploadUrl(input: PresignedUploadInput): Promise<PresignedUrlResult>;
   createDownloadUrl(input: PresignedDownloadInput): Promise<PresignedUrlResult>;
+  getObjectSize(key: string, signal: AbortSignal): Promise<number | undefined>;
   deleteObject(key: string): Promise<void>;
 }

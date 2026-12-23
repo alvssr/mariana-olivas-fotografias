@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { quotePhoneSchema } from "@/application/dtos/quotes";
 import { generateGalleryPin } from "@/application/shared/access-pin";
+import { Phone } from "@/domain/value-objects/phone";
 import { Alert } from "../../ui/alert";
 import { Button, ButtonLink } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -13,21 +14,34 @@ import { GalleryPinField } from "./gallery-pin-field";
 import { buildProposalWhatsAppUrl } from "../crm/proposal-sharing";
 
 /** Prepara o acesso privado e libera o compartilhamento após salvar o PIN. */
-export function GalleryShareDialog({ link, onSavePin, onClose }: {
+export function GalleryShareDialog({
+  clientName: initialClientName, clientEmail, clientPhone, albumTitle, link, onSavePin, onClose,
+}: {
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  albumTitle: string;
   link: string;
   onSavePin: (pin: string) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [clientName, setClientName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [clientName, setClientName] = useState(initialClientName);
+  const [phone, setPhone] = useState(() => {
+    try {
+      return Phone.create(clientPhone).format();
+    } catch {
+      return "";
+    }
+  });
   const [pin, setPin] = useState(() => generateGalleryPin());
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const message = buildGalleryShareMessage(clientName, link);
+  const whatsappUrl = buildProposalWhatsAppUrl(phone, message);
   const validContact = !!clientName.trim() && quotePhoneSchema.safeParse(phone).success;
 
   useEffect(() => {
@@ -38,16 +52,28 @@ export function GalleryShareDialog({ link, onSavePin, onClose }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validContact || saved || saving) return;
+    // Reserve the tab during the submit gesture; navigate only after saving.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
     setSaving(true);
     setError("");
     try {
       await onSavePin(pin);
-      setSaved(true);
-      setNotice("PIN salvo.");
     } catch (cause) {
+      tab?.close();
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o PIN.");
+      return;
     } finally {
       setSaving(false);
+    }
+    setSaved(true);
+    setNotice("PIN salvo. Envie o PIN em uma mensagem separada.");
+    if (tab && !tab.closed) {
+      try {
+        tab.location.replace(whatsappUrl);
+      } catch {
+        tab.close();
+      }
     }
   }
 
@@ -70,12 +96,15 @@ export function GalleryShareDialog({ link, onSavePin, onClose }: {
       onCancel={(event) => { if (saving) event.preventDefault(); }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-sm border border-border bg-surface p-gutter-lg text-on-surface backdrop:bg-on-surface/45"
     >
-      <form onSubmit={save} className="flex flex-col gap-gutter-md">
+      <form method="dialog" onSubmit={save} className="flex flex-col gap-gutter-md">
         <h2 id={titleId} className="font-headline text-headline-md">Compartilhar álbum privado</h2>
         <Input name="gallery-client-name" label="Nome do cliente" required maxLength={120}
           value={clientName} onChange={(event) => setClientName(event.target.value)} disabled={saving} />
+        <Input name="gallery-client-email" label="E-mail do cliente" type="email" value={clientEmail} readOnly />
         <PhoneInput name="gallery-client-phone" label="Telefone com DDD" required
           value={phone} onValueChange={setPhone} disabled={saving} />
+        <Input name="gallery-share-album" label="Nome do álbum" value={albumTitle} readOnly />
+        <Input name="gallery-share-link" label="Link de acesso" value={link} readOnly />
         <GalleryPinField
           name="gallery-share-pin"
           value={pin}
@@ -92,7 +121,7 @@ export function GalleryShareDialog({ link, onSavePin, onClose }: {
             <Textarea name="gallery-share-message" label="Mensagem para WhatsApp" readOnly value={message} />
             <div className="flex flex-wrap gap-2">
               {validContact && (
-                <ButtonLink href={buildProposalWhatsAppUrl(phone, message)} target="_blank" rel="noopener noreferrer">
+                <ButtonLink href={whatsappUrl} target="_blank" rel="noopener noreferrer">
                   Abrir WhatsApp
                 </ButtonLink>
               )}

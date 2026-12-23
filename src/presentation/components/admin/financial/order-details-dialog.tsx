@@ -11,11 +11,14 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 import type { StatementEntry } from "@/application/dtos/admin";
+import { requestOriginalDownloadOutputSchema } from "@/application/dtos/galleries";
 import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-order-details.use-case";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { formatPhoneBr } from "@/domain/value-objects/phone";
+import { saveOriginal } from "../../gallery/save-original";
 import { Alert } from "../../ui/alert";
 import { Button, ButtonLink } from "../../ui/button";
-import { assertAdminResponse } from "@/presentation/http/admin-client";
+import { AdminHttpError, assertAdminResponse } from "@/presentation/http/admin-client";
 import { AdminIcon } from "../shell/admin-icon";
 import { buildProposalWhatsAppUrl as buildWhatsAppUrl } from "../crm/proposal-sharing";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
@@ -209,6 +212,41 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
 /** Apresenta os valores e os eventos persistidos para o pedido. */
 function OrderDetailsContent({ details }: { details: AdminOrderDetails }) {
   const audit = details.statusOverride;
+  const photos = details.media.filter((item) => item.mediaType === GalleryMediaType.PHOTO);
+  const otherMedia = details.media.filter((item) => item.mediaType !== GalleryMediaType.PHOTO);
+  const archiveRequest = useRef<AbortController | null>(null);
+  const [archiveFeedback, setArchiveFeedback] = useState<{ message: string; status: "checking" | "started" | "error" }>();
+  useEffect(() => () => archiveRequest.current?.abort(), []);
+
+  async function downloadArchive() {
+    if (archiveRequest.current) return;
+    const controller = new AbortController();
+    archiveRequest.current = controller;
+    setArchiveFeedback({ message: "Verificando o tamanho do ZIP…", status: "checking" });
+    const params = new URLSearchParams({ orderId: details.orderId, transactionId: details.transactionId });
+    const url = `/api/admin/orders/archive?${params}`;
+    const fallback = "Não foi possível preparar o ZIP. Baixe as fotos pelas miniaturas.";
+    try {
+      const response = await fetch(`${url}&check=1`, {
+        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
+      });
+      await assertAdminResponse(response, fallback);
+      controller.signal.throwIfAborted();
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "";
+      link.click();
+      // shortcut: the browser owns live progress and transfer errors; use a background archive job if in-app tracking is needed.
+      setArchiveFeedback({ message: "Acompanhe o progresso nos downloads do navegador. Se o ZIP falhar, baixe pelas miniaturas.", status: "started" });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setArchiveFeedback({ message: error instanceof AdminHttpError ? error.message : fallback, status: "error" });
+      }
+    } finally {
+      archiveRequest.current = null;
+    }
+  }
+
   return (
     <>
       <dl className="grid gap-x-gutter-md gap-y-2 tabular-nums sm:grid-cols-[auto_1fr]">
@@ -245,9 +283,34 @@ function OrderDetailsContent({ details }: { details: AdminOrderDetails }) {
             <li key={item.id}>{item.quantity} × {item.description} — {formatAmount(item.subtotalCents)}</li>
           ))}
         </ul>
-        {details.media.length > 0 && (
+        {photos.length > 0 && (
+          <>
+            <div className="mt-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+              <h4 className="font-semibold text-body-sm">
+                Pré-visualização das imagens ({photos.length} {photos.length === 1 ? "foto" : "fotos"})
+              </h4>
+              {details.canShareDelivery && (
+                <Button variant="secondary" size="sm" className="min-h-11" disabled={archiveFeedback?.status === "checking"}
+                  onClick={() => void downloadArchive()}>
+                  Baixar tudo (.zip)
+                </Button>
+              )}
+            </div>
+            {archiveFeedback?.status === "error" ? <Alert tone="error">{archiveFeedback.message}</Alert> : (
+              <p role="status" className="text-body-sm text-on-surface-muted">{archiveFeedback?.message}</p>
+            )}
+            <ul className="mt-2 grid grid-cols-2 gap-gutter-sm min-[375px]:grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-5">
+              {photos.map(({ id, fileName, previewUrl }) => {
+                const params = new URLSearchParams({ orderId: details.orderId, transactionId: details.transactionId, photoId: id });
+                return <OrderPhoto key={id} fileName={fileName ?? id} previewUrl={previewUrl}
+                  downloadUrl={details.canShareDelivery ? `${ENDPOINT}?${params}` : null} />;
+              })}
+            </ul>
+          </>
+        )}
+        {otherMedia.length > 0 && (
           <ul aria-label="Mídias compradas" className="mt-2 list-disc space-y-1 pl-5 text-on-surface-muted">
-            {details.media.map(({ id, fileName }) => <li key={id}>{fileName ?? id}</li>)}
+            {otherMedia.map(({ id, fileName }) => <li key={id}>{fileName ?? id}</li>)}
           </ul>
         )}
       </section>
@@ -268,5 +331,62 @@ function OrderDetailsContent({ details }: { details: AdminOrderDetails }) {
         </ul>
       </section>
     </>
+  );
+}
+
+function OrderPhoto({ fileName, previewUrl, downloadUrl }: {
+  fileName: string;
+  previewUrl: string | null;
+  downloadUrl: string | null;
+}) {
+  const request = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // shortcut: reopening refreshes expired previews; refresh in place if long-lived drawers become common.
+  const [failedPreview, setFailedPreview] = useState(false);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function download() {
+    if (!downloadUrl || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    const fallback = "Falha ao baixar. Tente novamente.";
+    try {
+      const response = await fetch(downloadUrl, {
+        cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
+      });
+      await assertAdminResponse(response, fallback);
+      const original = requestOriginalDownloadOutputSchema.parse(await response.json());
+      await saveOriginal(original.url, original.fileName ?? fileName, controller.signal);
+    } catch {
+      if (!controller.signal.aborted) setError(fallback);
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <li className="min-w-0 text-body-sm">
+      <button type="button" className="block w-full rounded-sm text-left enabled:cursor-pointer enabled:hover:bg-soft-highlight focus-visible:outline-2 focus-visible:outline-primary"
+        disabled={busy || !downloadUrl} aria-label={`Baixar ${fileName}`}
+        title={downloadUrl && !busy ? "Clique para baixar" : undefined} onClick={() => void download()}>
+        {previewUrl && !failedPreview ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={previewUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedPreview(true)}
+            className="aspect-[4/3] w-full rounded-sm border border-border object-cover" />
+        ) : (
+          <span className="grid aspect-[4/3] place-items-center rounded-sm border border-border bg-surface-subtle p-1 text-center">
+            Sem prévia
+          </span>
+        )}
+        <span className="block wrap-anywhere px-1 py-0.5">{fileName}</span>
+      </button>
+      <p role="status">{busy ? "Baixando…" : ""}</p>
+      {error && <p role="alert" className="text-error">{error}</p>}
+    </li>
   );
 }

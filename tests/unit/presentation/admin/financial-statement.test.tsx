@@ -4,12 +4,16 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FinancialDashboard, StatementEntry } from "@/application/dtos/admin";
 import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-order-details.use-case";
+import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { FinancialDashboardView } from "@/presentation/components/admin/financial/financial-dashboard";
 import { FinancialStatement } from "@/presentation/components/admin/financial/financial-statement";
+import { saveOriginal } from "@/presentation/components/gallery/save-original";
+
+vi.mock("@/presentation/components/gallery/save-original", () => ({ saveOriginal: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin",
@@ -43,7 +47,7 @@ const details: AdminOrderDetails = {
   buyerEmail: "ana@example.com",
   buyerPhone: null,
   items: [{ id: "item-1", description: "Fotos da formatura", quantity: 2, subtotalCents: 5000 }],
-  media: [{ id: "photo-1", fileName: "formatura.jpg" }],
+  media: [{ id: "photo-1", fileName: "formatura.jpg", mediaType: GalleryMediaType.PHOTO, previewUrl: "https://storage.test/preview" }],
   gatewayReference: "pay_123",
   paidAt: entry.createdAt,
   cancelledAt: null,
@@ -102,8 +106,12 @@ it("abre pelo botão focável do pedido e exibe itens, status e auditoria sob de
 
   const dialog = container.querySelector("dialog")!;
   expect(dialog.open).toBe(true);
-  expect(dialog.textContent).toContain("2 × Fotos da formatura");
+  const previewsHeading = dialog.querySelector("h4")!;
+  expect(previewsHeading.textContent).toBe("Pré-visualização das imagens (1 foto)");
+  expect(previewsHeading.parentElement?.previousElementSibling?.textContent).toContain("2 × Fotos da formatura");
   expect(dialog.textContent).toContain("formatura.jpg");
+  expect(dialog.querySelector<HTMLButtonElement>('[aria-label="Baixar formatura.jpg"]')?.disabled).toBe(true);
+  expect(dialog.textContent).not.toContain("Baixar tudo (.zip)");
   expect(dialog.textContent).toContain("Reembolsado");
   expect(dialog.textContent).toContain("Comprovante conferido");
   expect(dialog.textContent).toContain("Estorno:");
@@ -111,6 +119,70 @@ it("abre pelo botão focável do pedido e exibe itens, status e auditoria sob de
   expect(dialog.querySelector(".text-finance-critical")?.textContent).toBe("Em disputa");
   expect(dialog.textContent).not.toContain("Reenviar e-mail de entrega");
   expect(fetchMock).toHaveBeenCalledWith("/api/admin/orders/details?orderId=order-1&transactionId=tx-1", expect.anything());
+});
+
+it("checks the ZIP, preserves individual downloads, and hands the archive to the browser", async () => {
+  const pending = Promise.withResolvers<Response>();
+  fetchMock.mockResolvedValueOnce(Response.json({ ...details, canShareDelivery: true }))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click());
+  const dialog = container.querySelector("dialog")!;
+  const button = [...dialog.querySelectorAll("button")].find((item) => item.textContent === "Baixar tudo (.zip)")!;
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.getAttribute("href")).toBe("/api/admin/orders/archive?orderId=order-1&transactionId=tx-1");
+    expect(this.hasAttribute("download")).toBe(true);
+  });
+  try {
+    await act(async () => button.click());
+    expect(button.disabled).toBe(true);
+    expect(dialog.textContent).toContain("Verificando o tamanho do ZIP…");
+    expect(dialog.querySelector<HTMLButtonElement>('[aria-label="Baixar formatura.jpg"]')?.disabled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/orders/archive?orderId=order-1&transactionId=tx-1&check=1", expect.anything());
+
+    await act(async () => pending.resolve(Response.json({ message: "O ZIP excede 200 MiB. Baixe as fotos pelas miniaturas." }, { status: 413 })));
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("Baixe as fotos pelas miniaturas.");
+    expect(click).not.toHaveBeenCalled();
+
+    await act(async () => button.click());
+    expect(click).toHaveBeenCalledOnce();
+    expect(dialog.textContent).toContain("Acompanhe o progresso nos downloads do navegador");
+  } finally {
+    click.mockRestore();
+  }
+});
+
+it("downloads the selected photo and isolates loading and errors to its thumbnail", async () => {
+  const secondPhoto = { ...details.media[0]!, id: "photo-2", fileName: "retrato.jpg", previewUrl: null };
+  const pending = Promise.withResolvers<Response>();
+  const original = {
+    url: "https://storage.test/signed-original", fileName: "retrato.jpg",
+    expiresAt: "2026-12-06T10:02:00.000Z", expiresInSeconds: 120,
+  };
+  fetchMock.mockResolvedValueOnce(Response.json({ ...details, canShareDelivery: true, media: [...details.media, secondPhoto] }))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(Response.json(original));
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click());
+
+  const dialog = container.querySelector("dialog")!;
+  const first = dialog.querySelector<HTMLButtonElement>('[aria-label="Baixar formatura.jpg"]')!;
+  const second = dialog.querySelector<HTMLButtonElement>('[aria-label="Baixar retrato.jpg"]')!;
+  expect(dialog.textContent).toContain("Pré-visualização das imagens (2 fotos)");
+  expect(first.textContent).toBe("formatura.jpg");
+  expect(first.title).toBe("Clique para baixar");
+  expect(first.querySelector("img")?.src).toBe(details.media[0]!.previewUrl);
+  expect(second.textContent).toContain("Sem prévia");
+  await act(async () => first.click());
+  expect(first.closest("li")?.querySelector('[role="status"]')?.textContent).toBe("Baixando…");
+  expect(first.disabled).toBe(true);
+  expect(second.disabled).toBe(false);
+  await act(async () => second.click());
+  expect(fetchMock).toHaveBeenCalledWith("/api/admin/orders/details?orderId=order-1&transactionId=tx-1&photoId=photo-2", expect.anything());
+  expect(saveOriginal).toHaveBeenCalledWith(original.url, original.fileName, expect.anything());
+  await act(async () => pending.resolve(new Response(null, { status: 409 })));
+  expect(first.closest("li")?.querySelector('[role="alert"]')?.textContent).toBe("Falha ao baixar. Tente novamente.");
+  expect(first.disabled).toBe(false);
+  expect(second.closest("li")?.querySelector('[role="alert"]')).toBeNull();
 });
 
 it.each(["Esc", "fundo", "botão"])("fecha pelo %s e devolve o foco ao pedido", async (method) => {

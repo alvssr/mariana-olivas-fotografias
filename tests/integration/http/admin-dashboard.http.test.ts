@@ -118,13 +118,49 @@ it("reserva os detalhes ao admin e valida o vínculo entre pedido e cobrança", 
     orderStatus: OrderStatus.REFUNDED,
     grossCents: 6000, discountCents: 1000, netCents: 5000,
     items: [{ description: "Fotos extras", quantity: 2, subtotalCents: 5000 }],
-    media: [{ id: "photo-1", fileName: "IMG_0001.jpg" }],
+    media: [{
+      id: "photo-1", fileName: "IMG_0001.jpg", mediaType: "PHOTO",
+      previewUrl: expect.stringContaining("/previews/IMG_0001.jpg?"),
+    }],
     gatewayReference: "pay_order-1_1",
     refundedAt: h.now().toISOString(),
     disputedAt: h.now().toISOString(),
     statusOverride: { manualOverride: true, reason: "Comprovante conferido" },
     canResendDelivery: false,
   });
+});
+
+it("signs only an eligible order photo for an authenticated admin", async () => {
+  const h = getHarness();
+  const order = aPaidOrder({ photoIds: ["photo-1"] });
+  const transaction = aTransaction();
+  transaction.markPaid(h.now());
+  h.repositories.orders.seed(order);
+  h.repositories.transactions.seed(transaction, aTransaction({ id: "tx-other", orderId: "other-order", externalId: "pay_other" }));
+  const photo = aPhoto({ paid: true, orderId: order.id });
+  h.repositories.galleries.seedPhotos(photo, aPhoto({ id: "photo-2" }));
+  const expiresAt = new Date(h.now().getTime() + 60_000);
+  await h.repositories.galleries.save(aDeliveredGallery({ expiresAt }));
+
+  const url = `https://studio.test/api/admin/orders/details?orderId=${order.id}&transactionId=${transaction.id}`;
+  expect((await details(new Request(`${url}&photoId=${photo.id}`))).status).toBe(401);
+  const headers = await adminHeaders();
+  const get = (id: string) => details(new Request(`${url}&photoId=${id}`, { headers }));
+  expect((await details(new Request(`${url.replace(transaction.id, "tx-other")}&photoId=${photo.id}`, { headers }))).status).toBe(404);
+  expect((await get("photo-2")).status).toBe(404);
+  expect(h.storage.downloads).toHaveLength(0);
+
+  const response = await get(photo.id);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const body = await response.json();
+  expect(body).toMatchObject({ url: expect.stringContaining("/originals/IMG_0001.jpg?"), fileName: photo.fileName, expiresInSeconds: 60 });
+  expect(body).not.toHaveProperty("key");
+  expect(h.storage.downloads).toEqual([{ key: photo.originalKey, expiresInSeconds: 60, noStore: true }]);
+  order.markDisputed(h.now());
+  await h.repositories.orders.save(order);
+  expect((await get(photo.id)).status).toBe(409);
+  expect(h.storage.downloads).toHaveLength(1);
 });
 
 it("reenvia o acesso somente ao comprador de um pedido liquidado e bloqueia o link após disputa", async () => {
