@@ -1,5 +1,4 @@
-import { isWonQuoteStatus, QUOTE_STATUS_TRANSITIONS, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
-import type { BadgeTone } from "../../ui/badge";
+import { QUOTE_STATUS_TRANSITIONS, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 
 export interface ColumnDefinition {
   status: QuoteRequestStatus;
@@ -38,8 +37,3 @@ export const CRM_COLUMNS: readonly ColumnDefinition[] = Object.values(QuoteReque
       label: ACTION_LABELS[target] ?? COLUMN_LABELS[target],
     })),
   }));
-
-export function crmStatusTone(status: QuoteRequestStatus): BadgeTone {
-  if (status === QuoteRequestStatus.LOST) return "muted";
-  return status === QuoteRequestStatus.PROPOSAL_SENT || isWonQuoteStatus(status) ? "primary" : "soft";
-}

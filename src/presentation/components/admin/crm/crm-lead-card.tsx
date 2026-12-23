@@ -6,13 +6,9 @@ import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { getPreviousQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { formatPhoneBr } from "@/domain/value-objects/phone";
 import { AdminIcon } from "../shell/admin-icon";
-import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { cn } from "../../ui/cn";
-import {
-  crmStatusTone,
-  type ColumnDefinition,
-} from "./crm-kanban-columns";
+import type { ColumnDefinition } from "./crm-kanban-columns";
 import {
   formatLeadDate,
   relativeCreated,
@@ -122,14 +118,9 @@ export function CrmLeadCard({
         canPrepare && "cursor-pointer",
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-label text-label-sm uppercase tracking-wider text-primary">
-          {quote.eventType}
-        </span>
-        {quote.status !== QuoteRequestStatus.NEW && (
-          <Badge tone={crmStatusTone(quote.status)}>{column.label}</Badge>
-        )}
-      </div>
+      <span className="font-label text-label-sm uppercase tracking-wider text-primary">
+        {quote.eventType}
+      </span>
 
       <div className="flex items-center justify-between gap-2 rounded-xs border border-border bg-surface-subtle px-2 py-1">
         <span
