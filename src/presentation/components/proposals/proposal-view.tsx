@@ -70,15 +70,26 @@ function includedItems(eventType: string): string[] {
   ];
 }
 
-export function ProposalView({ proposalId }: { proposalId: string }) {
-  const [proposal, setProposal] = useState<GetProposalOutput | null>(null);
-  const [state, setState] = useState<LoadState>("loading");
+export function ProposalView({
+  proposalId,
+  initialPin = "",
+  initialProposal = null,
+}: {
+  proposalId: string;
+  initialPin?: string;
+  initialProposal?: GetProposalOutput | null;
+}) {
+  const [proposal, setProposal] = useState<GetProposalOutput | null>(initialProposal);
+  const [state, setState] = useState<LoadState>(
+    initialProposal ? "ready" : "loading",
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [pinInput, setPinInput] = useState("");
-  const [pin, setPin] = useState("");
+  const [pin, setPin] = useState(initialPin);
 
   useEffect(() => {
+    if (initialProposal) return;
     let active = true;
     const controller = new AbortController();
 
@@ -130,7 +141,7 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
       active = false;
       controller.abort();
     };
-  }, [proposalId, attempt, pin]);
+  }, [proposalId, attempt, pin, initialProposal]);
 
   function submitPin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -347,10 +358,6 @@ export function ProposalView({ proposalId }: { proposalId: string }) {
                       ? `${details.finalDeliveryBusinessDays} dia(s) úteis`
                       : proposal.deadlineDays > 0 ? `${proposal.deadlineDays} dia(s)` : "Não informado"}
                   </dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Arquivos brutos (RAW)</dt>
-                  <dd className="text-right text-on-surface-muted">{details.includesRaw ? "Inclusos" : "Não inclusos"}</dd>
                 </div>
               </dl>
             </Card>

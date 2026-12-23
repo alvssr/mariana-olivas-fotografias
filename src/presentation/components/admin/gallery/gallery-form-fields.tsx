@@ -2,23 +2,20 @@
 
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Input } from "../../ui/input";
-import { PasswordInput } from "../../ui/password-input";
-import {
-  sanitizePinInput,
-  type GalleryFormState,
-} from "./gallery-manager-helpers";
+import type { GalleryFormState } from "./gallery-manager-helpers";
+import { GalleryPinField } from "./gallery-pin-field";
 
 export interface GalleryFormFieldsProps {
   values: GalleryFormState;
+  pinHint?: string;
   onChange: (next: GalleryFormState) => void;
-  pinRequired: boolean;
 }
 
 /** Campos de configuração do álbum privado ou evento público (regras e preços). */
 export function GalleryFormFields({
   values,
+  pinHint,
   onChange,
-  pinRequired,
 }: GalleryFormFieldsProps) {
   return (
     <>
@@ -169,27 +166,11 @@ export function GalleryFormFields({
       />
 
       {values.type === GalleryType.PRIVATE ? (
-        <PasswordInput
-          label="PIN de acesso privado"
+        <GalleryPinField
           name="gallery-pin"
           value={values.pin}
-          onChange={(event) =>
-            onChange({
-              ...values,
-              pin: sanitizePinInput(event.target.value),
-            })
-          }
-          inputMode="text"
-          pattern="[A-Za-z0-9]{6,}"
-          minLength={6}
-          autoComplete="off"
-          placeholder="pelo menos 6 caracteres"
-          hint={
-            pinRequired
-              ? "Use letras e números. Armazenado apenas como hash criptográfico."
-              : "Deixe em branco para manter o PIN atual. Use letras e números."
-          }
-          required={pinRequired}
+          hint={pinHint}
+          onChange={(pin) => onChange({ ...values, pin })}
         />
       ) : null}
 

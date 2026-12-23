@@ -137,7 +137,7 @@ export function ProposalResultPanel({
             <ButtonLink
               href={result.path}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               size="sm"
               variant="ghost"
               className="min-h-11"
@@ -160,7 +160,7 @@ export function ProposalResultPanel({
         <ButtonLink
           href={whatsAppUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           size="sm"
           variant="secondary"
           className="min-h-11"

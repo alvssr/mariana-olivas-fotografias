@@ -34,6 +34,6 @@ Cobranças antigas sem `netValue` não recebem estimativas retroativas. Eventuai
 
 ### Recuperação do webhook
 
-No Sandbox, configure o webhook para o mesmo ambiente e banco em que o pedido foi criado. Um evento autenticado de cobrança externa recebe `200` com `ignored: true`; um pedido reconhecido do checkout cuja cobrança não pôde ser conciliada mantém resposta de erro para retentativa. Nesse caso, confira o destino e a referência do pedido antes de reativar a fila.
+No Sandbox, configure o webhook para o mesmo ambiente e banco em que o pedido foi criado. Um evento autenticado de cobrança externa recebe `200` com `ignored: true`; um pedido reconhecido do checkout cuja cobrança não pôde ser conciliada também recebe `200` com `reconciliationRequired: true` e registra o alerta `payment.reconciliation_required` nos logs, evitando retentativas infinitas. Nesse caso, confira o destino e a referência do pedido antes de reprocessar o evento manualmente.
 
 Nos [Logs de Webhooks](https://docs.asaas.com/docs/logs-de-webhooks), confira a URL e o corpo da última resposta. Após corrigir a causa, use [Remover penalização](https://docs.asaas.com/reference/remover-penalizacao-webhook) se a fila ainda estiver ativa, ou [reative a fila](https://docs.asaas.com/docs/como-reativar-fila-interrompida) se estiver interrompida. Verifique `200` também para uma cobrança reconhecida e confirme que o pedido foi atualizado.

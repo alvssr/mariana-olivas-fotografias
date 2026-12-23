@@ -150,12 +150,6 @@ function ServiceFields({
           hint={values.deadlineDays > 0 ? `Prazo anterior: ${values.deadlineDays} dia(s). Preencha para substituir por dias úteis.` : undefined}
           onChange={(event) => setDetail("finalDeliveryBusinessDays", event.target.value === "" ? null : event.target.valueAsNumber)} />
       </div>
-      <label className="flex min-h-11 items-center gap-3 font-body text-body-md text-on-surface">
-        <input type="checkbox" name="includesRaw" checked={serviceDetails.includesRaw}
-          className="size-4 accent-primary"
-          onChange={(event) => setDetail("includesRaw", event.target.checked)} />
-        Arquivos brutos (RAW): {serviceDetails.includesRaw ? "Inclusos" : "Não inclusos"}
-      </label>
     </section>
     </>
   );

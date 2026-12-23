@@ -146,6 +146,7 @@ describe("ProposalPrepModal", () => {
     expect(locationInput.value).toBe("São Paulo");
     expect(container.textContent).toContain("Cerimônia ao ar livre");
     expect(container.querySelector<HTMLTextAreaElement>('textarea[name="includedScope"]')?.value).toBe("");
+    expect(container.textContent).not.toContain("Arquivos brutos (RAW)");
     await act(async () => setInputValue(baseInput, "1500,00"));
     await act(async () => setInputValue(locationInput, "Rua das Flores, 123"));
 
@@ -155,10 +156,12 @@ describe("ProposalPrepModal", () => {
 
     const calledUrls = fetchMock.mock.calls.map(([path]) => path);
     expect(calledUrls).toEqual(["/api/admin/proposals"]);
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
-      serviceDetails: { eventLocation: "Rua das Flores, 123", eventTime: "16:30", includesRaw: false },
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body).toMatchObject({
+      serviceDetails: { eventLocation: "Rua das Flores, 123", eventTime: "16:30" },
       scopeNotes: "",
     });
+    expect(body.serviceDetails).not.toHaveProperty("includesRaw");
     expect(calledUrls).not.toContain("/api/admin/proposals/send");
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onProposalSent).not.toHaveBeenCalled();

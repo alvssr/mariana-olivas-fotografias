@@ -408,7 +408,7 @@ it("ignora evento fora do escopo com 200 e rejeita payload suportado inválido c
   expect(h.repositories.webhookEvents.all()).toHaveLength(0);
 });
 
-it("responde 200 para cobranças externas e mantém retentativa para pedidos próprios sem conciliação", async () => {
+it("responde 200 para cobranças externas e para pedidos próprios sem conciliação, registrando o alerta", async () => {
   const h = getHarness();
   const deliver = (reference?: string) => webhook(post({
     id: `evt-${reference ?? "sem-referencia"}`,
@@ -422,8 +422,9 @@ it("responde 200 para cobranças externas e mantém retentativa para pedidos pr�
     expect(await response.json()).toEqual({ ignored: true });
   }
   const missingOrder = await deliver("order_a4877ad8-64b9-4ef7-853d-38c961a91e24");
-  expect(missingOrder.status).toBe(409);
-  expect(await missingOrder.json()).toMatchObject({ error: "PAYMENT_RECONCILIATION_REQUIRED" });
+  expect(missingOrder.status).toBe(200);
+  expect(await missingOrder.json()).toEqual({ accepted: true, reconciliationRequired: true });
+  expect(h.logger.has("warn", "payment.reconciliation_required")).toBe(true);
   expect(h.repositories.transactions.all()).toHaveLength(0);
   expect(h.repositories.webhookEvents.all()).toHaveLength(0);
 });

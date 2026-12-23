@@ -14,7 +14,6 @@ import type { GalleryMode } from "./use-gallery-manager";
 export interface GalleryConfigPanelProps {
   selected: AdminGallerySummary | null;
   mode: GalleryMode;
-  editingId: string | null;
   busy: boolean;
   form: GalleryFormState;
   setForm: Dispatch<SetStateAction<GalleryFormState>>;
@@ -28,7 +27,6 @@ export interface GalleryConfigPanelProps {
 export function GalleryConfigPanel({
   selected,
   mode,
-  editingId,
   busy,
   form,
   setForm,
@@ -48,7 +46,7 @@ export function GalleryConfigPanel({
           </h2>
           <p className="mt-1 font-body text-body-sm text-on-surface-muted">
             {mode === "editing"
-              ? "Ajuste regras de seleção, upsell, PIN e marca d'água."
+              ? "Ajuste regras de seleção, upsell e PIN."
               : mode === "creating"
                 ? "Crie o álbum para enviar os arquivos selecionados."
                 : selected
@@ -123,8 +121,12 @@ export function GalleryConfigPanel({
             >
               <GalleryFormFields
                 values={form}
+                pinHint={
+                  mode === "editing"
+                    ? "Deixe em branco para manter o PIN atual. Editar o campo ou clicar em Regenerar PIN substitui o PIN salvo. Envie o PIN em uma mensagem separada."
+                    : "PIN inicial gerado automaticamente. Ajuste se quiser antes de salvar. Envie o PIN em uma mensagem separada."
+                }
                 onChange={setForm}
-                pinRequired={!editingId || !selected?.isPrivate}
               />
             </fieldset>
             <Button

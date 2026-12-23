@@ -53,6 +53,7 @@ export class HandlePaymentWebhookUseCase {
       ? { ...event, gatewayPaymentId: `installment:${event.installmentId}` } : event;
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
+    let reconciliationOrderId = input.orderId;
 
     const { result, delivery } = await this.deps.unitOfWork.run(async (tx) => {
       const claimed = await tx.webhookEvents.claim({
@@ -71,11 +72,12 @@ export class HandlePaymentWebhookUseCase {
         input.gatewayPaymentId,
       );
       const orderId = matched?.orderId ?? input.orderId;
+      reconciliationOrderId = orderId;
       if (!orderId) throw new UnrelatedWebhookPaymentError();
       if (input.orderId && input.orderId !== orderId) throw new PaymentReconciliationRequiredError();
       const order = await tx.orders.findByIdForUpdate(orderId);
       if (!order) {
-        // generateId("order") uses this prefix. Keep retrying a checkout that may be in the wrong database.
+        // generateId("order") uses this prefix: likely our own order awaiting manual reconciliation.
         if (matched || orderId.startsWith("order_")) throw new PaymentReconciliationRequiredError();
         throw new UnrelatedWebhookPaymentError();
       }
@@ -109,21 +111,14 @@ export class HandlePaymentWebhookUseCase {
         else if (input.eventType === "PAYMENT_REFUNDED") throw new PaymentReconciliationRequiredError();
         else if (input.eventType === "PAYMENT_CONFIRMED" && installment.status !== "PAID") transition = undefined;
       }
-      try {
-        const changed = transition && await applyPaymentWebhookEvent(tx, transaction, order, { ...input, eventType: transition }, now);
-        const netCents = installment ? installment.netCents : input.netCents;
-        const updateNet = transition === "PAYMENT_CONFIRMED" && transaction.status === TransactionStatus.PAID &&
-          netCents !== undefined && netCents <= amountCents && netCents !== transaction.gatewayNet?.toCents() &&
-          (input.fundsReceived || !transaction.gatewayNet);
-        if (updateNet) transaction.recordGatewayNet(Money.fromCents(netCents));
-        if (changed || updateNet) await tx.transactions.save(transaction);
-        if (changed) await tx.orders.save(order);
-      } catch (error) {
-        if (error instanceof PaymentReconciliationRequiredError) {
-          this.deps.logger.warn("payment.reconciliation_required", { orderId, transactionId: transaction.id });
-        }
-        throw error;
-      }
+      const changed = transition && await applyPaymentWebhookEvent(tx, transaction, order, { ...input, eventType: transition }, now);
+      const netCents = installment ? installment.netCents : input.netCents;
+      const updateNet = transition === "PAYMENT_CONFIRMED" && transaction.status === TransactionStatus.PAID &&
+        netCents !== undefined && netCents <= amountCents && netCents !== transaction.gatewayNet?.toCents() &&
+        (input.fundsReceived || !transaction.gatewayNet);
+      if (updateNet) transaction.recordGatewayNet(Money.fromCents(netCents));
+      if (changed || updateNet) await tx.transactions.save(transaction);
+      if (changed) await tx.orders.save(order);
 
       return {
         result: paymentWebhookOutputSchema.parse({
@@ -136,6 +131,11 @@ export class HandlePaymentWebhookUseCase {
         }),
         delivery: couldDeliver ? undefined : await this.prepareDelivery(tx, order, now),
       };
+    }).catch((error: unknown) => {
+      if (error instanceof PaymentReconciliationRequiredError) {
+        this.deps.logger.warn("payment.reconciliation_required", { orderId: reconciliationOrderId });
+      }
+      throw error;
     });
 
     if (delivery) {

@@ -7,6 +7,7 @@ import type { AdminProposal, CrmProposalMetrics } from "@/application/dtos/propo
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { CrmKanban } from "@/presentation/components/admin/crm/crm-kanban";
+import { buildProposalWhatsAppUrl } from "@/presentation/components/admin/crm/proposal-sharing";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -237,5 +238,67 @@ describe("CrmKanban — bloco da proposta no card", () => {
     await flush();
     const reloadedCard = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]')!;
     expect(reloadedCard.querySelector('[data-proposal-pin="proposal-1"]')?.textContent).toBe("—");
+  });
+
+  it("exibe o telefone do lead como link do WhatsApp formatado, sem mensagem quando a proposta não foi aceita", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path === "/api/admin/quotes") return Response.json({ items: [baseQuote] });
+      if (path === "/api/admin/proposals") {
+        return Response.json(proposalsPayload([sentProposal]));
+      }
+      throw new Error(`Requisição inesperada: ${path}`);
+    }));
+
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const card = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]')!;
+    const link = card.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!;
+    expect(link).not.toBeNull();
+    expect(link.textContent).toContain("(11) 91234-5678");
+    expect(link.href).toBe("https://wa.me/5511912345678");
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener noreferrer");
+    expect(link.title).toBe("Abrir conversa no WhatsApp");
+  });
+
+  it("pré-preenche a mensagem de WhatsApp quando a proposta está aceita com sinal", async () => {
+    const acceptedQuote = { ...baseQuote, status: QuoteRequestStatus.WON };
+    const acceptedProposal = { ...sentProposal, status: ProposalStatus.ACCEPTED };
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path === "/api/admin/quotes") return Response.json({ items: [acceptedQuote] });
+      if (path === "/api/admin/proposals") {
+        return Response.json(proposalsPayload([acceptedProposal]));
+      }
+      throw new Error(`Requisição inesperada: ${path}`);
+    }));
+
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const card = container.querySelector<HTMLElement>('[data-protocol="QUOTE-ABC123"]')!;
+    const link = card.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!;
+    expect(link).not.toBeNull();
+    expect(link.href).toBe(
+      buildProposalWhatsAppUrl(
+        "11912345678",
+        "Olá, Ana Souza! Aqui é da Mariana Olivas Fotografias. Confirmamos o aceite da proposta PROP-ABC123 e o pagamento do sinal — vamos combinar os próximos passos da reserva?",
+      ),
+    );
+    const url = new URL(link.href);
+    expect(url.origin + url.pathname).toBe("https://wa.me/5511912345678");
+    expect(url.searchParams.get("text")).toBe(
+      "Olá, Ana Souza! Aqui é da Mariana Olivas Fotografias. Confirmamos o aceite da proposta PROP-ABC123 e o pagamento do sinal — vamos combinar os próximos passos da reserva?",
+    );
+  });
+});
+
+describe("buildProposalWhatsAppUrl", () => {
+  it("limpa a formatação, garante o DDI 55 e omite a mensagem quando ausente", () => {
+    expect(buildProposalWhatsAppUrl("+55 (11) 91234-5678")).toBe(
+      "https://wa.me/5511912345678",
+    );
+    expect(buildProposalWhatsAppUrl("(11) 91234-5678", "Oi & tudo bem?"))
+      .toBe("https://wa.me/5511912345678?text=Oi%20%26%20tudo%20bem%3F");
   });
 });

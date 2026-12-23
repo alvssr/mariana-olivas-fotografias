@@ -9,6 +9,7 @@ import { Input } from "../../ui/input";
 import { PhoneInput } from "../../ui/phone-input";
 import { Textarea } from "../../ui/textarea";
 import { buildGalleryShareMessage } from "./gallery-manager-helpers";
+import { GalleryPinField } from "./gallery-pin-field";
 import { buildProposalWhatsAppUrl } from "../crm/proposal-sharing";
 
 /** Prepara o acesso privado e libera o compartilhamento após salvar o PIN. */
@@ -75,16 +76,17 @@ export function GalleryShareDialog({ link, onSavePin, onClose }: {
           value={clientName} onChange={(event) => setClientName(event.target.value)} disabled={saving} />
         <PhoneInput name="gallery-client-phone" label="Telefone com DDD" required
           value={phone} onValueChange={setPhone} disabled={saving} />
-        <Input name="gallery-share-pin" label="PIN de acesso" readOnly value={pin}
-          hint="Salvar um novo PIN substitui o PIN anterior. Envie o PIN em uma mensagem separada." />
-        <Button variant="secondary" disabled={saving} onClick={() => {
-          setPin(generateGalleryPin(pin));
-          setSaved(false);
-          setNotice("");
-          setError("");
-        }}>
-          Regenerar PIN
-        </Button>
+        <GalleryPinField
+          name="gallery-share-pin"
+          value={pin}
+          disabled={saving}
+          onChange={(nextPin) => {
+            setPin(nextPin);
+            setSaved(false);
+            setNotice("");
+            setError("");
+          }}
+        />
         {saved && (
           <>
             <Textarea name="gallery-share-message" label="Mensagem para WhatsApp" readOnly value={message} />

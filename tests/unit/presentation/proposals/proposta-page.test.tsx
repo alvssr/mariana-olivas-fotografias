@@ -9,11 +9,10 @@ vi.mock("next/navigation", () => ({ redirect: redirectMock }));
 
 vi.mock("@/presentation/components/ui/header", () => ({ Header: () => null }));
 vi.mock("@/presentation/components/ui/footer", () => ({ Footer: () => null }));
-vi.mock("@/presentation/components/proposals/proposal-lookup", () => ({
-  ProposalLookup: () => <form aria-label="Consultar proposta" />,
-}));
-vi.mock("@/presentation/components/proposals/proposal-view", () => ({
-  ProposalView: ({ proposalId }: { proposalId: string }) => <article data-proposal={proposalId} />,
+vi.mock("@/presentation/components/proposals/proposal-access", () => ({
+  ProposalAccess: ({ initialCode }: { initialCode?: string }) => (
+    <div data-proposal-access={initialCode ?? ""} />
+  ),
 }));
 
 async function renderPage(codigo?: string) {
@@ -25,17 +24,15 @@ async function renderPage(codigo?: string) {
 }
 
 describe("rota unificada /proposta", () => {
-  it("apresenta consulta por código e solicitação de proposta", async () => {
+  it("apresenta consulta por código sem código pré-preenchido", async () => {
     const html = await renderPage();
-    expect(html).toContain('aria-label="Consultar proposta"');
-    expect(html).toContain('href="/orcamento"');
-    expect(html).toContain("Solicitar proposta");
+    expect(html).toContain('data-proposal-access=""');
+    expect(html).toContain("Proposta comercial");
   });
 
-  it("abre a proposta a partir do código fornecido na rota unificada", async () => {
+  it("pré-preenche o código fornecido na rota unificada", async () => {
     const html = await renderPage("proposal_abc-123");
-    expect(html).toContain('data-proposal="proposal_abc-123"');
-    expect(html).not.toContain('aria-label="Consultar proposta"');
+    expect(html).toContain('data-proposal-access="proposal_abc-123"');
   });
 
   it("redireciona links legados para /proposta com o código", async () => {

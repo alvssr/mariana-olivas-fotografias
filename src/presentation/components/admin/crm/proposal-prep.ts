@@ -273,7 +273,6 @@ export function proposalPrepValuesFrom(
       previewBusinessDays: null,
       // O prazo legado não especificava dias úteis; só muda quando for preenchido.
       finalDeliveryBusinessDays: proposal?.deadlineDays ? null : PROPOSAL_DEADLINE_DAYS,
-      includesRaw: false,
       balanceTerms: proposal?.paymentTerms || "Saldo até a data do ensaio ou evento.",
       reschedulingTerms: "Em caso de chuva ou condições inadequadas para um ensaio externo, combinaremos uma nova data conforme a disponibilidade. Outros pedidos de remarcação devem ser comunicados com antecedência.",
       usageTerms: "As imagens são licenciadas para uso pessoal. A publicação no portfólio ou nas redes do estúdio depende de autorização expressa do cliente.",

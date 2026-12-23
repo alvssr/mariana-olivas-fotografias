@@ -1,22 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { GalleryType } from "@/domain/enums/gallery-type";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { GalleryAlbumList } from "./gallery-album-list";
 import { GalleryConfigPanel } from "./gallery-config-panel";
-import { AdminHttpError, HTTP_UNAUTHORIZED } from "@/presentation/http/admin-client";
-import { updateAdminGallery } from "./gallery-manager-api";
 import { gallerySharePath } from "./gallery-manager-helpers";
-import { GalleryShareDialog } from "./gallery-share-dialog";
 import { GalleryUploadSection } from "./gallery-upload-section";
 import { useGalleryManager } from "./use-gallery-manager";
 
 /** Composição do painel administrativo de Galerias & Portfólio. */
 export function GalleryManager() {
-  const [shareTarget, setShareTarget] = useState<{ id: string; link: string } | null>(null);
   const [shareFeedback, setShareFeedback] = useState<{ id: string; text: string } | null>(null);
   const {
     galleries,
@@ -62,7 +57,6 @@ export function GalleryManager() {
     saveGallery,
     confirmDeleteGallery,
     publishSelectedGallery,
-    handleUnauthorized,
     deleteMedia,
     addFiles,
     confirmRemoveLocal,
@@ -72,29 +66,14 @@ export function GalleryManager() {
   async function shareSelectedGallery() {
     if (!selected || !canShare) return;
     const link = new URL(gallerySharePath(selected), window.location.origin).href;
-    setShareFeedback(null);
-    if (selected.type === GalleryType.PRIVATE) {
-      setShareTarget({ id: selected.id, link });
-      return;
-    }
     try {
       await navigator.clipboard.writeText(link);
-      setShareFeedback({ id: selected.id, text: "Link copiado" });
+      setShareFeedback({
+        id: selected.id,
+        text: "Link copiado para a área de transferência.",
+      });
     } catch {
       setShareFeedback({ id: selected.id, text: `Copie o link: ${link}` });
-    }
-  }
-
-  async function saveSharePin(pin: string) {
-    if (!shareTarget) return;
-    try {
-      const updated = await updateAdminGallery(shareTarget.id, { pin });
-      if (!updated.isPrivate) throw new Error("O álbum não é mais privado.");
-    } catch (cause) {
-      if (cause instanceof AdminHttpError && cause.status === HTTP_UNAUTHORIZED) {
-        handleUnauthorized();
-      }
-      throw cause;
     }
   }
 
@@ -160,11 +139,6 @@ export function GalleryManager() {
       </header>
 
       <div className="mx-auto w-full max-w-[1320px] p-5 md:p-8">
-        {shareFeedback && shareFeedback.id === selectedId && (
-          <p role="status" className="mb-4 break-all font-body text-body-sm text-primary">
-            {shareFeedback.text}
-          </p>
-        )}
         {error ? (
           <div className="mb-4">
             <Alert tone="error">{error}</Alert>
@@ -228,7 +202,6 @@ export function GalleryManager() {
           <GalleryConfigPanel
             selected={selected}
             mode={mode}
-            editingId={editingId}
             busy={busy}
             form={form}
             setForm={setForm}
@@ -240,12 +213,14 @@ export function GalleryManager() {
         </div>
       </div>
 
-      {shareTarget && (
-        <GalleryShareDialog
-          link={shareTarget.link}
-          onSavePin={saveSharePin}
-          onClose={() => setShareTarget(null)}
-        />
+      {shareFeedback && shareFeedback.id === selectedId && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 max-w-sm break-all rounded-sm border border-primary bg-primary px-4 py-3 font-body text-body-sm text-on-primary shadow-lg"
+        >
+          {shareFeedback.text}
+        </div>
       )}
       <ConfirmDialog
         open={confirmation.request !== null}

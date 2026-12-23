@@ -35,6 +35,7 @@ import {
   validateGalleryForm,
   type GalleryFormState,
 } from "./gallery-manager-helpers";
+import { generateGalleryPin } from "@/application/shared/access-pin";
 import { useGalleryUploadQueue } from "./use-gallery-upload-queue";
 
 export type GalleryMode = "idle" | "editing" | "creating";
@@ -257,7 +258,7 @@ export function useGalleryManager() {
     setMedia(null);
     setMediaPage(1);
     setActiveTab("queue");
-    setForm(emptyGalleryForm);
+    setForm({ ...emptyGalleryForm, pin: generateGalleryPin() });
   }
 
   async function performSaveGallery(

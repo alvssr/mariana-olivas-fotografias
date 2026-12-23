@@ -112,7 +112,7 @@ it("expõe CRM autenticado, atualiza plano e registra contra-proposta pública",
     totalCents: 470000,
     subtotalCents: 520000,
     discountCents: 50000,
-    serviceDetails: { ...serviceDetails, includesRaw: false },
+    serviceDetails,
     extraHourPriceCents: 25000,
   });
   expect(proposal.publicCode).toMatch(/^PROP-[A-Z0-9]{6}$/);

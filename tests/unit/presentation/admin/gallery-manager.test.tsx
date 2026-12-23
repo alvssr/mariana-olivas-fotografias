@@ -128,6 +128,9 @@ it("persiste a capa após criar o álbum, limpa a fila e mantém um único formu
   try {
     expect(view.container.querySelector("#gallery-config-form")).toBeNull();
     await act(async () => findButton(view.container, "+ Nova galeria")!.click());
+    const createdPin = view.container.querySelector<HTMLInputElement>('input[name="gallery-pin"]')!;
+    expect(createdPin.readOnly).toBe(false);
+    expect(createdPin.value).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
     const select = view.container.querySelector("select")!;
     await act(async () => {
       select.value = "PUBLIC_EVENT";
@@ -262,9 +265,66 @@ describe("seleção manual de álbum e modo de edição", () => {
 
       await act(async () => findButton(view.container, "Editar")!.click());
       expect(view.container.querySelector<HTMLInputElement>('input[name="gallery-title"]')?.value).toBe("Casamento");
+      const pinInput = view.container.querySelector<HTMLInputElement>('input[name="gallery-pin"]')!;
+      expect(pinInput.readOnly).toBe(false);
+      expect(pinInput.value).toBe("");
+      expect(pinInput.closest("div")?.textContent).toContain(
+        "Deixe em branco para manter o PIN atual",
+      );
+      await act(async () => findButton(view.container, "Regenerar PIN")!.click());
+      expect(pinInput.value).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+      const originalPin = pinInput.value;
+      await act(async () => findButton(view.container, "Regenerar PIN")!.click());
+      expect(pinInput.value).not.toBe(originalPin);
+      await act(async () => setInputValue(pinInput, "a-b!c123"));
+      expect(pinInput.value).toBe("abc123");
       await act(async () => findButton(view.container, "Voltar para criação")!.click());
       expect(view.container.querySelector("form h3")?.textContent).toBe("Nova galeria");
       expect(findButton(view.container, "+ Nova galeria")).toBeDefined();
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("omite o PIN ao salvar edição sem alteração e envia o PIN apenas quando regenerado", async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/galleries") {
+        return Response.json({ items: [publishedPrivateGallery] });
+      }
+      if (url.endsWith("/media")) {
+        return Response.json({ galleryId: "album", items: [] });
+      }
+      if (url === "/api/admin/galleries/album" && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        patches.push(body);
+        return Response.json(publishedPrivateGallery);
+      }
+      throw new Error("Requisição inesperada: " + url);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const view = await mountGallery();
+    try {
+      await act(async () => findButton(view.container, "Editar")!.click());
+      await act(async () => findButton(view.container, "Salvar configurações")!.click());
+      let dialog = view.container.querySelector('[role="dialog"]')!;
+      await act(async () => findButton(dialog, "Confirmar")!.click());
+      await flush();
+      await flush();
+      expect(patches).toHaveLength(1);
+      expect(patches[0]).not.toHaveProperty("pin");
+
+      await act(async () => findButton(view.container, "Regenerar PIN")!.click());
+      const pinInput = view.container.querySelector<HTMLInputElement>('input[name="gallery-pin"]')!;
+      const generatedPin = pinInput.value;
+      expect(generatedPin).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+      await act(async () => findButton(view.container, "Salvar configurações")!.click());
+      dialog = view.container.querySelector('[role="dialog"]')!;
+      await act(async () => findButton(dialog, "Confirmar")!.click());
+      await flush();
+      await flush();
+      expect(patches).toHaveLength(2);
+      expect(patches[1]).toMatchObject({ pin: generatedPin });
     } finally {
       await view.unmount();
     }
@@ -407,50 +467,35 @@ it("publica o evento diretamente no status de compra e copia o link do álbum", 
     expect(publish).toHaveBeenCalledExactlyOnceWith({ status: "DELIVERED" });
     await act(async () => findButton(view.container, "Gerar link")!.click());
     expect(clipboard).toHaveBeenCalledExactlyOnceWith(`${location.origin}/galeria?album=album`);
-    expect(view.container.textContent).toContain("Link copiado");
+    expect(
+      Array.from(view.container.querySelectorAll('[role="status"]')).some(
+        (node) => node.textContent === "Link copiado para a área de transferência.",
+      ),
+    ).toBe(true);
   } finally {
     await view.unmount();
   }
 });
 
-it("regenera e salva somente o PIN antes de liberar a mensagem privada", async () => {
-  const patch = vi.fn();
-  const showModal = vi.fn();
-  const originalShowModal = HTMLDialogElement.prototype.showModal;
-  HTMLDialogElement.prototype.showModal = showModal;
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+it("copia o link do álbum privado diretamente sem abrir modal", async () => {
+  const clipboard = vi.fn(async () => {});
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: clipboard } }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url === "/api/admin/galleries") return Response.json({ items: [publishedPrivateGallery] });
     if (url.endsWith("/media")) return Response.json({ galleryId: "album", items: [] });
-    if (url.endsWith("/album") && init?.method === "PATCH") {
-      patch(JSON.parse(String(init.body)));
-      return Response.json(publishedPrivateGallery);
-    }
     throw new Error("Requisição inesperada: " + url);
   }));
   const view = await mountGallery();
   try {
     await act(async () => findButton(view.container, "Gerar link")!.click());
-    const dialog = view.container.querySelector("dialog")!;
-    expect(showModal).toHaveBeenCalled();
-    const pin = dialog.querySelector<HTMLInputElement>('[name="gallery-share-pin"]')!;
-    const originalPin = pin.value;
-    await act(async () => findButton(dialog, "Regenerar PIN")!.click());
-    expect(pin.value).not.toBe(originalPin);
-    expect(patch).not.toHaveBeenCalled();
-    expect(dialog.querySelector("a")).toBeNull();
-    await act(async () => {
-      setInputValue(dialog.querySelector<HTMLInputElement>('[name="gallery-client-name"]')!, "Ana");
-      setInputValue(dialog.querySelector<HTMLInputElement>('[name="gallery-client-phone"]')!, "41987654321");
-    });
-    await act(async () => findButton(dialog, "Salvar PIN")!.click());
-    expect(patch).toHaveBeenCalledExactlyOnceWith({ pin: pin.value });
-    const whatsapp = new URL(dialog.querySelector("a")!.href);
-    expect(whatsapp.searchParams.get("text")).toContain(`${location.origin}/galeria/album`);
-    expect(whatsapp.searchParams.get("text")).not.toContain(pin.value);
-    expect(findButton(dialog, "Copiar mensagem")).toBeDefined();
-    expect(findButton(dialog, "Copiar PIN")).toBeDefined();
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(`${location.origin}/galeria/album`);
+    expect(view.container.querySelector("dialog")).toBeNull();
+    expect(
+      Array.from(view.container.querySelectorAll('[role="status"]')).some(
+        (node) => node.textContent === "Link copiado para a área de transferência.",
+      ),
+    ).toBe(true);
   } finally {
-    HTMLDialogElement.prototype.showModal = originalShowModal;
     await view.unmount();
   }
 });

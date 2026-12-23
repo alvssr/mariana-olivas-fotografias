@@ -250,10 +250,11 @@ describe("abertura do modal no CRM", () => {
       title: "Ensaio Casamento — Ana Souza",
       serviceType: "Casamento",
       scopeNotes: "",
-      serviceDetails: { eventTime: "16:30", eventLocation: "São Paulo", includedScope: "", includesRaw: false },
+      serviceDetails: { eventTime: "16:30", eventLocation: "São Paulo", includedScope: "" },
       baseValueCents: 0,
       expiresAt: "2026-05-15",
     });
+    expect(fromQuote.serviceDetails).not.toHaveProperty("includesRaw");
   });
 });
 

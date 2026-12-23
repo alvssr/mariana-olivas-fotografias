@@ -37,15 +37,19 @@ export function buildProposalShareMessage(input: {
   ].join("\n");
 }
 
-/** Gera a URL do WhatsApp com a mensagem codificada e DDI brasileiro. */
+/**
+ * Builds the WhatsApp URL with the Brazilian country code and, when present,
+ * the encoded prefilled message. Without a message it returns the plain link.
+ */
 export function buildProposalWhatsAppUrl(
   phone: string,
-  message: string,
+  message?: string,
 ): string {
   const digits = phone.replace(/\D/g, "");
   const withCountry =
     digits.length >= 12 && digits.startsWith(BRAZIL_COUNTRY_CODE)
       ? digits
       : `${BRAZIL_COUNTRY_CODE}${digits}`;
-  return `${WHATSAPP_BASE_URL}${withCountry}?text=${encodeURIComponent(message)}`;
+  const query = message ? `?text=${encodeURIComponent(message)}` : "";
+  return `${WHATSAPP_BASE_URL}${withCountry}${query}`;
 }

@@ -1,8 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { ProposalLookup } from "@/presentation/components/proposals/proposal-lookup";
-import { ProposalView } from "@/presentation/components/proposals/proposal-view";
-import { ButtonLink } from "@/presentation/components/ui/button";
+import { ProposalAccess } from "@/presentation/components/proposals/proposal-access";
 import { Footer } from "@/presentation/components/ui/footer";
 import { Header } from "@/presentation/components/ui/header";
 
@@ -20,27 +18,7 @@ type ProposalPageProps = {
 async function ProposalContent({ searchParams }: ProposalPageProps) {
   const { codigo } = await searchParams;
   const proposalCode = Array.isArray(codigo) ? codigo[0] : codigo;
-  if (proposalCode) return <ProposalView proposalId={proposalCode} />;
-
-  return (
-    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-      <div className="lg:col-span-7">
-        <ProposalLookup />
-      </div>
-      <div className="flex flex-col items-start gap-3 lg:col-span-5">
-        <h2 className="font-headline text-headline-sm text-on-surface">
-          Solicitar proposta
-        </h2>
-        <p className="font-body text-body-md text-on-surface-muted">
-          Conte sobre seu ensaio ou evento para receber uma proposta
-          personalizada.
-        </p>
-        <ButtonLink href="/orcamento" className="self-start">
-          Solicitar proposta
-        </ButtonLink>
-      </div>
-    </div>
-  );
+  return <ProposalAccess initialCode={proposalCode} />;
 }
 
 export default function PropostaIndexPage({ searchParams }: ProposalPageProps) {

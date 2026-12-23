@@ -7,6 +7,7 @@ import {
   gallerySharePath,
   emptyGalleryForm,
   isMediaSelectable,
+  sanitizePinInput,
   selectAllMedia,
   validateGalleryForm,
   type GalleryFormState,
@@ -84,6 +85,19 @@ describe("validateGalleryForm", () => {
     expect(result).toMatchObject({
       error: expect.stringContaining("preço válido"),
     });
+  });
+
+  it("sanitiza o PIN digitado e omite o PIN em branco ao editar", () => {
+    expect(sanitizePinInput("a-b!c 123")).toBe("abc123");
+    const result = validateGalleryForm(
+      { ...emptyGalleryForm, title: "Casamento", pin: "" },
+      { privatePinRequired: false },
+    );
+    expect(result).toMatchObject({ payload: { pin: undefined } });
+    expect(validateGalleryForm(
+      { ...emptyGalleryForm, title: "Casamento", pin: "abc" },
+      { privatePinRequired: false },
+    )).toMatchObject({ error: expect.stringContaining("6 caracteres") });
   });
 });
 

@@ -1,8 +1,11 @@
+import { faCommentDots } from "@fortawesome/free-solid-svg-icons";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { getPreviousQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { formatPhoneBr } from "@/domain/value-objects/phone";
+import { AdminIcon } from "../shell/admin-icon";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { cn } from "../../ui/cn";
@@ -19,9 +22,23 @@ import {
   cardProposalCtaLabel,
   isProposalPrepColumn,
 } from "./proposal-prep";
+import { buildProposalWhatsAppUrl } from "./proposal-sharing";
 
 const COPY_PROTOCOL_PREFIX = "protocol:";
 const INTERACTIVE_SELECTOR = "a,button,input,select,textarea";
+
+/**
+ * Friendly opener for accepted proposals; otherwise returns undefined so the
+ * link opens WhatsApp without a prefilled message.
+ */
+// shortcut: accepted status is the only deposit signal in the admin proposal DTO; add a paid-deposit flag when the CRM must distinguish pending deposits.
+function acceptedProposalMessage(
+  quote: AdminQuoteRequest,
+  proposal: AdminProposal | undefined,
+): string | undefined {
+  if (proposal?.status !== ProposalStatus.ACCEPTED) return undefined;
+  return `Olá, ${quote.clientName}! Aqui é da Mariana Olivas Fotografias. Confirmamos o aceite da proposta ${proposal.publicCode} e o pagamento do sinal — vamos combinar os próximos passos da reserva?`;
+}
 
 interface CrmLeadCardProps {
   quote: AdminQuoteRequest;
@@ -171,7 +188,19 @@ export function CrmLeadCard({
         >
           {quote.email}
         </a>
-        <span className="tabular-nums">{quote.phone}</span>
+        <a
+          href={buildProposalWhatsAppUrl(
+            quote.phone,
+            acceptedProposalMessage(quote, proposal),
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Abrir conversa no WhatsApp"
+          className="inline-flex min-h-11 w-fit items-center gap-1.5 tabular-nums underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+        >
+          <AdminIcon icon={faCommentDots} className="shrink-0" />
+          {formatPhoneBr(quote.phone)}
+        </a>
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
@@ -182,7 +211,7 @@ export function CrmLeadCard({
           <a
             href={`/proposta/${encodeURIComponent(quote.linkedProposalId)}`}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="font-label text-label-sm text-primary hover:underline"
           >
             Ver proposta
@@ -203,7 +232,7 @@ export function CrmLeadCard({
           className="break-all text-body-sm text-primary underline"
           href={`/proposta/${encodeURIComponent(proposal.publicCode)}`}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
         >
           Link do cliente · {proposal.publicCode}
         </a>

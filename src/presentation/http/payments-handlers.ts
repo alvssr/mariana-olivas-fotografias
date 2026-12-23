@@ -1,5 +1,8 @@
 import * as cases from "@/application/use-cases";
-import { UnrelatedWebhookPaymentError } from "@/application/errors/application-error";
+import {
+  PaymentReconciliationRequiredError,
+  UnrelatedWebhookPaymentError,
+} from "@/application/errors/application-error";
 import { after } from "next/server";
 import type { AppContainer } from "@/infrastructure/composition/container";
 import { UnauthorizedError } from "./http-error";
@@ -41,7 +44,10 @@ export const webhook = route(async (deps, request) => {
       }
     }));
   } catch (error) {
-    if (!(error instanceof UnrelatedWebhookPaymentError)) throw error;
-    return json({ ignored: true });
+    if (error instanceof UnrelatedWebhookPaymentError) return json({ ignored: true });
+    if (error instanceof PaymentReconciliationRequiredError) {
+      return json({ accepted: true, reconciliationRequired: true });
+    }
+    throw error;
   }
 });

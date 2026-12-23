@@ -74,7 +74,8 @@ export interface ProposalServiceDetails {
   excludedScope: string;
   previewBusinessDays: number | null;
   finalDeliveryBusinessDays: number | null;
-  includesRaw: boolean;
+  /** Campo legado aceito na leitura de propostas antigas; não é mais exigido. */
+  includesRaw?: boolean;
   balanceTerms: string;
   reschedulingTerms: string;
   usageTerms: string;

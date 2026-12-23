@@ -54,7 +54,7 @@ it("volta à proposta expirada e oculta ações quando a recusa recebe 410", asy
     expect(container.textContent).toContain("Rua das Flores, 123");
     expect(container.textContent).toContain("17:30");
     expect(container.textContent).toContain("4h (240 min)");
-    expect(container.textContent).toContain("Arquivos brutos (RAW)Não inclusos");
+    expect(container.textContent).not.toContain("Arquivos brutos (RAW)");
     expect(container.textContent).toContain("Condição do saldo: Saldo até a data do evento");
     expect(container.querySelector("details summary")?.textContent).toBe("Regras e condições");
     await act(async () => findButton("Recusar proposta")!.click());

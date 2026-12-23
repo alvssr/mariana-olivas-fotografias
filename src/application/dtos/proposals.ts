@@ -28,7 +28,7 @@ export const proposalServiceDetailsSchema = z.object({
   excludedScope: z.string().trim().max(2000),
   previewBusinessDays: businessDaysSchema.nullable(),
   finalDeliveryBusinessDays: businessDaysSchema.nullable(),
-  includesRaw: z.boolean().default(false),
+  includesRaw: z.boolean().optional(),
   balanceTerms: z.string().trim().min(1, "Informe a condição do saldo restante.").max(1000),
   reschedulingTerms: z.string().trim().max(2000),
   usageTerms: z.string().trim().max(2000),
@@ -186,6 +186,37 @@ export const getProposalInputSchema = z.object({
 });
 
 export type GetProposalInput = z.infer<typeof getProposalInputSchema>;
+
+const proposalLookupCodeSchema = z
+  .string()
+  .trim()
+  .min(1, "Informe o código alfanumérico recebido do estúdio.")
+  .max(128, "Código inválido. Use letras, números, hífen ou sublinhado.")
+  .regex(
+    /^[a-z0-9_-]+$/i,
+    "Código inválido. Use letras, números, hífen ou sublinhado.",
+  );
+
+export const proposalAccessPinSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(
+    /^[A-HJ-NP-Z2-9]{6}$/,
+    "PIN inválido. Informe os 6 caracteres recebidos do estúdio.",
+  );
+
+/** Consulta pública de proposta: PIN é opcional para propostas legadas sem exigência. */
+export const proposalLookupInputSchema = z.object({
+  code: proposalLookupCodeSchema,
+  pin: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    proposalAccessPinSchema.optional(),
+  ),
+});
+
+export type ProposalLookupInput = z.infer<typeof proposalLookupInputSchema>;
 
 export const proposalEventContextSchema = z.object({
   type: z.string(),
