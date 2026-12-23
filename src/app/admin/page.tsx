@@ -5,6 +5,7 @@ import { GetFinancialDashboardUseCase } from "@/application/use-cases";
 import { getContainer } from "@/infrastructure/composition/container";
 import { AdminLogoutButton } from "@/presentation/components/admin/auth/admin-logout-button";
 import { FinancialDashboardView } from "@/presentation/components/admin/financial/financial-dashboard";
+import { DashboardRefreshButton } from "@/presentation/components/admin/financial/dashboard-refresh-button";
 import { Alert } from "@/presentation/components/ui/alert";
 import { Card } from "@/presentation/components/ui/card";
 import { requireAdminSession } from "@/presentation/http/admin-page-auth";
@@ -45,6 +46,7 @@ async function AuthenticatedDashboard() {
             Tente novamente em instantes. Se o problema persistir, verifique a
             configuração do servidor.
           </Alert>
+          <DashboardRefreshButton />
           <AdminLogoutButton />
         </Card>
       </div>

@@ -23,6 +23,7 @@ import {
 } from "./dashboard-chart-data";
 import { FinancialBadge } from "./financial-badge";
 import { FinancialStatement } from "./financial-statement";
+import { DashboardRefreshButton } from "./dashboard-refresh-button";
 import { ORIGIN_STYLES } from "./statement-format";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -128,9 +129,12 @@ export function FinancialDashboardView({
       title="Dashboard Financeiro"
       subtitle="Receita consolidada, repasses e origem dos pedidos"
       actions={
-        <ButtonLink href="/admin/galerias" size="sm" className="min-h-11">
-          Gerenciar Galerias
-        </ButtonLink>
+        <>
+          <DashboardRefreshButton />
+          <ButtonLink href="/admin/galerias" size="sm" className="min-h-11">
+            Gerenciar Galerias
+          </ButtonLink>
+        </>
       }
     >
       <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-gutter-xl p-5 md:p-8">
