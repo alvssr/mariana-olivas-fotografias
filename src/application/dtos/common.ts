@@ -9,6 +9,8 @@ export const idSchema = z
 export const optionalIdSchema = idSchema.optional();
 
 export const downloadTokenSchema = z.string().length(64).regex(/^[a-f0-9]+$/);
+export const MAX_CONTENT_IMAGE_URL_LENGTH = 2048;
+export const CONTENT_MEDIA_PATH_PREFIX = "/api/media/";
 
 /**
  * URL de imagem editorial: aceita URL pública http(s) herdada ou o caminho
@@ -18,10 +20,10 @@ export const contentImageUrlSchema = z
   .string()
   .trim()
   .min(1, "Informe uma imagem.")
-  .max(2048, "URL de imagem excede o tamanho máximo.")
+  .max(MAX_CONTENT_IMAGE_URL_LENGTH, "URL de imagem excede o tamanho máximo.")
   .refine(
     (value) => {
-      if (value.startsWith("/api/media/")) {
+      if (value.startsWith(CONTENT_MEDIA_PATH_PREFIX)) {
         return (
           /^\/api\/media\/[A-Za-z0-9._/-]+$/.test(value) &&
           !value.includes("..") &&

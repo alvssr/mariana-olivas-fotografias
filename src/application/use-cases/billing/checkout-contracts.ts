@@ -69,6 +69,8 @@ export interface CheckoutOptions<T extends CheckoutResult> {
   card?: CreateChargeInput["card"];
   request: readonly unknown[];
   exclusiveResource?: string;
+  /** Preflight in the transaction; run the returned gateway work after releasing the lock. */
+  beforeNewCheckout?(tx: UnitOfWorkContext): Promise<() => Promise<void>>;
   prepare(tx: UnitOfWorkContext): Promise<CheckoutPlan<T>>;
   afterReservation?(tx: UnitOfWorkContext, order: Order): Promise<void>;
   afterChargeRejected?(tx: UnitOfWorkContext, order: Order): Promise<void>;

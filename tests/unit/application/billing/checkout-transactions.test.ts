@@ -5,6 +5,7 @@ import { FinalizeSelectionCheckoutUseCase } from "@/application/use-cases/galler
 import { PurchasePublicPhotosUseCase } from "@/application/use-cases/public-store/purchase-public-photos.use-case";
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderStatus } from "@/domain/enums/order-status";
+import { Money } from "@/domain/value-objects/money";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { UpdateQuoteStatusUseCase } from "@/application/use-cases/quotes/update-quote-status.use-case";
@@ -32,6 +33,51 @@ function publicCheckout() {
 }
 
 describe("reserva e conclusão de checkouts", () => {
+  it("checks the proposal PIN before quoting and replays without another quote", async () => {
+    const h = createHarness();
+    const proposal = aProposal({ status: ProposalStatus.SENT, sentAt: h.now() });
+    h.repositories.proposals.seed(proposal);
+    h.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT }));
+    const total = proposal.depositAmount.toCents() + 50;
+    const quoteInstallmentTotal = vi.fn().mockResolvedValue(total);
+    Object.assign(h.payments, { quoteInstallmentTotal });
+    const useCase = new AcceptProposalAndCreateDepositUseCase({ ...h, clientKey: "198.51.100.10" });
+    const input = { ...deposit, ...testPayer, paymentMethod: "CREDIT_CARD",
+      card: { ...testCard, installments: 2, installmentTotalCents: total } };
+
+    await expect(useCase.execute(input, "ZZZZZZ", testClientIp)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(quoteInstallmentTotal).not.toHaveBeenCalled();
+    await expect(useCase.execute(input, PROPOSAL_PIN, testClientIp)).resolves.toMatchObject({ amountCents: total });
+    quoteInstallmentTotal.mockRejectedValue(new Error("unavailable"));
+    await expect(useCase.execute(input, PROPOSAL_PIN, testClientIp)).resolves.toMatchObject({ duplicate: true });
+    for (let poll = 0; poll < 51; poll += 1) {
+      await expect(useCase.recover({ proposalId: proposal.id }, PROPOSAL_PIN)).resolves.toMatchObject({ status: "PENDING" });
+    }
+    expect(quoteInstallmentTotal).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks the deposit amount after quoting outside the transaction", async () => {
+    const h = createHarness();
+    const sent = { status: ProposalStatus.SENT, sentAt: h.now() };
+    const proposal = aProposal(sent);
+    h.repositories.proposals.seed(proposal);
+    const total = proposal.depositAmount.toCents() + 50;
+    const quoteInstallmentTotal = vi.fn(async () => {
+      await h.unitOfWork.run(({ proposals }) =>
+        proposals.save(aProposal({ ...sent, depositAmount: Money.fromCents(total) })),
+      );
+      return total;
+    });
+    Object.assign(h.payments, { quoteInstallmentTotal });
+    const input = { ...deposit, ...testPayer, paymentMethod: "CREDIT_CARD",
+      card: { ...testCard, installments: 2, installmentTotalCents: total } };
+
+    await expect(new AcceptProposalAndCreateDepositUseCase(h).execute(input, PROPOSAL_PIN, testClientIp))
+      .rejects.toMatchObject({ code: "INSTALLMENT_QUOTE_CHANGED" });
+    expect(h.repositories.orders.all()).toHaveLength(0);
+    expect(h.payments.charges).toHaveLength(0);
+  });
+
   it("libera a UnitOfWork durante o Asaas e impede dois sinais simultâneos", async () => {
     const harness = createHarness();
     harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT, linkedProposalId: deposit.proposalId }));

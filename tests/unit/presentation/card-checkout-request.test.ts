@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { getEnv } from "@/infrastructure/config/env";
-import { cardCheckoutIp } from "@/presentation/http/card-checkout-request";
+import { cardCheckoutIp, enforcePublicWriteRateLimit } from "@/presentation/http/card-checkout-request";
 
 vi.mock("@/infrastructure/config/env", () => ({ getEnv: vi.fn() }));
 
 const consume = vi.fn().mockResolvedValue({ allowed: true });
-const deps = { rateLimiter: { consume, reset: vi.fn() } };
+const deps = { rateLimiter: { consume, reset: vi.fn(), verifiedPinGrant: vi.fn() } };
 const card = { paymentMethod: "CREDIT_CARD", remoteIp: "203.0.113.88" };
 const app = "https://studio.test";
 
@@ -32,4 +32,14 @@ it.each([
   const request = new Request(app, { headers: Object.entries(headers) });
   await expect(cardCheckoutIp(request, card, deps)).rejects.toMatchObject({ code: "CARD_UNAVAILABLE" });
   expect(consume).not.toHaveBeenCalled();
+});
+
+it("uses one fallback bucket for untrusted forwarding headers on public writes", async () => {
+  for (const ip of ["203.0.113.20", "203.0.113.21"]) {
+    await enforcePublicWriteRateLimit(new Request(app, {
+      headers: { "x-forwarded-for": ip, "x-real-ip": ip },
+    }), deps, "write");
+  }
+  expect(consume).toHaveBeenCalledTimes(2);
+  expect(consume.mock.calls[0]).toEqual(consume.mock.calls[1]);
 });

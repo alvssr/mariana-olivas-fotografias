@@ -308,6 +308,28 @@ export class InMemoryGalleryRepository
     }
   }
 
+  async savePhotoPreviews(
+    galleryId: string,
+    previews: readonly { id: string; originalKey: string; previewKey: string }[],
+    now: Date,
+  ): Promise<number> {
+    const gallery = this.galleries.get(galleryId);
+    const orphaned = new Set(this.pendingMedia.get(galleryId));
+    let saved = 0;
+    for (const { id, originalKey, previewKey } of previews) {
+      const photo = this.photos.get(id);
+      if (gallery && !gallery.isExpired(now) && photo?.galleryId === galleryId &&
+          photo.originalKey === originalKey && photo.mediaType === "PHOTO" && !photo.previewKey) {
+        this.updatePhoto(photo, { previewKey });
+        saved += 1;
+      } else {
+        orphaned.add(previewKey);
+      }
+    }
+    if (orphaned.size) this.pendingMedia.set(galleryId, [...orphaned]);
+    return saved;
+  }
+
   async markPhotosSelected(galleryId: string, photoIds: readonly string[]): Promise<void> {
     const photos = await this.findPhotosByGalleryId(galleryId, photoIds);
     for (const photo of photos) this.updatePhoto(photo, { selected: true });

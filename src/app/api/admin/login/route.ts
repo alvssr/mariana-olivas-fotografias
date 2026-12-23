@@ -7,7 +7,9 @@ import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_MAX_AGE_SECONDS,
 } from "@/presentation/http/admin-session";
-import { UnauthorizedError } from "@/presentation/http/http-error";
+import { trustedClientIp } from "@/presentation/http/card-checkout-request";
+import { PayloadTooLargeError, UnauthorizedError } from "@/presentation/http/http-error";
+import { readJson } from "@/presentation/http/responses";
 
 const loginInputSchema = z.object({
   email: z.email(),
@@ -17,7 +19,6 @@ const loginInputSchema = z.object({
 const ADMIN_LOGIN_RATE_LIMIT = 5;
 const ADMIN_LOGIN_GLOBAL_RATE_LIMIT = 100;
 const ADMIN_LOGIN_RATE_WINDOW_SECONDS = 300;
-const ADMIN_LOGIN_BODY_MAX_BYTES = 8 * 1024;
 
 function safeEqual(left: string, right: string): boolean {
   const leftDigest = createHash("sha256").update(left).digest();
@@ -25,51 +26,15 @@ function safeEqual(left: string, right: string): boolean {
   return timingSafeEqual(leftDigest, rightDigest);
 }
 
-function getClientIp(request: Request): string {
-  const firstForwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (firstForwarded) return firstForwarded;
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
-}
-
-async function readBoundedJson(request: Request, maxBytes: number): Promise<unknown> {
-  const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    throw new RangeError("ADMIN_LOGIN_BODY_TOO_LARGE");
-  }
-  const reader = request.body?.getReader();
-  if (!reader) throw new SyntaxError("Empty request body");
-
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      throw new RangeError("ADMIN_LOGIN_BODY_TOO_LARGE");
-    }
-    chunks.push(value);
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return JSON.parse(new TextDecoder().decode(bytes));
-}
-
 export async function POST(request: Request) {
   let body: unknown;
   try {
-    body = await readBoundedJson(request, ADMIN_LOGIN_BODY_MAX_BYTES);
+    body = await readJson(request, 8 * 1024);
   } catch (error) {
-    if (error instanceof Error && error.message === "ADMIN_LOGIN_BODY_TOO_LARGE") {
+    if (error instanceof PayloadTooLargeError) {
       return NextResponse.json(
-        { error: "PAYLOAD_TOO_LARGE", message: "Corpo da requisição muito grande." },
-        { status: 413 },
+        { error: error.code, message: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } },
       );
     }
     return NextResponse.json(
@@ -87,7 +52,7 @@ export async function POST(request: Request) {
   }
 
   const { rateLimiter, adminAuth, adminCredentials, adminPasswordHasher } = getContainer();
-  const perIpKey = `admin-login:ip:${getClientIp(request)}`;
+  const perIpKey = `admin-login:ip:${trustedClientIp(request) ?? "unknown"}`;
   const globalKey = "admin-login:global";
   const [perIpLimit, globalLimit] = await Promise.all([
     rateLimiter.consume({

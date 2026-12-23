@@ -18,4 +18,8 @@ export interface RateLimitResult {
 export interface RateLimiterPort {
   consume(request: RateLimitRequest): Promise<RateLimitResult>;
   reset(key: string): Promise<void>;
+  verifiedPinGrant(scope: string, pin: string, pinHash: string): Promise<{
+    valid: boolean;
+    grant(): Promise<void>;
+  }>;
 }

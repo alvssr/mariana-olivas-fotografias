@@ -37,6 +37,9 @@ export async function authorizeProposalClient(
   }
 
   const clientRateKey = `proposal-pin:${proposal.id}:${clientKey}`;
+  const grant = await rateLimiter.verifiedPinGrant(clientRateKey, pin, proposal.pinHash);
+  if (grant.valid) return proposal;
+
   const globalRateKey = `proposal-pin:${proposal.id}:global`;
   const [clientLimit, globalLimit] = await Promise.all([
     rateLimiter.consume({ key: clientRateKey, limit: PIN_RATE_LIMIT, windowSeconds: PIN_RATE_WINDOW_SECONDS }),
@@ -56,5 +59,6 @@ export async function authorizeProposalClient(
     throw new AccessDeniedError("PIN da proposta inválido.");
   }
   await rateLimiter.reset(clientRateKey);
+  await grant.grant();
   return proposal;
 }

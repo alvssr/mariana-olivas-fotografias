@@ -66,9 +66,12 @@ describe.runIf(Boolean(connectionString))("troca de senha administrativa em Post
         body: JSON.stringify({ currentPassword, newPassword, confirmNewPassword: newPassword }),
       },
     ));
-    const before = await credentials.get();
+    await client.query("DELETE FROM admin_credentials WHERE id = 'studio'");
     const session = await signIn(password);
+    expect(session.status).toBe(200);
     const token = session.cookies.get("mo_admin_session")!.value;
+    expect(await auth.isAuthorized(`Bearer ${token}`)).toBe(true);
+    const before = await credentials.get();
     const other = await auth.issueSession(email, 300, before.version);
     expect((await rotate(password)).status).toBe(401);
     expect((await rotate("wrong", token)).status).toBe(403);

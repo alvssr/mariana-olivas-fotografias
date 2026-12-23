@@ -77,13 +77,17 @@ describe("checkout unificado", () => {
     expect(harness.payments.charges).toHaveLength(0);
     expect(harness.repositories.orders.all()).toHaveLength(0);
 
-    const receipt = await checkout.execute({
+    const confirmed = {
       ...details, card: { ...details.card, installmentTotalCents: 2075 },
-    }, testClientIp);
+    };
+    const receipt = await checkout.execute(confirmed, testClientIp);
     expect(quoteInstallmentTotal).toHaveBeenCalledWith(2002, 2);
     expect(receipt.installmentFeeCents).toBe(73);
     expect(harness.payments.charges[0]?.amountCents).toBe(2075);
     expect(harness.repositories.transactions.all()[0]?.amount.toCents()).toBe(2075);
+    quoteInstallmentTotal.mockRejectedValue(new Error("unavailable"));
+    await expect(checkout.execute(confirmed, testClientIp)).resolves.toMatchObject({ duplicate: true });
+    expect(quoteInstallmentTotal).toHaveBeenCalledTimes(2);
   });
   it.each([
     ["clientName", undefined],

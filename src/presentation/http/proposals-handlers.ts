@@ -8,19 +8,13 @@ import {
   route,
 } from "./http-utils";
 import { json, readJson } from "./responses";
-import { cardCheckoutIp } from "./card-checkout-request";
+import { cardCheckoutIp, trustedClientIp } from "./card-checkout-request";
 import { AccessDeniedError } from "@/domain/errors/domain-error";
 
 const PROPOSAL_ID_FIELD = "proposalId";
 
-function clientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwarded) return forwarded;
-  return request.headers.get("x-real-ip")?.trim() || "http";
-}
-
-function withClientKey<T extends object>(deps: T, request: Request): T & { clientKey: string } {
-  return { ...deps, clientKey: clientIp(request) };
+function withClientKey<T extends object>(deps: T, request: Request): T & { clientKey?: string } {
+  return { ...deps, clientKey: trustedClientIp(request) };
 }
 
 /** Cria uma proposta comercial vinculada a um orçamento (admin, HTTP 201). */

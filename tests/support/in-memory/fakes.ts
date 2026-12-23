@@ -42,6 +42,7 @@ interface RateWindow {
 
 export class FakeRateLimiter implements RateLimiterPort {
   private windows = new Map<string, RateWindow>();
+  private grants = new Map<string, number>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -83,6 +84,17 @@ export class FakeRateLimiter implements RateLimiterPort {
 
   async reset(key: string): Promise<void> {
     this.windows.delete(key);
+  }
+
+  async verifiedPinGrant(scope: string, pin: string, pinHash: string) {
+    const key = JSON.stringify([scope, pinHash, pin]);
+    const valid = () => (this.grants.get(key) ?? -Infinity) > this.now().getTime();
+    return {
+      valid: valid(),
+      grant: async () => {
+        if (!valid()) this.grants.set(key, this.now().getTime() + 300_000);
+      },
+    };
   }
 }
 

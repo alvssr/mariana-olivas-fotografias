@@ -194,15 +194,17 @@ it("omite álbum público expirado da vitrine e bloqueia prévias e compra", asy
   expect(h.payments.charges).toHaveLength(0);
 });
 
-it("limita PIN mesmo alternando rotas e clientKey", async () => {
+it("limits PIN guesses across routes even with different untrusted client keys", async () => {
   const h = getHarness();
   h.repositories.galleries.seedGallery(aDeliveredGallery());
   expect((await unlock(post(galleryCredentials))).status).toBe(200);
   for (let i = 0; i < 5; i++) {
-    expect((await unlock(post({ ...galleryCredentials, pin: "000000", clientKey: String(i) }))).status).toBe(403);
+    expect((await unlock(post({ ...galleryCredentials, pin: "000000", clientKey: String(i) }, {
+      "x-forwarded-for": `198.51.100.${i + 1}`,
+    }))).status).toBe(403);
   }
   const verify = vi.spyOn(h.hasher, "verify");
-  const result = await download(post({ ...galleryCredentials, photoId: "photo-1" }));
+  const result = await download(post({ ...galleryCredentials, pin: "000001", photoId: "photo-1" }));
   expect(result.status).toBe(429);
   expect(verify).not.toHaveBeenCalled();
   expect(result.headers.get("Retry-After")).toBeTruthy();
@@ -215,16 +217,18 @@ it("exige pedido pago e vinculado antes de assinar o original", async () => {
   h.repositories.galleries.seedPhotos(aPhoto({ paid: true, orderId: "order-1" }));
   h.repositories.orders.seed(anOrder(), aPaidOrder({ id: "another" }));
   const input = { ...galleryCredentials, photoId: "photo-1" };
+  const consume = vi.spyOn(h.rateLimiter, "consume");
+  const verify = vi.spyOn(h.hasher, "verify");
   expect((await download(post(input))).status).toBe(403);
   expect((await download(post({ ...input, orderId: "another" }))).status).toBe(403);
   expect(h.storage.downloads).toHaveLength(0);
   h.repositories.orders.seed(aPaidOrder());
-  const consume = vi.spyOn(h.rateLimiter, "consume");
-  const verify = vi.spyOn(h.hasher, "verify");
-  expect((await download(post(input))).status).toBe(200);
   expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: "gallery-pin:gallery-1:http" }));
   expect(verify).toHaveBeenCalledExactlyOnceWith(galleryCredentials.pin, "argon2id$123456");
   expect(consume.mock.invocationCallOrder[0]).toBeLessThan(verify.mock.invocationCallOrder[0]!);
+  expect((await download(post(input))).status).toBe(200);
+  expect((await download(post({ ...input, orderId: "another" }))).status).toBe(403);
+  expect(verify).toHaveBeenCalledTimes(1);
 });
 
 it("bloqueia a consulta de detalhes antes de executar o hash do PIN", async () => {

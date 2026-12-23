@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type Redis from "ioredis";
 import type {
   RateLimitRequest,
@@ -20,7 +21,7 @@ return { current, ttl }
 `;
 
 export class RedisRateLimiter implements RateLimiterPort {
-  constructor(private readonly client: Redis) {}
+  constructor(private readonly client: Redis, private readonly secret: string) {}
 
   async consume(request: RateLimitRequest): Promise<RateLimitResult> {
     const windowMs = Math.max(1, Math.ceil(request.windowSeconds * 1000));
@@ -44,5 +45,17 @@ export class RedisRateLimiter implements RateLimiterPort {
 
   async reset(key: string): Promise<void> {
     await this.client.del(key);
+  }
+
+  async verifiedPinGrant(scope: string, pin: string, pinHash: string) {
+    // A shared secret keeps the same proof stable across workers without putting PINs in Redis.
+    const digest = createHmac("sha256", this.secret)
+      .update(JSON.stringify(["verified-pin-grant", scope, pinHash, pin]))
+      .digest("hex");
+    const key = `verified-pin-grant:${digest}`;
+    return {
+      valid: (await this.client.exists(key)) === 1,
+      grant: async () => { await this.client.set(key, "1", "EX", 300, "NX"); },
+    };
   }
 }

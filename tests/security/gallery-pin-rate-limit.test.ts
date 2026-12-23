@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AccessDeniedError } from "@/domain/errors/domain-error";
 import { RateLimitExceededError } from "@/application/errors/application-error";
 import { UnlockGalleryByPinUseCase } from "@/application/use-cases/galleries/unlock-gallery-by-pin.use-case";
@@ -12,11 +12,26 @@ function setup() {
     hasher: harness.hasher,
     rateLimiter: harness.rateLimiter,
     logger: harness.logger,
+    now: harness.now,
   });
   return { harness, useCase };
 }
 
 describe("Segurança — rate limiting / força bruta no PIN", () => {
+  it("reuses a verified PIN only within the grant window", async () => {
+    const { harness, useCase } = setup();
+    const verify = vi.spyOn(harness.hasher, "verify");
+    const input = { galleryId: "gallery-1", pin: "123456", clientKey: "198.51.100.10" };
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      await expect(useCase.execute(input)).resolves.toMatchObject({ unlocked: true });
+    }
+    expect(verify).toHaveBeenCalledTimes(1);
+    await expect(useCase.execute({ ...input, pin: "999999" })).rejects.toBeInstanceOf(AccessDeniedError);
+    harness.clock.date = new Date(harness.now().getTime() + 300_000);
+    await expect(useCase.execute(input)).resolves.toMatchObject({ unlocked: true });
+    expect(verify).toHaveBeenCalledTimes(3);
+  });
+
   it("bloqueia após 5 tentativas erradas, mesmo com PIN correto", async () => {
     const { useCase } = setup();
 

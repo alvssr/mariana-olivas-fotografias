@@ -5,6 +5,7 @@ import { JwtAdminAuthorization } from "@/infrastructure/security/jwt-admin-autho
 import { createHarness, InMemoryAdminSessionRepository, PROPOSAL_PIN, type Harness } from "../../support/in-memory";
 
 vi.mock("@/infrastructure/composition/container", () => ({ getContainer: vi.fn() }));
+vi.mock("@/infrastructure/config/env", () => ({ getEnv: () => ({ APP_URL: "https://studio.test" }) }));
 vi.mock("next/server", () => ({
   connection: vi.fn(async () => undefined),
 }));

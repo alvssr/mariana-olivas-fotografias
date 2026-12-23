@@ -509,11 +509,30 @@ describe("ProcessPhotoDerivativesUseCase", () => {
 
     expect(output.processed).toBe(1);
     expect(output.skipped).toBe(0);
-    const outputKey = "galleries/gallery-1/previews/photo-1.jpg";
+    const outputKey = harness.watermark.calls[0]?.outputKey;
+    expect(outputKey).toMatch(/^galleries\/gallery-1\/previews\/photo-1-.+\.jpg$/);
     expect(harness.watermark.calls).toEqual([{ sourceKey: photo.originalKey, outputKey }]);
     expect(harness.repositories.galleries.allPhotos()[0]).toMatchObject({
       originalKey: photo.originalKey, previewKey: outputKey,
     });
+  });
+
+  it("queues the generated preview if the photo is deleted during watermarking", async () => {
+    const h = createHarness();
+    const galleries = h.repositories.galleries;
+    galleries.seedGallery(aGallery());
+    galleries.seedPhotos(aPhoto({ previewKey: undefined }));
+    const useCase = new ProcessPhotoDerivativesUseCase({
+      ...h,
+      watermark: { async applyWatermark(input) {
+        await galleries.deletePhotos("gallery-1", ["photo-1"]);
+        return h.watermark.applyWatermark(input);
+      } },
+    });
+
+    await expect(useCase.execute({ galleryId: "gallery-1" })).resolves.toMatchObject({ processed: 0, skipped: 1 });
+    expect(galleries.allPhotos()).toHaveLength(0);
+    expect(await galleries.listPendingMediaCleanup("gallery-1")).toContain(h.watermark.calls[0]?.outputKey);
   });
 
   it("ignora fotos que já têm prévia", async () => {

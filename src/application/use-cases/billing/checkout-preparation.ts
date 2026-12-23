@@ -21,9 +21,13 @@ export async function prepareCheckout<T extends CheckoutResult>(
   options: CheckoutOptions<T>,
   idempotency: CheckoutIdempotency<T>,
   signature: string,
-): Promise<CheckoutPreparation<T>> {
+  ready = false,
+): Promise<CheckoutPreparation<T> | (() => Promise<void>)> {
   const stored = await idempotency.read(tx);
-  if (!stored) return startNewCheckout(tx, options, idempotency, signature);
+  if (!stored) {
+    if (!ready && options.beforeNewCheckout) return options.beforeNewCheckout(tx);
+    return startNewCheckout(tx, options, idempotency, signature);
+  }
 
   await options.beforeRetry?.(tx);
   if (!isCheckoutRecord(stored)) {

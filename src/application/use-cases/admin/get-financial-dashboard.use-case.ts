@@ -56,7 +56,7 @@ export class GetFinancialDashboardUseCase {
         filename: statementCsvFilename(),
         csv: buildStatementCsv(rows),
         truncated,
-        limitReached: truncated,
+        limitReached: fetchedRows.length >= CSV_EXPORT_LIMIT,
         limit: CSV_EXPORT_LIMIT,
       });
     }

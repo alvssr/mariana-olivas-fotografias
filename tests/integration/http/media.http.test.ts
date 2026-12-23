@@ -104,3 +104,13 @@ it("mantém bloqueados prefixos privados e path traversal mesmo com admin", asyn
     .toBe(404);
   expect((await mediaRequest(["portfolio", "..", "secret.jpg"], headers)).status).toBe(404);
 });
+
+it("checks cross-prefix references on every request", async () => {
+  const { portfolio } = getHarness().repositories;
+  const key = "site/uploads/reused.jpg";
+  const item = { id: "reused", imageUrl: `/api/media/${key}` };
+  portfolio.seed(aPortfolioItem(item));
+  expect((await mediaRequest(key)).status).toBe(307);
+  portfolio.seed(aPortfolioItem({ ...item, published: false }));
+  expect((await mediaRequest(key)).status).toBe(404);
+});

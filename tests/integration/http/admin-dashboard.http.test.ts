@@ -13,6 +13,7 @@ import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
 import { Money } from "@/domain/value-objects/money";
 import { aTransaction, aPaidOrder, aDeliveredGallery, aPhoto } from "../../support/in-memory";
+import { CSV_EXPORT_LIMIT } from "@/application/use-cases/admin/financial-dashboard-helpers";
 
 const getHarness = setupHttpHarness();
 
@@ -71,6 +72,22 @@ it("filtra extrato do dashboard e exporta CSV filtrado", async () => {
     status: TransactionStatus.PAID,
     disputed: true,
   });
+});
+
+it.each([0, 1])("distinguishes the export limit from truncation with %i extra rows", async (extra) => {
+  const { transactions } = getHarness().repositories;
+  const order = aPaidOrder();
+  const transaction = aTransaction();
+  vi.spyOn(transactions, "listStatement").mockResolvedValue(Array.from(
+    { length: CSV_EXPORT_LIMIT + extra },
+    () => ({ transaction, origin: order.type, orderStatus: order.status, disputedAt: null }),
+  ));
+  const response = await dashboard(new Request("https://studio.test/api/admin/dashboard?format=csv", {
+    headers: await adminHeaders(),
+  }));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("X-Export-Limit-Reached")).toBe("true");
+  expect(response.headers.get("X-Export-Truncated")).toBe(String(extra > 0));
 });
 
 it("reserva os detalhes ao admin e valida o vínculo entre pedido e cobrança", async () => {

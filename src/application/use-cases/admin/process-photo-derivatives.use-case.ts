@@ -6,7 +6,7 @@ import {
 } from "@/application/dtos/admin";
 import { InvalidUploadError, NotFoundError } from "@/application/errors/application-error";
 import { MAX_PHOTOS_PER_UPLOAD_BATCH } from "@/application/shared/photo-upload-limits";
-import type { GalleryPhoto } from "@/domain/entities/gallery-photo";
+import { generateId } from "@/application/shared/id";
 import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { LoggerPort } from "@/application/ports/logger.port";
@@ -36,20 +36,19 @@ export class ProcessPhotoDerivativesUseCase {
 
     for (let start = 0; start < photos.length; start += DERIVATIVE_BATCH_SIZE) {
       const batch = photos.slice(start, start + DERIVATIVE_BATCH_SIZE);
-      const updated: GalleryPhoto[] = [];
+      const previews: { id: string; originalKey: string; previewKey: string }[] = [];
       for (const photo of batch) {
         if (photo.mediaType === GalleryMediaType.VIDEO || photo.previewKey) {
           skipped += 1;
           continue;
         }
         try {
-          const outputKey = `galleries/${gallery.id}/previews/${photo.id}.jpg`;
+          const outputKey = `galleries/${gallery.id}/previews/${photo.id}-${generateId()}.jpg`;
           await this.deps.watermark.applyWatermark({
             sourceKey: photo.originalKey,
             outputKey,
           });
-          photo.attachPreview(outputKey);
-          updated.push(photo);
+          previews.push({ id: photo.id, originalKey: photo.originalKey, previewKey: outputKey });
         } catch (error) {
           failed.push({
             photoId: photo.id,
@@ -59,9 +58,12 @@ export class ProcessPhotoDerivativesUseCase {
           });
         }
       }
-      if (updated.length > 0) {
-        await this.deps.unitOfWork.run(({ galleries }) => galleries.savePhotos(updated));
-        processed += updated.length;
+      if (previews.length > 0) {
+        const saved = await this.deps.unitOfWork.run(({ galleries }) =>
+          galleries.savePhotoPreviews(gallery.id, previews, this.deps.now?.() ?? new Date()),
+        );
+        processed += saved;
+        skipped += previews.length - saved;
       }
     }
 

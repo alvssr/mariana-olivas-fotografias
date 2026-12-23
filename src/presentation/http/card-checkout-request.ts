@@ -6,7 +6,14 @@ import { getEnv } from "@/infrastructure/config/env";
 import { HttpError } from "./http-error";
 import { bodyField } from "./http-utils";
 
-/** Per-IP limit for public writes without requiring the card-only trusted header. */
+/** Only trust a single address from the header overwritten by the HTTPS proxy. */
+export function trustedClientIp(request: Request): string | undefined {
+  const { ASAAS_TRUSTED_CLIENT_IP_HEADER: header, APP_URL } = getEnv();
+  const ip = header && new URL(APP_URL).protocol === "https:" ? request.headers.get(header)?.trim() : undefined;
+  return ip && isIP(ip) ? ip : undefined;
+}
+
+/** Per-IP limit for public writes, with a shared bucket when no proxy IP is available. */
 export async function enforcePublicWriteRateLimit(
   request: Request,
   deps: { rateLimiter: RateLimiterPort },
@@ -14,9 +21,7 @@ export async function enforcePublicWriteRateLimit(
   limit = 10,
   windowSeconds = 600,
 ): Promise<void> {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  const ip = [forwarded, realIp].find((value): value is string => !!value && isIP(value) > 0) ?? "unknown";
+  const ip = trustedClientIp(request) ?? "unknown";
   const result = await deps.rateLimiter.consume({
     key: `${scope}:${await fingerprint([ip])}`,
     limit,
@@ -32,12 +37,12 @@ export async function cardCheckoutIp(request: Request, body: unknown, deps: { ra
     return;
   }
 
-  const { ASAAS_TRUSTED_CLIENT_IP_HEADER: header, APP_URL } = getEnv();
+  const { APP_URL } = getEnv();
   const origin = request.headers.get("origin");
   const appUrl = new URL(APP_URL);
-  const ip = header && request.headers.get(header);
-  if (appUrl.protocol !== "https:" || (origin && origin !== appUrl.origin) ||
-      request.headers.get("sec-fetch-site") === "cross-site" || !ip || !isIP(ip)) {
+  const ip = trustedClientIp(request);
+  if ((origin && origin !== appUrl.origin) ||
+      request.headers.get("sec-fetch-site") === "cross-site" || !ip) {
     throw new HttpError(422, "CARD_UNAVAILABLE", "Cartão indisponível neste acesso. Escolha Pix ou boleto.");
   }
   const limit = await deps.rateLimiter.consume({

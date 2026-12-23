@@ -267,6 +267,31 @@ export class DrizzleGalleryRepository implements GalleryRepository {
       });
   }
 
+  async savePhotoPreviews(
+    galleryId: string,
+    previews: readonly { id: string; originalKey: string; previewKey: string }[],
+    now: Date,
+  ): Promise<number> {
+    const gallery = await this.findById(galleryId, "for-purchase");
+    const active = gallery && !gallery.isExpired(now);
+    let saved = 0;
+    const orphaned = [];
+    // Lock photo rows in the same order across concurrent batches.
+    for (const { id, originalKey, previewKey } of [...previews].sort((a, b) => a.id.localeCompare(b.id))) {
+      const rows = active && await this.db.update(galleryPhotos).set({ previewKey }).where(and(
+        eq(galleryPhotos.galleryId, galleryId),
+        eq(galleryPhotos.id, id),
+        eq(galleryPhotos.originalKey, originalKey),
+        eq(galleryPhotos.mediaType, GalleryMediaType.PHOTO),
+        isNull(galleryPhotos.previewKey),
+      )).returning({ id: galleryPhotos.id });
+      if (rows && rows.length) saved += 1;
+      else orphaned.push({ galleryId, objectKey: previewKey });
+    }
+    if (orphaned.length) await this.db.insert(galleryMediaCleanup).values(orphaned).onConflictDoNothing();
+    return saved;
+  }
+
   deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<GalleryDeletionResult> {
     return this.deleteMedia(galleryId, photoIds);
   }

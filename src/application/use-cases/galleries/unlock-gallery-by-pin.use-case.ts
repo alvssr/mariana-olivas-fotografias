@@ -50,6 +50,16 @@ export class UnlockGalleryByPinUseCase {
     }
 
     const clientRateKey = `gallery-pin:${input.galleryId}:${input.clientKey}`;
+    if (!gallery.isPrivate || !gallery.pinHash) {
+      throw new AccessDeniedError("Galeria não exige PIN.");
+    }
+    const grant = await this.deps.rateLimiter.verifiedPinGrant(clientRateKey, input.pin, gallery.pinHash);
+    if (grant.valid) {
+      return unlockGalleryOutputSchema.parse({
+        galleryId: gallery.id, unlocked: true, remainingAttempts: PIN_RATE_LIMIT,
+      });
+    }
+
     const globalRateKey = `gallery-pin:${input.galleryId}:global`;
     const [limit, globalLimit] = await Promise.all([
       this.deps.rateLimiter.consume({
@@ -81,10 +91,6 @@ export class UnlockGalleryByPinUseCase {
       throw new RateLimitExceededError(retryAfterSeconds);
     }
 
-    if (!gallery.isPrivate || !gallery.pinHash) {
-      throw new AccessDeniedError("Galeria não exige PIN.");
-    }
-
     const valid = await this.deps.hasher.verify(input.pin, gallery.pinHash);
     if (!valid) {
       this.deps.logger.warn(
@@ -96,6 +102,7 @@ export class UnlockGalleryByPinUseCase {
     }
 
     await this.deps.rateLimiter.reset(clientRateKey);
+    await grant.grant();
 
     return unlockGalleryOutputSchema.parse({
       galleryId: gallery.id,

@@ -156,7 +156,7 @@ export function createContainer(env: Env): AppContainer {
         redis.on("error", (error: Error) => {
           logger.error("redis.connection.error", { errorName: error.name });
         });
-        rateLimiter = new RedisRateLimiter(redis);
+        rateLimiter = new RedisRateLimiter(redis, env.JWT_SECRET);
       }
       return rateLimiter;
     },

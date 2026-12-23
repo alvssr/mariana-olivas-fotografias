@@ -9,11 +9,18 @@ export class DrizzleAdminCredentialsRepository implements AdminCredentialsReposi
   constructor(private readonly db: Database, private readonly bootstrapHash?: string) {}
 
   async get(): Promise<AdminCredentials> {
-    const [row] = await this.db.select({
+    const select = () => this.db.select({
       passwordHash: adminCredentials.passwordHash,
       version: adminCredentials.version,
     }).from(adminCredentials).where(eq(adminCredentials.id, ADMIN_CREDENTIALS_ID));
-    if (!row) return { passwordHash: this.bootstrapHash ?? null, version: 0 };
+    let [row] = await select();
+    if (!row && this.bootstrapHash) {
+      await this.db.insert(adminCredentials)
+        .values({ id: ADMIN_CREDENTIALS_ID, passwordHash: this.bootstrapHash })
+        .onConflictDoNothing({ target: adminCredentials.id });
+      [row] = await select();
+    }
+    if (!row) return { passwordHash: null, version: 0 };
     return { passwordHash: row.passwordHash ?? this.bootstrapHash ?? null, version: row.version };
   }
 

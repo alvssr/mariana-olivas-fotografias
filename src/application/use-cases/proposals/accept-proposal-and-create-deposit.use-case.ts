@@ -59,12 +59,6 @@ export class AcceptProposalAndCreateDepositUseCase {
     const customerEmail = input.customerEmail ? Email.create(input.customerEmail) : undefined;
     const quoteInstallments = new QuoteInstallmentUseCase(this.deps);
     let installmentQuote: InstallmentQuote | undefined;
-    if (input.card && input.card.installments > 1) {
-      const proposal = await this.deps.unitOfWork.run((tx) => tx.proposals.findById(input.proposalId));
-      if (proposal?.depositAmount.isPositive()) {
-        installmentQuote = await quoteInstallments.quote(proposal.depositAmount, input.card);
-      }
-    }
     const result = await runCheckout<AcceptProposalOutput>({
       ...this.deps,
       scope: SCOPE,
@@ -77,6 +71,14 @@ export class AcceptProposalAndCreateDepositUseCase {
       exclusiveResource: input.proposalId,
       parseOutput: (value) => acceptProposalOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
+      beforeNewCheckout: input.card && input.card.installments > 1 ? async (tx) => {
+        const proposal = await authorizeProposalClient(await tx.proposals.findById(input.proposalId), pin, this.deps);
+        proposal.assertCanAccept(this.deps.now?.() ?? new Date());
+        if (!proposal.depositAmount.isPositive()) {
+          throw new BusinessRuleError("Proposta sem sinal não gera cobrança de depósito.");
+        }
+        return async () => { installmentQuote = await quoteInstallments.quote(proposal.depositAmount, input.card); };
+      } : undefined,
       beforeRetry: async (tx) => {
         await authorizeProposalClient(await tx.proposals.findById(input.proposalId), pin, this.deps);
       },

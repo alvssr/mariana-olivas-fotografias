@@ -43,9 +43,16 @@ export async function runCheckout<T extends CheckoutResult>(
     resource,
   );
 
-  const prepared = await idempotency.runLocked((tx) =>
+  let prepared = await idempotency.runLocked((tx) =>
     prepareCheckout(tx, options, idempotency, signature),
   );
+  if (typeof prepared === "function") {
+    await prepared();
+    prepared = await idempotency.runLocked((tx) =>
+      prepareCheckout(tx, options, idempotency, signature, true),
+    );
+    if (typeof prepared === "function") throw new CheckoutPendingError();
+  }
   if (prepared.kind === "complete") return prepared.output;
 
   const { intent, create } = prepared;

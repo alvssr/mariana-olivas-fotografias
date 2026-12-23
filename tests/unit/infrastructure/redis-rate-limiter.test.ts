@@ -7,13 +7,35 @@ const request = { key: "gallery-pin:gallery-1:http", limit: 2, windowSeconds: 2 
 function setup() {
   const evaluate = vi.fn<(script: string, keys: number, key: string, windowMs: string) => Promise<[number, number]>>();
   const del = vi.fn<(key: string) => Promise<number>>();
-  const limiter = new RedisRateLimiter({ eval: evaluate, del } as unknown as Redis);
+  const limiter = new RedisRateLimiter({ eval: evaluate, del } as unknown as Redis, "test-secret");
   return { evaluate, del, limiter };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("RedisRateLimiter", () => {
+  it("shares a 300-second PIN grant between instances without refreshing it on reads", async () => {
+    const keys = new Set<string>();
+    const exists = vi.fn(async (key: string) => Number(keys.has(key)));
+    const set = vi.fn(async (key: string) => { keys.add(key); });
+    const redis = { exists, set } as unknown as Redis;
+    const first = new RedisRateLimiter(redis, "test-secret");
+    const second = new RedisRateLimiter(redis, "test-secret");
+    const scope = request.key;
+
+    const proof = await first.verifiedPinGrant(scope, "123456", "hash-v1");
+    expect(proof.valid).toBe(false);
+    expect(set).not.toHaveBeenCalled();
+    await proof.grant();
+    expect((await second.verifiedPinGrant(scope, "123456", "hash-v1")).valid).toBe(true);
+    expect((await second.verifiedPinGrant(scope, "999999", "hash-v1")).valid).toBe(false);
+    expect((await second.verifiedPinGrant(scope, "123456", "hash-v2")).valid).toBe(false);
+    expect((await second.verifiedPinGrant(`${scope}-other`, "123456", "hash-v1")).valid).toBe(false);
+    expect(set).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^verified-pin-grant:[0-9a-f]{64}$/), "1", "EX", 300, "NX",
+    );
+  });
+
   it("envia um script atômico que incrementa a chave e define a expiração no primeiro acesso", async () => {
     const { evaluate, limiter } = setup();
     evaluate.mockResolvedValueOnce([1, 2_000]);

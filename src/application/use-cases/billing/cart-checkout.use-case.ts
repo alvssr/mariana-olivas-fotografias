@@ -30,10 +30,11 @@ import { fingerprint } from "./checkout-fingerprint";
 import { canDeliverOrder, findOrderByDeliveryLink, issueOrderDeliveryLink } from "./order-delivery-link";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { readCheckoutPayment, runCheckout } from "./run-checkout";
-import { QuoteInstallmentUseCase } from "./quote-installment.use-case";
+import { QuoteInstallmentUseCase, type InstallmentQuote } from "./quote-installment.use-case";
 
 const SCOPE = "album-cart";
 type Deps = FinalizeSelectionCheckoutDeps & UnlockGalleryByPinDeps & {
+  clientKey?: string;
   sendOrderRecoveryMail?: SendOrderRecoveryMail;
 };
 
@@ -56,7 +57,7 @@ export class CartCheckoutUseCase {
     for (const group of requiredGroups) {
       if (group.kind === "PRIVATE_EXTRA") {
         await new UnlockGalleryByPinUseCase(this.deps).execute({
-          galleryId: group.albumId, pin: group.pin, clientKey: "http",
+          galleryId: group.albumId, pin: group.pin, clientKey: this.deps.clientKey ?? "http",
         });
       }
     }
@@ -65,9 +66,7 @@ export class CartCheckoutUseCase {
     const expectedBase = requiredGroups.reduce(
       (sum, group) => sum.add(Money.fromCents(group.expectedPrice.totalCents)), Money.zero(),
     );
-    const installmentQuote = expectedBase.isPositive()
-      ? await quoteInstallments.quote(expectedBase, input.card)
-      : undefined;
+    let installmentQuote: InstallmentQuote | undefined;
     const loadPurchasableAlbum = async (tx: UnitOfWorkContext, group: (typeof input.groups)[number]) => {
       const gallery = await tx.galleries.findById(group.albumId, "for-purchase");
       if (!gallery || gallery.isPrivate !== (group.kind === "PRIVATE_EXTRA") ||
@@ -89,6 +88,9 @@ export class CartCheckoutUseCase {
       parseOutput: (value) => cartCheckoutOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       replayLegacy: async () => { throw new IdempotencyConflictError(); },
+      beforeNewCheckout: input.card && input.card.installments > 1 && expectedBase.isPositive()
+        ? async () => async () => { installmentQuote = await quoteInstallments.quote(expectedBase, input.card); }
+        : undefined,
       prepare: async (tx) => {
         const orderId = idFactory("order");
         const items: OrderItem[] = [];

@@ -7,9 +7,12 @@ import { MAX_PORTFOLIO_IMAGES } from "@/domain/entities/portfolio-item";
 import {
   contentImageUrlSchema,
   idSchema,
+  MAX_CONTENT_IMAGE_URL_LENGTH,
 } from "./common";
 
 export const sortOrderSchema = z.coerce.number().int().min(0).max(100_000);
+// Six bytes per escaped code unit, including the optional duplicate cover; allow room for metadata.
+export const PORTFOLIO_ITEM_JSON_MAX_BYTES = (MAX_PORTFOLIO_IMAGES + 1) * MAX_CONTENT_IMAGE_URL_LENGTH * 6 + 16 * 1024;
 const ratingSchema = z.number().int().min(1).max(5).nullable();
 
 const collectionIdFieldSchema = z

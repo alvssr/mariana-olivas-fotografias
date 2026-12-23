@@ -1,4 +1,5 @@
 import * as cases from "@/application/use-cases";
+import { PORTFOLIO_ITEM_JSON_MAX_BYTES } from "@/application/dtos/content";
 import {
   bodyWithPathId,
   command,
@@ -32,16 +33,16 @@ export const adminPortfolio = route(
 );
 
 /** Cria item de portfólio (admin, HTTP 201). */
-export const createPortfolioItem = command(
-  cases.CreatePortfolioItemUseCase,
-  true,
-  201,
-);
+export const createPortfolioItem = route(async (deps, request) =>
+  json(await new cases.CreatePortfolioItemUseCase(deps).execute(
+    await readJson(request, PORTFOLIO_ITEM_JSON_MAX_BYTES),
+  ), 201),
+true);
 
 /** Atualiza item de portfólio pelo id na URL (admin). */
 export const updatePortfolioItem = route(async (deps, request) => {
   const itemId = lastPathSegment(request);
-  const body = await readJson(request);
+  const body = await readJson(request, PORTFOLIO_ITEM_JSON_MAX_BYTES);
   return json(
     await new cases.UpdatePortfolioItemUseCase(deps).execute(
       bodyWithPathId(body, ITEM_ID_FIELD, itemId),

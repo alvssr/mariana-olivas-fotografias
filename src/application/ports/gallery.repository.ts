@@ -48,6 +48,11 @@ export interface GalleryRepository {
   ): Promise<PhotoCursorPage>;
   save(gallery: Gallery): Promise<void>;
   savePhotos(photos: readonly GalleryPhoto[], uploadExpiresAt?: Date): Promise<void>;
+  savePhotoPreviews(
+    galleryId: string,
+    previews: readonly { id: string; originalKey: string; previewKey: string }[],
+    now: Date,
+  ): Promise<number>;
   // Both operations enqueue object keys in the same transaction as the deletion.
   deletePhotos(galleryId: string, photoIds: readonly string[]): Promise<GalleryDeletionResult>;
   archiveGallery(galleryId: string, options: GalleryArchiveOptions): Promise<GalleryArchiveResult>;

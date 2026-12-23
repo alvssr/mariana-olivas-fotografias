@@ -125,6 +125,12 @@ describe("login administrativo", () => {
     }
   });
 
+  it("bounds the login body before authenticating", async () => {
+    const response = await login(adminEmail, "a".repeat(8 * 1024));
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({ error: "PAYLOAD_TOO_LARGE" });
+  });
+
   it("mantém o login desativado se apenas a configuração legada estiver presente", async () => {
     vi.mocked(getEnv).mockReturnValue({
       ...getEnv(), ADMIN_PASSWORD_HASH: undefined, ADMIN_PASSWORD: password,

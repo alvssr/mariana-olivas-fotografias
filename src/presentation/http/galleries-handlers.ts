@@ -17,17 +17,12 @@ import { json, readJson } from "./responses";
 import {
   cardCheckoutIp,
   enforcePublicWriteRateLimit,
+  trustedClientIp,
 } from "./card-checkout-request";
 
 const GALLERY_ID_FIELD = "galleryId";
 const GALLERY_ID_SEGMENT_FROM_END = 2;
 const STATUS_FIELD = "status";
-
-function clientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwarded) return forwarded;
-  return request.headers.get("x-real-ip")?.trim() || "http";
-}
 
 /** Compra pública de fotos de álbuns de eventos. */
 export const purchase = route(async (deps, request) => {
@@ -40,7 +35,7 @@ export const purchase = route(async (deps, request) => {
 export const cartCheckout = route(async (deps, request) => {
   const body = await readJson(request, 512 * 1024);
   // shortcut: post-response delivery has no durable retry; use an outbox if delivery must survive shutdown.
-  return json(await new CartCheckoutUseCase(deps).execute(
+  return json(await new CartCheckoutUseCase({ ...deps, clientKey: trustedClientIp(request) }).execute(
     body, await cardCheckoutIp(request, body, deps), (send) => after(send),
   ));
 });
@@ -138,7 +133,7 @@ export const galleryDetails = route(async (deps, request) => {
         limit,
         pin: galleryPin(request),
       },
-      clientIp(request),
+      trustedClientIp(request),
     ),
   );
 });
@@ -152,7 +147,7 @@ function verifyPin(deps: AppContainer, request: Request, body: unknown) {
   const credentials = unlockGalleryInputSchema.omit({ clientKey: true }).parse(body);
   return new cases.UnlockGalleryByPinUseCase(deps).execute({
     ...credentials,
-    clientKey: clientIp(request),
+    clientKey: trustedClientIp(request) ?? "http",
   });
 }
 
@@ -174,7 +169,7 @@ export const download = route(async (deps, request) =>
   json(
     await new cases.RequestOriginalDownloadUseCase(deps).execute(
       await readJson(request),
-      clientIp(request),
+      trustedClientIp(request),
     ),
   ),
 );
