@@ -408,6 +408,26 @@ it("ignora evento fora do escopo com 200 e rejeita payload suportado inválido c
   expect(h.repositories.webhookEvents.all()).toHaveLength(0);
 });
 
+it("responde 200 para cobranças externas e mantém retentativa para pedidos próprios sem conciliação", async () => {
+  const h = getHarness();
+  const deliver = (reference?: string) => webhook(post({
+    id: `evt-${reference ?? "sem-referencia"}`,
+    event: "PAYMENT_RECEIVED",
+    payment: { id: "pay_unknown", value: 25, externalReference: reference },
+  }, asaasWebhookHeaders));
+
+  for (const reference of [undefined, "cobranca-de-outra-integracao"]) {
+    const response = await deliver(reference);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ignored: true });
+  }
+  const missingOrder = await deliver("order_a4877ad8-64b9-4ef7-853d-38c961a91e24");
+  expect(missingOrder.status).toBe(409);
+  expect(await missingOrder.json()).toMatchObject({ error: "PAYMENT_RECONCILIATION_REQUIRED" });
+  expect(h.repositories.transactions.all()).toHaveLength(0);
+  expect(h.repositories.webhookEvents.all()).toHaveLength(0);
+});
+
 it("restaura a entrega só após a liquidação do ciclo de disputa atual e revoga após estorno", async () => {
   const h = getHarness();
   h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));

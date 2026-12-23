@@ -8,6 +8,7 @@ import {
   NotFoundError,
   PaymentAmountMismatchError,
   PaymentReconciliationRequiredError,
+  UnrelatedWebhookPaymentError,
 } from "@/application/errors/application-error";
 import type { LoggerPort } from "@/application/ports/logger.port";
 import { sanitizeLogContext } from "@/application/ports/logger.port";
@@ -70,12 +71,13 @@ export class HandlePaymentWebhookUseCase {
         input.gatewayPaymentId,
       );
       const orderId = matched?.orderId ?? input.orderId;
-      if (!orderId || (input.orderId && input.orderId !== orderId)) {
-        throw new NotFoundError("Transação");
-      }
+      if (!orderId) throw new UnrelatedWebhookPaymentError();
+      if (input.orderId && input.orderId !== orderId) throw new PaymentReconciliationRequiredError();
       const order = await tx.orders.findByIdForUpdate(orderId);
       if (!order) {
-        throw new NotFoundError("Pedido");
+        // generateId("order") uses this prefix. Keep retrying a checkout that may be in the wrong database.
+        if (matched || orderId.startsWith("order_")) throw new PaymentReconciliationRequiredError();
+        throw new UnrelatedWebhookPaymentError();
       }
       const amountCents = order.total.toCents();
       if (input.installmentId && order.paymentMethod !== PaymentMethod.CREDIT_CARD) {
@@ -88,15 +90,15 @@ export class HandlePaymentWebhookUseCase {
         orderId, amountCents, installmentId: input.installmentId, eventPaymentId: event.gatewayPaymentId,
       }) : undefined;
       if (input.installmentId && installment?.externalId !== input.gatewayPaymentId) {
-        throw new NotFoundError("Parcelamento do pedido");
+        throw new PaymentReconciliationRequiredError();
       }
       let transaction = await tx.transactions.findByExternalId(input.gatewayPaymentId);
       if (!transaction) {
         const charge = installment ?? await this.deps.payments.findCharge({ orderId, amountCents });
-        if (charge?.externalId !== input.gatewayPaymentId) throw new NotFoundError("Cobrança do pedido");
+        if (charge?.externalId !== input.gatewayPaymentId) throw new PaymentReconciliationRequiredError();
         transaction = await saveCheckoutTransaction(tx, order, charge.externalId, () => idFactory("transaction"));
       }
-      if (transaction.orderId !== orderId) throw new NotFoundError("Transação");
+      if (transaction.orderId !== orderId) throw new PaymentReconciliationRequiredError();
       if (!transaction.amount.equals(order.total)) throw new PaymentAmountMismatchError();
 
       const couldDeliver = canDeliverOrder(order);

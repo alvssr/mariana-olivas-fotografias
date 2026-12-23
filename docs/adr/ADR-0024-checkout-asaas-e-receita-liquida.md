@@ -31,3 +31,9 @@ Cobranças antigas sem `netValue` não recebem estimativas retroativas. Eventuai
 4. No carrinho e em uma proposta de teste, verifique Pix (QR Code, cópia e confirmação) e boleto (linha digitável, vencimento e PDF). Use a ação [Confirmar o pagamento no Sandbox](https://docs.asaas.com/reference/confirmar-pagamento) e confira a atualização no checkout.
 5. Use os [cartões de Sandbox do Asaas](https://docs.asaas.com/docs/testando-pagamento-com-cart%C3%A3o-de-cr%C3%A9dito). Confira o total antes do envio, o acréscimo a partir de 2×, a recusa com opção de tentar outro cartão ou Pix, e o indicador bruto/tarifas/líquido no painel. Reenvie um evento e confirme que não há nova baixa nem liberação duplicada.
 6. No Extrato Recente, abra o pedido pago, gere o link de entrega e verifique se a ação de WhatsApp abre o número que foi informado na compra, com o DDI 55 e o link preenchido.
+
+### Recuperação do webhook
+
+No Sandbox, configure o webhook para o mesmo ambiente e banco em que o pedido foi criado. Um evento autenticado de cobrança externa recebe `200` com `ignored: true`; um pedido reconhecido do checkout cuja cobrança não pôde ser conciliada mantém resposta de erro para retentativa. Nesse caso, confira o destino e a referência do pedido antes de reativar a fila.
+
+Nos [Logs de Webhooks](https://docs.asaas.com/docs/logs-de-webhooks), confira a URL e o corpo da última resposta. Após corrigir a causa, use [Remover penalização](https://docs.asaas.com/reference/remover-penalizacao-webhook) se a fila ainda estiver ativa, ou [reative a fila](https://docs.asaas.com/docs/como-reativar-fila-interrompida) se estiver interrompida. Verifique `200` também para uma cobrança reconhecida e confirme que o pedido foi atualizado.

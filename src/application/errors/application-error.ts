@@ -103,6 +103,13 @@ export class InvalidWebhookPayloadError extends ApplicationError {
   }
 }
 
+/** The Asaas account can also emit events for charges created outside this checkout. */
+export class UnrelatedWebhookPaymentError extends ApplicationError {
+  constructor() {
+    super("Cobrança sem vínculo com o checkout.", "UNRELATED_WEBHOOK_PAYMENT");
+  }
+}
+
 export class InvalidUploadError extends ApplicationError {
   constructor(message: string) {
     super(message, "INVALID_UPLOAD");

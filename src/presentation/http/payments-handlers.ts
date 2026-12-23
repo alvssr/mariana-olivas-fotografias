@@ -1,4 +1,5 @@
 import * as cases from "@/application/use-cases";
+import { UnrelatedWebhookPaymentError } from "@/application/errors/application-error";
 import { after } from "next/server";
 import type { AppContainer } from "@/infrastructure/composition/container";
 import { UnauthorizedError } from "./http-error";
@@ -30,12 +31,17 @@ async function readVerifiedWebhookEvent(
 export const webhook = route(async (deps, request) => {
   const event = await readVerifiedWebhookEvent(deps, request);
   if (event === null) return json({ ignored: true });
-  return json(await new cases.HandlePaymentWebhookUseCase(deps).execute(event, (deliver) => {
-    try {
-      after(deliver);
-    } catch {
-      // Direct invocation without a Next.js request context (for example HTTP tests).
-      return deliver();
-    }
-  }));
+  try {
+    return json(await new cases.HandlePaymentWebhookUseCase(deps).execute(event, (deliver) => {
+      try {
+        after(deliver);
+      } catch {
+        // Direct invocation without a Next.js request context (for example HTTP tests).
+        return deliver();
+      }
+    }));
+  } catch (error) {
+    if (!(error instanceof UnrelatedWebhookPaymentError)) throw error;
+    return json({ ignored: true });
+  }
 });

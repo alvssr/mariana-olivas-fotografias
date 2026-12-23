@@ -229,7 +229,7 @@ describe("checkout unificado", () => {
       amountCents: 2002,
       occurredAt: harness.now().toISOString(),
     };
-    await expect(webhook.execute({ ...event, gatewayPaymentId: "wrong-charge" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(webhook.execute({ ...event, gatewayPaymentId: "wrong-charge" })).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
     await expect(webhook.execute({ ...event, amountCents: 2003 })).rejects.toMatchObject({ code: "PAYMENT_AMOUNT_MISMATCH" });
     expect(harness.repositories.transactions.all()).toHaveLength(0);
     const settled = await webhook.execute(event);
