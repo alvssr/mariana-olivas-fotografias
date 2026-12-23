@@ -13,6 +13,7 @@ const charge = {
   orderId: "order-1", amountCents: 5000, method: PaymentMethod.PIX,
   description: "Sinal", idempotencyKey: "order-1",
 };
+const savedCustomer = { id: "cus_saved", email: testPayer.customerEmail, cpfCnpj: testPayer.cpfCnpj };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -109,7 +110,7 @@ describe("contratos e falhas do gateway Asaas", () => {
 
     await expect(gateway.createCharge(input)).resolves.toMatchObject({ externalId: "pay-1", status: "PAID" });
     expect(fetch).toHaveBeenNthCalledWith(1,
-      "https://api-sandbox.asaas.com/v3/customers?cpfCnpj=00000000000",
+      "https://api-sandbox.asaas.com/v3/customers?cpfCnpj=00000000000&email=buyer%2Bstudio%40example.test",
       expect.objectContaining({ method: "GET" }));
     expect(fetch).toHaveBeenNthCalledWith(2, "https://api-sandbox.asaas.com/v3/customers", expect.objectContaining({
       method: "POST",
@@ -140,7 +141,7 @@ describe("contratos e falhas do gateway Asaas", () => {
       .mockResolvedValueOnce(Response.json({ id: "pix-1" }))
       .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
       .mockResolvedValueOnce(Response.json({ id: "pix-1" }))
-      .mockResolvedValueOnce(Response.json({ data: [{ id: "customer-1" }] }))
+      .mockResolvedValueOnce(Response.json({ data: [savedCustomer] }))
       .mockResolvedValueOnce(Response.json({ id: "card-1" }));
     vi.stubGlobal("fetch", fetch);
 
@@ -297,9 +298,9 @@ describe("checkout interno Asaas", () => {
     } as Env, harness.unitOfWork);
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ data: [] }))
-      .mockResolvedValueOnce(Response.json({ id: "cus_saved" }))
+      .mockResolvedValueOnce(Response.json(savedCustomer))
       .mockResolvedValueOnce(Response.json({ id: "pay_1" }))
-      .mockResolvedValueOnce(Response.json({ id: "cus_saved" }))
+      .mockResolvedValueOnce(Response.json(savedCustomer))
       .mockResolvedValueOnce(Response.json({ id: "pay_2" }));
     vi.stubGlobal("fetch", fetch);
     await adapter.createCharge({ ...charge, ...testPayer });
@@ -307,6 +308,42 @@ describe("checkout interno Asaas", () => {
     expect(fetch.mock.calls[3]?.[0]).toMatch(/\/customers\/cus_saved$/);
     expect(store).toHaveBeenCalledExactlyOnceWith("asaas-customer", expect.stringMatching(/^[a-f0-9]{64}$/), { asaasCustomerId: "cus_saved" });
     expect(JSON.stringify(store.mock.calls)).not.toContain(testPayer.cpfCnpj);
+    expect(JSON.stringify(store.mock.calls)).not.toContain(testPayer.customerEmail);
+  });
+
+  it("cobra no cartão após troca de e-mail sem reutilizar o cadastro de outro contato", async () => {
+    const harness = createHarness();
+    const adapter = new AsaasPaymentGateway({
+      ASAAS_BASE_URL: "https://api-sandbox.asaas.com/v3", ASAAS_API_KEY: "test-api-key",
+    } as Env, harness.unitOfWork);
+    const newCustomer = { ...savedCustomer, id: "cus_new", email: "novo@example.com" };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [savedCustomer] }))
+      .mockResolvedValueOnce(Response.json({ id: "pay_old", status: "CONFIRMED" }))
+      .mockResolvedValueOnce(Response.json({ data: [savedCustomer, { ...newCustomer, cpfCnpj: "00000000000" }] }))
+      .mockResolvedValueOnce(Response.json(newCustomer))
+      .mockResolvedValueOnce(Response.json({ id: "pay_new", status: "CONFIRMED" }))
+      .mockResolvedValueOnce(Response.json(newCustomer))
+      .mockResolvedValueOnce(Response.json({ id: "pay_repeat", status: "CONFIRMED" }));
+    vi.stubGlobal("fetch", fetch);
+
+    const input = {
+      ...charge, ...testPayer, method: PaymentMethod.CREDIT_CARD,
+      card: { ...testCard, remoteIp: testClientIp },
+    };
+    await adapter.createCharge(input);
+    await adapter.createCharge({ ...input, orderId: "order-new", customerEmail: newCustomer.email });
+    await adapter.createCharge({ ...input, orderId: "order-repeat", customerEmail: newCustomer.email });
+
+    const filters = new URL(fetch.mock.calls[2]?.[0]).searchParams;
+    expect(filters.get("cpfCnpj")).toBe(savedCustomer.cpfCnpj);
+    expect(filters.get("email")).toBe(newCustomer.email);
+    expect(JSON.parse(fetch.mock.calls[3]?.[1].body)).toMatchObject({
+      cpfCnpj: savedCustomer.cpfCnpj, email: newCustomer.email, notificationDisabled: true,
+    });
+    expect(JSON.parse(fetch.mock.calls[4]?.[1].body)).toMatchObject({ customer: "cus_new" });
+    expect(fetch.mock.calls[5]?.[0]).toMatch(/\/customers\/cus_new$/);
+    expect(JSON.parse(fetch.mock.calls[6]?.[1].body)).toMatchObject({ customer: "cus_new" });
   });
 
   it("retorna dados validados de Pix e boleto sem expor o link da fatura", async () => {
@@ -338,7 +375,7 @@ describe("checkout interno Asaas", () => {
         billingType: "CREDIT_CARD", value: 25, status: "CONFIRMED",
       };
       const fetch = vi.fn()
-        .mockResolvedValueOnce(Response.json({ data: [{ id: "cus_saved" }] }))
+        .mockResolvedValueOnce(Response.json({ data: [savedCustomer] }))
         .mockResolvedValueOnce(Response.json(first))
         .mockResolvedValueOnce(Response.json({ hasMore: false, data: [first, {
           ...first, id: "pay_second", value: (amountCents - 2500) / 100, status: "PENDING",
@@ -364,7 +401,7 @@ describe("checkout interno Asaas", () => {
   it("mapeia a recusa no array de erros sem vazar os dados ecoados pelo Asaas", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetch = vi.fn()
-      .mockResolvedValueOnce(Response.json({ data: [{ id: "cus_saved" }] }))
+      .mockResolvedValueOnce(Response.json({ data: [savedCustomer] }))
       .mockResolvedValueOnce(Response.json({ errors: [
         { code: "invalid_object", description: testCard.number },
         { code: "invalid_creditCard", description: testCard.ccv },

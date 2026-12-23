@@ -2,6 +2,7 @@ export interface AsaasCustomer {
   id: string;
   deleted?: boolean;
   email?: string | null;
+  cpfCnpj?: string | null;
   phone?: string | null;
   mobilePhone?: string | null;
 }

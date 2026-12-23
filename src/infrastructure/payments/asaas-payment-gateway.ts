@@ -49,6 +49,14 @@ const CARD_TIMEOUT_MS = 60_000;
 const INSTALLMENT_PREFIX = "installment:";
 const SHORT_PHONE_LENGTH = 10;
 const MOBILE_PHONE_LENGTH = 11;
+type PayerLookup = { cpfCnpj?: string; email?: string };
+
+function matchesPayer(customer: AsaasCustomer, { cpfCnpj, email }: PayerLookup): boolean {
+  return !customer.deleted &&
+    (!cpfCnpj || onlyDigits(customer.cpfCnpj ?? undefined) === cpfCnpj) &&
+    (!email || customer.email?.trim().toLowerCase() === email);
+}
+
 const PERCENTAGE_SCALE = 1_000_000;
 const creditCardSimulation = z.object({
   creditCard: z.object({ netValue: z.number(), feePercentage: z.number().min(0).lt(100) }),
@@ -303,10 +311,14 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
   }
 
   private async resolveCustomerId(input: CreateChargeInput): Promise<string> {
+    const payer = {
+      cpfCnpj: onlyDigits(input.cpfCnpj),
+      email: input.customerEmail?.trim().toLowerCase(),
+    };
+    const identity = JSON.stringify([payer.cpfCnpj, payer.email]);
     let customerId: string;
     try {
       const scope = "asaas-customer";
-      const identity = onlyDigits(input.cpfCnpj) ?? (input.customerEmail ?? DEFAULT_CUSTOMER_EMAIL).trim().toLowerCase();
       // Key the lookup without persisting enumerable tax IDs or mixing accounts.
       const key = createHmac("sha256", this.env.ASAAS_API_KEY).update(this.env.ASAAS_BASE_URL).update("\0").update(identity).digest("hex");
       customerId = this.unitOfWork ? await this.unitOfWork.run(async ({ idempotency }) => {
@@ -318,15 +330,14 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
               if (error instanceof AsaasHttpError && error.status === 404) return null;
               throw error;
             });
-          if (existing?.id === stored.asaasCustomerId && !existing.deleted) {
-            this.checkCustomerEmail(existing, input.customerEmail);
+          if (existing?.id === stored.asaasCustomerId && matchesPayer(existing, payer)) {
             return existing.id;
           }
         }
-        const asaasCustomerId = await this.ensureCustomer(input);
+        const asaasCustomerId = await this.ensureCustomer(input, payer, identity);
         if (asaasCustomerId?.trim()) await idempotency.set(scope, key, { asaasCustomerId });
         return asaasCustomerId;
-      }) : await this.ensureCustomer(input);
+      }) : await this.ensureCustomer(input, payer, identity);
     } catch (error) {
       // Nenhum POST de cobrança foi iniciado.
       if (error instanceof PaymentChargeNotCreatedError) throw error;
@@ -338,32 +349,25 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
     return customerId;
   }
 
-  private async ensureCustomer(input: CreateChargeInput): Promise<string> {
-    const target = (input.customerEmail ?? DEFAULT_CUSTOMER_EMAIL).trim().toLowerCase();
-    const cpfCnpj = onlyDigits(input.cpfCnpj);
+  private async ensureCustomer(input: CreateChargeInput, payer: PayerLookup, identity: string): Promise<string> {
+    const { cpfCnpj, email } = payer;
     const phone = normalizePhone(input.phone);
-    const lookupPath = cpfCnpj
-      ? `/customers?cpfCnpj=${encodeURIComponent(cpfCnpj)}`
-      : `/customers?email=${encodeURIComponent(target)}`;
-    const existing = await this.client.request<AsaasCustomerList>(lookupPath);
+    const filters = new URLSearchParams();
+    if (cpfCnpj) filters.set("cpfCnpj", cpfCnpj);
+    if (email || !cpfCnpj) filters.set("email", email ?? DEFAULT_CUSTOMER_EMAIL);
+    const existing = await this.client.request<AsaasCustomerList>(`/customers?${filters}`);
     if (!Array.isArray(existing?.data)) throw new Error("Resposta de clientes incompleta no Asaas.");
-    const active = existing.data.filter((customer) => !customer.deleted);
-    const found = active.find((customer) => customer.email?.trim().toLowerCase() === target) ?? active[0];
-    if (found) {
-      this.checkCustomerEmail(found, input.customerEmail);
-      return found.id;
-    }
+    const found = existing.data.find((customer) => matchesPayer(customer, payer));
+    if (found) return found.id;
     if (!cpfCnpj && this.unitOfWork) throw new PaymentChargeNotCreatedError("Informe o CPF ou CNPJ do pagador.");
 
-    const customerIdentity = JSON.stringify([
-      cpfCnpj ?? target.trim().toLowerCase(),
-    ]);
+    // A different email needs its own profile; never change an existing customer's notification address.
     const created = await this.client.request<AsaasCustomer>("/customers", {
       method: "POST",
-      idempotencyKey: createIdempotencyKey("cust", customerIdentity),
+      idempotencyKey: createIdempotencyKey("cust", identity),
       body: {
         name: input.customerName ?? DEFAULT_CUSTOMER_NAME,
-        email: input.customerEmail ? target : undefined,
+        email,
         cpfCnpj,
         phone: phone?.length === SHORT_PHONE_LENGTH ? phone : undefined,
         mobilePhone: phone?.length === MOBILE_PHONE_LENGTH ? phone : undefined,
@@ -372,12 +376,5 @@ export class AsaasPaymentGateway implements PaymentGatewayPort {
       },
     });
     return created.id;
-  }
-
-  private checkCustomerEmail(customer: AsaasCustomer, email?: string): void {
-    // Avoid delivering a new bill through a stored customer profile for another contact.
-    if (email && customer.email && email.trim().toLowerCase() !== customer.email.trim().toLowerCase()) {
-      throw new PaymentChargeNotCreatedError("Confira o CPF/CNPJ e o e-mail do pagador ou fale com o estúdio.");
-    }
   }
 }
