@@ -36,7 +36,7 @@ Next.js App Router, Zod, jose, Redis e Drizzle com PostgreSQL já integram o pro
 
 A galeria privada acumula as fotos inclusas persistidas entre seleções. Uma transação serializa a alocação por galeria. Numa seleção mista, as fotos incluídas são liberadas na reserva e o pedido aguarda pagamento apenas das extras. Seleções gratuitas antigas podem ser validadas novamente na retentativa, respeitando a cota restante.
 
-O estorno e a emissão de novos links para pedidos pagos são serializados pelo mesmo pedido. URLs já emitidas continuam utilizáveis até seu vencimento no R2. A migração `0003_public_photo_rights_by_order.sql` preserva as listas existentes, completa vínculos legados quando o pedido de álbum e a foto pertencem à mesma galeria pública e limpa as reservas globais dessas galerias. Um pedido estornado continua inelegível mesmo se chegar uma confirmação atrasada.
+O estorno e a emissão de novos links para pedidos pagos são serializados pelo mesmo pedido. URLs já emitidas continuam utilizáveis até seu vencimento no provedor de armazenamento (ADR-0006). A migração `0003_public_photo_rights_by_order.sql` preserva as listas existentes, completa vínculos legados quando o pedido de álbum e a foto pertencem à mesma galeria pública e limpa as reservas globais dessas galerias. Um pedido estornado continua inelegível mesmo se chegar uma confirmação atrasada.
 
 Tentativas inválidas podem bloquear temporariamente outros visitantes da mesma galeria. O comprador deve guardar o comprovante de download. Pedidos públicos antigos sem hash de comprovante precisam de reemissão autorizada. Colisões no hash do bloqueio podem enfileirar eventos distintos, que continuam identificados pelo ID completo.
 

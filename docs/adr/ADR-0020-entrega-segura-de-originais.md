@@ -16,7 +16,7 @@ Após a confirmação do pagamento, o comprador precisa receber e baixar os orig
 
 ## Referências de implementação
 
-[Cloudflare R2: URLs pré-assinadas](https://developers.cloudflare.com/r2/api/s3/presigned-urls/), [MDN: Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control) e [Resend: chaves de idempotência](https://resend.com/docs/dashboard/emails/idempotency-keys).
+[Supabase Storage: autenticação S3](https://supabase.com/docs/guides/storage/s3/authentication), [MDN: Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control) e [Resend: chaves de idempotência](https://resend.com/docs/dashboard/emails/idempotency-keys).
 
 ## Consequências e trade-offs
 

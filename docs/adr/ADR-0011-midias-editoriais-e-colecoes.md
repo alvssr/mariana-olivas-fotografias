@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O portfólio administrativo aceitava apenas uma URL de imagem por ensaio, sem upload real de arquivos, sem galeria múltipla por ensaio e sem agrupamento editorial em coleções (ex.: Casamentos, Gestações, Gastronomia, Editoriais). Os depoimentos exibidos na home eram estáticos e não possuíam imagem de referência gerenciável pelo painel. Era necessário evoluir esses dois contextos preservando a compatibilidade da vitrine pública e as regras de acesso a mídias privadas no bucket Cloudflare R2 já adotadas pelo projeto.
+O portfólio administrativo aceitava apenas uma URL de imagem por ensaio, sem upload real de arquivos, sem galeria múltipla por ensaio e sem agrupamento editorial em coleções (ex.: Casamentos, Gestações, Gastronomia, Editoriais). Os depoimentos exibidos na home eram estáticos e não possuíam imagem de referência gerenciável pelo painel. Era necessário evoluir esses dois contextos preservando a compatibilidade da vitrine pública e as regras de acesso ao bucket privado (ADR-0006).
 
 ## Decisão
 
@@ -52,7 +52,7 @@ O portfólio administrativo aceitava apenas uma URL de imagem por ensaio, sem up
 
 ## Referência open-source e mercado
 
-- Cloudflare R2 / AWS S3 SDK com URLs pré-assinadas `PUT`/`GET` e `@aws-sdk/s3-request-presigner`.
+- API S3 do Supabase Storage com URLs pré-assinadas `PUT`/`GET` e `@aws-sdk/s3-request-presigner`.
 - Drizzle ORM para migração `drizzle/0008_content_media_collections.sql` (coluna `images jsonb`, FK `collection_id`, tabela `portfolio_collections`, `testimonials.image_url` anulável).
 - Zod para validação de DTOs de upload, coleções e ensaios.
 - Referências visuais do Stitch: `galeria_de_portfolio_por_categoria` e `home_editorial`.

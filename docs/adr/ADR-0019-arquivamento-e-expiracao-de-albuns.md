@@ -19,7 +19,7 @@ Esta decisão complementa o ADR-0013 para o álbum inteiro e substitui a regra g
 
 ## Referências de implementação
 
-[PostgreSQL: bloqueios de linha](https://www.postgresql.org/docs/current/explicit-locking.html), [Drizzle](https://orm.drizzle.team/) e [Cloudflare R2: URLs pré-assinadas](https://developers.cloudflare.com/r2/api/s3/presigned-urls/).
+[PostgreSQL: bloqueios de linha](https://www.postgresql.org/docs/current/explicit-locking.html), [Drizzle](https://orm.drizzle.team/) e [Supabase Storage: autenticação S3](https://supabase.com/docs/guides/storage/s3/authentication).
 
 ## Operação e consequências
 

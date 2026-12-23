@@ -74,7 +74,7 @@ A fidelidade aos protótipos aprovados no Google Stitch é uma restrição arqui
 | Superfície | Referência Stitch | Regras visuais/funcionais |
 | --- | --- | --- |
 | Descoberta unificada de álbuns (`/galeria`) | `loja_web_de_albuns_publicos_eventos`, `acesso_galeria_privada`, `galeria_de_portfolio_por_categoria` | Página única com busca por evento; públicos com título claro; privados abrem modal de PIN antes de exibir conteúdo. |
-| Proposta comercial (`/proposta/[token]`) | `proposta_comercial_exclusiva` | Portão de PIN alfanumérico antes do conteúdo; exibe versão vigente; ações Aprovar, Reprovar e Contraproposta com hierarquia clara. |
+| Proposta comercial (`/proposta?codigo=...`) | `proposta_comercial_exclusiva` | PIN alfanumérico antes do conteúdo; exibe os termos atuais; ações Aprovar, Reprovar e Contraproposta com hierarquia clara. |
 | Feedback pós-download (`/feedback/[token]`) | `home_editorial`, `galeria_web_de_selecao_upsell`, componentes de card | Sem login; tom editorial; formulário de nota e depoimento; confirmação sem publicação automática. |
 | Moderação e CRM | `crm_de_orcamentos_kanban`, `gestao_de_galerias_upload_em_lote` | Kanban reflete ações do cliente; moderação permite exibir/ocultar, escolher foto do próprio álbum e ajustar nome de exibição. |
 

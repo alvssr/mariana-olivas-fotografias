@@ -16,7 +16,7 @@ O padrão *Transactional Outbox* (Richardson, *Microservices Patterns*) mantém 
 
 ## Referência open-source e mercado
 
-O repositório usa [bloqueios de linha do PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html) via Drizzle e a operação `DeleteObject` da API compatível com S3 via Cloudflare R2.
+O repositório usa [bloqueios de linha do PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html) via Drizzle e a operação `DeleteObject` da API S3 do Supabase Storage (ADR-0006).
 
 ## Consequências e trade-offs
 

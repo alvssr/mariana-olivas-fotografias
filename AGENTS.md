@@ -62,12 +62,12 @@ Os arquivos visuais e estruturais gerados pelo **Google Stitch** estarão dispon
 
 1. **Proteção de Credenciais e `.gitignore` Rigoroso:**
    - Crie/atualize o `.gitignore` **na Etapa 0** bloqueando: `.env`, `.env.*` (exceto `.env.example` sem valores reais), chaves privadas (`*.pem`, `*.key`), bancos locais (`*.sqlite`, `*.db`), pastas de build (`.next/`, `dist/`, `node_modules/`), uploads temporários (`tmp/`, `uploads/`) e logs (`*.log`).
-   - **Zero segredos no código:** Chaves de API (Asaas/Mercado Pago, Cloudflare R2, Redis, banco de dados, `JWT_SECRET`) devem ser lidas exclusivamente via variáveis de ambiente validadas no boot da aplicação com `zod`.
+   - **Zero segredos no código:** Chaves de API (Asaas/Mercado Pago, armazenamento S3 compatível, Redis, banco de dados, `JWT_SECRET`) devem ser lidas exclusivamente via variáveis de ambiente validadas no boot da aplicação com `zod`.
 2. **Privacidade e LGPD (*Privacy by Design — Cavoukian*):**
    - **Minimização de Dados (Art. 6º, III):** Coletar apenas dados estritamente necessários para orçamento, contrato e entrega (nome, e-mail, telefone/WhatsApp, dados do evento). Não coletar CPF a menos que exigido pelo gateway de pagamento no momento do checkout, e nunca armazená-lo em logs.
    - **Criptografia e Sigilo:**
      - PINs de galerias privadas e senhas administrativas devem ser armazenados exclusivamente como hashes criptográficos fortes (`Argon2id` ou `scrypt`), nunca em texto plano.
-     - Arquivos originais em alta resolução (sem marca d'água) devem residir em bucket **privado** no Cloudflare R2, acessíveis apenas mediante autorização verificada no servidor (prevenção contra **IDOR — OWASP API1**) e emissão de *Presigned GET URLs* de curta duração (60–300s).
+     - Arquivos originais em alta resolução (sem marca d'água) devem residir em bucket **privado** compatível com S3 (Supabase Storage atualmente; migração futura para Cloudflare R2, conforme ADR-0006), acessíveis apenas mediante autorização verificada no servidor (prevenção contra **IDOR — OWASP API1**) e emissão de *Presigned GET URLs* de curta duração (60–300s, ou menos se a autorização restante exigir).
    - **Sanitização de Logs:** Nunca logar tokens, PINs, payloads completos de webhook contendo dados pessoais sensíveis ou URLs assinadas.
    - **Direitos do Titular e Retenção:** Implementar mecanismo administrativo para exclusão/anonimização de dados de clientes e galerias expiradas, além de registro de aceite digital dos termos/política de privacidade na proposta comercial.
 
@@ -93,7 +93,7 @@ Os arquivos visuais e estruturais gerados pelo **Google Stitch** estarão dispon
 │   │   └── use-cases/               # Casos de uso agrupados por contexto (quotes, proposals, galleries, public-store, billing, admin)
 │   ├── infrastructure/              # Implementações concretas
 │   │   ├── db/                      # Schema Prisma/Drizzle, migrations e repositórios concretos
-│   │   ├── storage/                 # Cloudflare R2 (S3 SDK) + Sharp Watermark Processor
+│   │   ├── storage/                 # Storage privado compatível com S3 + processamento com Sharp
 │   │   ├── payments/                # Gateway Pix/Cartão + verificador de assinatura de webhook
 │   │   └── security/                # Argon2/scrypt hasher, Redis rate limiter, JWT/Session
 │   └── presentation/                # Next.js App Router + Componentes fiéis ao Stitch

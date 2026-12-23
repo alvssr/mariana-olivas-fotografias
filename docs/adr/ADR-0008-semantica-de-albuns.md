@@ -74,7 +74,7 @@ Regras:
 ## Referência open-source e mercado
 
 - Next.js App Router, Zod, Drizzle/PostgreSQL e Sharp já integram o projeto.
-- Presigned URLs no Cloudflare R2 (ADR-0006) para originais privados.
+- URLs pré-assinadas da API S3 do bucket privado (ADR-0006) para originais.
 - Referências visuais do Stitch: `loja_web_de_albuns_publicos_eventos`, `acesso_galeria_privada`, `galeria_web_de_selecao_upsell` e `gestao_de_galerias_upload_em_lote`.
 
 ## Consequências e trade-offs

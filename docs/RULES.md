@@ -69,6 +69,8 @@ O desconto do álbum (0 a 99%, inteiro) incide em cada foto cobrada, após a cot
 
 ## 2. Propostas comerciais e CRM/Kanban
 
+> **Implementação atual:** consulte o [ADR-0009](adr/ADR-0009-propostas-versionadas-crm.md#implementação-atual) para as diferenças entre o CRM em uso e a evolução planejada abaixo. O [ADR-0023](adr/ADR-0023-horario-e-termos-da-proposta.md) descreve os dados do lead e os termos negociados.
+
 ### 2.1 Início da análise e preparo do envio
 
 - Iniciar a análise de um lead no Kanban move o card de `NEW` para `IN_REVIEW`.

@@ -5,6 +5,14 @@
 - **Substitui parcialmente:** ADR-0007 (fluxo de propostas)
 - **Relacionados:** ADR-0004, ADR-0005, ADR-0006, ADR-0008
 
+## Implementação atual
+
+- O CRM compartilha `/proposta?codigo=<código>` e prepara mensagem para envio manual por WhatsApp, com link e PIN, além de oferecer cópia separada. O PIN nunca integra a URL da proposta. Não há envio de proposta por e-mail.
+- A data de validade é editável. O CRM sugere 14 dias corridos a partir da preparação; o envio não reinicia a contagem. O admin pode reemitir o PIN sem trocar o código público ou a validade (ADR-0014).
+- O CRM registra as respostas do cliente e atualiza o lead na mesma transação. A proposta é atualizada no mesmo registro; não há histórico de versões imutáveis nem registro da leitura no fluxo público atual. Os termos negociados e o contexto original do lead são tratados conforme o ADR-0023.
+
+As seções a seguir preservam a decisão de arquitetura original, inclusive as evoluções ainda não implementadas.
+
 ## Contexto
 
 A proposta comercial precisa ser enviada por canais diferentes (e-mail e WhatsApp), acessada pelo cliente sem login, protegida contra enumeração e ainda refletir cada rodada de negociação no Kanban. O modelo anterior expunha a proposta por identificador e não preservava o histórico de versões nem a auditoria das ações do cliente.
@@ -98,4 +106,3 @@ Ações do cliente:
 - (−) Mais armazenamento e complexidade de UI para histórico de versões.
 - (−) O envio em dois canais exige controle operacional para não juntar link e PIN na mesma mensagem.
 - (−) A expiração de 7 dias pode exigir regeneração frequente; o admin precisa de fluxo claro de revogação/reenvio.
-- **Nota de implementação:** o código atual expõe a proposta por ID e não possui versionamento nem `COUNTERPROPOSAL`; esta decisão é normativa e deve orientar a evolução do domínio, dos DTOs e das rotas.
