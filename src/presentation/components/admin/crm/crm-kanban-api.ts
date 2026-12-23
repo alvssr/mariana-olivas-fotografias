@@ -56,11 +56,12 @@ export async function parseProposalsResponse(
 export async function requestQuoteStatusUpdate(
   quoteRequestId: string,
   status: QuoteRequestStatus,
+  expectedStatus?: QuoteRequestStatus,
 ): Promise<Response> {
   return fetch(QUOTE_STATUS_ENDPOINT, {
     method: "PATCH",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ quoteRequestId, status }),
+    body: JSON.stringify({ quoteRequestId, status, expectedStatus }),
   });
 }
 

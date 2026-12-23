@@ -38,9 +38,13 @@ export class UpdateQuoteStatusUseCase {
       }
       current = await tx.quoteRequests.findById(input.quoteRequestId, "for-update");
       if (!current) throw new NotFoundError("Solicitação de orçamento");
+      if (input.expectedStatus && current.status !== input.expectedStatus) {
+        throw new BusinessRuleError("O card mudou de etapa. Atualize o CRM antes de tentar novamente.");
+      }
       if (input.status === QuoteRequestStatus.PROPOSAL_SENT) {
         if (
           !linkedProposal ||
+          linkedProposal.id !== current.linkedProposalId ||
           linkedProposal.status === ProposalStatus.DRAFT ||
           linkedProposal.status === ProposalStatus.CANCELLED
         ) {
@@ -49,7 +53,7 @@ export class UpdateQuoteStatusUseCase {
           );
         }
       }
-      current.updateStatus(input.status);
+      current.updateStatus(input.status, linkedProposal?.status);
       await tx.quoteRequests.save(current);
       return current;
     });

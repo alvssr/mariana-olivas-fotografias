@@ -67,8 +67,8 @@ export function CrmKanban() {
           pelo formulário público aparecerão aqui.
         </Card>
       ) : (
-        <div className="overflow-x-auto pb-2">
-          <div className="grid grid-cols-1 items-start gap-gutter-md md:grid-cols-2 xl:grid-flow-col xl:auto-cols-[minmax(14rem,1fr)] xl:grid-cols-none">
+        <div role="region" aria-label="Quadro de orçamentos" tabIndex={0} className="min-w-0 overflow-x-auto pb-2">
+          <div className="grid grid-cols-[minmax(300px,1fr)] items-start gap-gutter-md md:grid-cols-[repeat(2,minmax(300px,1fr))] xl:grid-flow-col xl:auto-cols-[minmax(300px,1fr)] xl:grid-cols-none">
             {CRM_COLUMNS.map((column) => {
               const items = crm.grouped.get(column.status) ?? [];
               return (

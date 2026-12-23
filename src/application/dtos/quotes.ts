@@ -79,6 +79,7 @@ export type CreateQuoteRequestOutput = z.infer<
 export const updateQuoteStatusInputSchema = z.object({
   quoteRequestId: idSchema,
   status: quoteRequestStatusSchema,
+  expectedStatus: quoteRequestStatusSchema.optional(),
 });
 
 export type UpdateQuoteStatusInput = z.infer<

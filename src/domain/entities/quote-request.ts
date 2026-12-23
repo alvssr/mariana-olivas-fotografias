@@ -1,4 +1,5 @@
-import { QUOTE_STATUS_TRANSITIONS, QuoteRequestStatus } from "../enums/quote-request-status";
+import type { ProposalStatus } from "../enums/proposal-status";
+import { getPreviousQuoteStatus, QUOTE_STATUS_TRANSITIONS, QuoteRequestStatus } from "../enums/quote-request-status";
 import {
   BusinessRuleError,
   InvalidStateTransitionError,
@@ -121,14 +122,14 @@ export class QuoteRequest {
     return this.linkedProposalIdValue !== null;
   }
 
-  private assertTransition(to: QuoteRequestStatus): void {
-    if (!QUOTE_STATUS_TRANSITIONS[this.statusValue].includes(to)) {
+  /** Move o lead uma etapa válida, preservando os vínculos já registrados. */
+  updateStatus(to: QuoteRequestStatus, proposalStatus?: ProposalStatus): void {
+    if (
+      !QUOTE_STATUS_TRANSITIONS[this.statusValue].includes(to) &&
+      getPreviousQuoteStatus(this.statusValue, proposalStatus) !== to
+    ) {
       throw new InvalidStateTransitionError("QuoteRequest", this.statusValue, to);
     }
-  }
-
-  updateStatus(to: QuoteRequestStatus): void {
-    this.assertTransition(to);
     this.statusValue = to;
   }
 

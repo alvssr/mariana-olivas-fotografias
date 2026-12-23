@@ -19,7 +19,7 @@ import type {
   CrmProposalMetrics,
   ListAdminProposalsOutput,
 } from "@/application/dtos/proposals";
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { getPreviousQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { readApiErrorMessage } from "@/presentation/http/admin-client";
 import {
   fetchCrmResponses,
@@ -318,7 +318,9 @@ export function useCrmKanban(): UseCrmKanbanResult {
   const moveQuote = useCallback(
     async (quote: AdminQuoteRequest, status: QuoteRequestStatus) => {
       const proposal = proposalsById.get(quote.linkedProposalId ?? "");
+      const isPreviousStep = getPreviousQuoteStatus(quote.status, proposal?.status) === status;
       if (
+        !isPreviousStep &&
         shouldOpenProposalModalOnMove(
           status,
           proposal ? proposal.status : null,
@@ -331,7 +333,9 @@ export function useCrmKanban(): UseCrmKanbanResult {
       setBusyId(id);
       setError(null);
       try {
-        const response = await requestQuoteStatusUpdate(id, status);
+        const response = await requestQuoteStatusUpdate(
+          id, status, isPreviousStep ? quote.status : undefined,
+        );
         if (response.status === 401) {
           router.replace(LOGIN_PATH);
           return;

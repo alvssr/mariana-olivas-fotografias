@@ -126,14 +126,58 @@ describe("CrmKanban — busca por protocolo", () => {
     await flush();
 
     const headings = Array.from(container.querySelectorAll("h2"));
+    expect(headings.some((heading) => heading.textContent === "Em edição")).toBe(true);
     const merged = headings.filter((heading) => heading.textContent === "Ganho / Evento agendado");
     expect(merged).toHaveLength(1);
     expect(headings.some((heading) => heading.textContent === "Evento agendado")).toBe(false);
     const cards = merged[0].closest("section")?.querySelectorAll("article");
     expect(cards).toHaveLength(2);
     for (const card of cards ?? []) {
-      expect(buttonByText(card, "Edição e álbum")).toBeDefined();
+      expect(buttonByText(card, "Em edição")).toBeDefined();
     }
+  });
+
+  it("mostra Novo Orçamento só no cabeçalho da coluna e sem ação de retorno", async () => {
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const column = container.querySelector('section[aria-label="Novo Orçamento"]');
+    expect(column?.querySelector("h2")?.textContent).toBe("Novo Orçamento");
+    const card = column?.querySelector('[data-protocol="QUOTE-XYZ999"]');
+    expect(card).not.toBeNull();
+    expect(card?.textContent).not.toMatch(/novo orçamento|voltar etapa/i);
+  });
+
+  it("volta da entrega para Em edição e mantém o link do álbum no card", async () => {
+    const options = { status: QuoteRequestStatus.ALBUM_DELIVERED, linkedGalleryId: "album-1" };
+    vi.mocked(fetch).mockImplementation(async (path) => {
+      if (path === "/api/admin/quotes") return Response.json({
+        items: [{ ...quotes[0], ...options }],
+        privateAlbums: [{ id: "album-1", title: "Álbum", status: GalleryStatus.DELIVERED, hasPin: true }],
+      });
+      if (path === "/api/admin/proposals") return Response.json(proposalsPayload());
+      if (path === "/api/admin/quotes/status") return Response.json({
+        id: quotes[0].id, status: QuoteRequestStatus.EDITING_AND_ALBUM,
+      });
+      throw new Error(`Requisição inesperada: ${path}`);
+    });
+    await act(async () => root.render(<CrmKanban />));
+    await flush();
+
+    const deliveredCard = container.querySelector('section[aria-label="Álbum entregue"] article')!;
+    await act(async () => buttonByText(deliveredCard, "← Voltar etapa").click());
+
+    expect(fetch).toHaveBeenCalledWith("/api/admin/quotes/status", expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({
+        quoteRequestId: quotes[0].id,
+        status: QuoteRequestStatus.EDITING_AND_ALBUM,
+        expectedStatus: QuoteRequestStatus.ALBUM_DELIVERED,
+      }),
+    }));
+    const editingCard = container.querySelector('section[aria-label="Em edição"] article');
+    expect(editingCard?.querySelector('a[href="/galeria/album-1"]')).not.toBeNull();
+    expect(container.querySelector('section[aria-label="Álbum entregue"] article')).toBeNull();
   });
 
   it("exibe o protocolo no card de forma visível, copiável e com data-protocol", async () => {

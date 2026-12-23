@@ -134,6 +134,69 @@ describe("UpdateQuoteStatusUseCase", () => {
     ).rejects.toBeInstanceOf(InvalidStateTransitionError);
   });
 
+  it.each([
+    [QuoteRequestStatus.IN_REVIEW, QuoteRequestStatus.NEW],
+    [QuoteRequestStatus.PROPOSAL_SENT, QuoteRequestStatus.IN_REVIEW],
+    [QuoteRequestStatus.EDITING_AND_ALBUM, QuoteRequestStatus.WON],
+    [QuoteRequestStatus.ALBUM_DELIVERED, QuoteRequestStatus.EDITING_AND_ALBUM],
+  ])("volta de %s para %s sem remover os vínculos", async (from, to) => {
+    const harness = createHarness();
+    const links = { linkedGalleryId: "gallery-1", linkedProposalId: "proposal-1" };
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: from, ...links }));
+    const useCase = new UpdateQuoteStatusUseCase(harness);
+
+    await expect(useCase.execute({
+      quoteRequestId: "quote-1", status: to, expectedStatus: from,
+    })).resolves.toMatchObject({ status: to });
+    expect(await harness.repositories.quoteRequests.findById("quote-1")).toMatchObject({
+      status: to, ...links,
+    });
+  });
+
+  it.each([ProposalStatus.SENT, ProposalStatus.VIEWED, ProposalStatus.ACCEPTED])(
+    "só volta do ganho se a proposta estiver aberta (%s)",
+    async (proposalStatus) => {
+      const harness = createHarness();
+      harness.repositories.quoteRequests.seed(aQuoteRequest({
+        status: QuoteRequestStatus.WON, linkedProposalId: "proposal-1",
+      }));
+      harness.repositories.proposals.seed(aProposal({ status: proposalStatus }));
+      const result = new UpdateQuoteStatusUseCase(harness).execute({
+        quoteRequestId: "quote-1", status: QuoteRequestStatus.PROPOSAL_SENT,
+      });
+
+      if (proposalStatus === ProposalStatus.ACCEPTED) {
+        await expect(result).rejects.toBeInstanceOf(InvalidStateTransitionError);
+      } else {
+        await expect(result).resolves.toMatchObject({ status: QuoteRequestStatus.PROPOSAL_SENT });
+      }
+    },
+  );
+
+  it("rejeita retorno de um card desatualizado que viraria um avanço", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.WON }));
+    const useCase = new UpdateQuoteStatusUseCase(harness);
+
+    await expect(useCase.execute({
+      quoteRequestId: "quote-1",
+      status: QuoteRequestStatus.EDITING_AND_ALBUM,
+      expectedStatus: QuoteRequestStatus.ALBUM_DELIVERED,
+    })).rejects.toBeInstanceOf(BusinessRuleError);
+    expect((await harness.repositories.quoteRequests.findById("quote-1"))?.status)
+      .toBe(QuoteRequestStatus.WON);
+  });
+
+  it("rejeita voltar duas etapas em uma única operação", async () => {
+    const harness = createHarness();
+    harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.ALBUM_DELIVERED }));
+    const useCase = new UpdateQuoteStatusUseCase(harness);
+
+    await expect(useCase.execute({
+      quoteRequestId: "quote-1", status: QuoteRequestStatus.WON,
+    })).rejects.toBeInstanceOf(InvalidStateTransitionError);
+  });
+
   it("lança NotFound quando a solicitação não existe", async () => {
     const harness = createHarness();
     const useCase = new UpdateQuoteStatusUseCase(harness);

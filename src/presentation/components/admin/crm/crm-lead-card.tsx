@@ -2,7 +2,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
-import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
+import { getPreviousQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { cn } from "../../ui/cn";
@@ -63,6 +63,7 @@ export function CrmLeadCard({
   onMove,
 }: CrmLeadCardProps) {
   const canPrepare = isProposalPrepColumn(column.status);
+  const previousStatus = getPreviousQuoteStatus(quote.status, proposal?.status);
   const protocolCopyKey = `${COPY_PROTOCOL_PREFIX}${quote.id}`;
 
   function handleCardClick(event: MouseEvent<HTMLElement>) {
@@ -108,12 +109,14 @@ export function CrmLeadCard({
         <span className="font-label text-label-sm uppercase tracking-wider text-primary">
           {quote.eventType}
         </span>
-        <Badge tone={crmStatusTone(quote.status)}>{column.label}</Badge>
+        {quote.status !== QuoteRequestStatus.NEW && (
+          <Badge tone={crmStatusTone(quote.status)}>{column.label}</Badge>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-2 rounded-xs border border-border bg-surface-subtle px-2 py-1">
         <span
-          className="min-w-0 break-all font-body text-body-sm text-on-surface"
+          className="min-w-0 truncate font-body text-body-sm text-on-surface"
           title={`Protocolo ${quote.id}`}
         >
           <span className="font-label text-label-sm uppercase tracking-wider text-on-surface-muted">
@@ -219,7 +222,7 @@ export function CrmLeadCard({
         </Button>
       ) : null}
 
-      {column.next.length > 0 ? (
+      {column.next.length > 0 || previousStatus ? (
         <div className="flex flex-col gap-2 border-t border-border pt-2">
           {column.next.map((transition) => (
             <Button
@@ -239,6 +242,18 @@ export function CrmLeadCard({
               {transition.label}
             </Button>
           ))}
+          {previousStatus && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11 self-start"
+              loading={busy}
+              disabled={disabled}
+              onClick={() => onMove(previousStatus)}
+            >
+              ← Voltar etapa
+            </Button>
+          )}
         </div>
       ) : null}
     </article>

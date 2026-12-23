@@ -14,7 +14,7 @@ const COLUMN_LABELS: Record<QuoteRequestStatus, string> = {
   PROPOSAL_SENT: "Proposta Enviada",
   WON: "Ganho / Evento agendado",
   EVENT_SCHEDULED: "Ganho / Evento agendado",
-  EDITING_AND_ALBUM: "Edição e álbum",
+  EDITING_AND_ALBUM: "Em edição",
   ALBUM_DELIVERED: "Álbum entregue",
   LOST: "Perdido",
 };
@@ -35,9 +35,7 @@ export const CRM_COLUMNS: readonly ColumnDefinition[] = Object.values(QuoteReque
     highlight: status === QuoteRequestStatus.PROPOSAL_SENT,
     next: QUOTE_STATUS_TRANSITIONS[status].map((target) => ({
       status: target,
-      label: status === QuoteRequestStatus.PROPOSAL_SENT && target === QuoteRequestStatus.IN_REVIEW
-        ? "Retornar à análise"
-        : ACTION_LABELS[target] ?? COLUMN_LABELS[target],
+      label: ACTION_LABELS[target] ?? COLUMN_LABELS[target],
     })),
   }));
 
