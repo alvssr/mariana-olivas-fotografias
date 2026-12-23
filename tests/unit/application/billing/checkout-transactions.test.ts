@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PaymentChargeNotCreatedError } from "@/application/errors/application-error";
+import { CardDeclinedError, PaymentChargeNotCreatedError } from "@/application/errors/application-error";
 import { AcceptProposalAndCreateDepositUseCase } from "@/application/use-cases/proposals/accept-proposal-and-create-deposit.use-case";
 import { FinalizeSelectionCheckoutUseCase } from "@/application/use-cases/galleries/finalize-selection-checkout.use-case";
 import { PurchasePublicPhotosUseCase } from "@/application/use-cases/public-store/purchase-public-photos.use-case";
@@ -10,6 +10,7 @@ import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { UpdateQuoteStatusUseCase } from "@/application/use-cases/quotes/update-quote-status.use-case";
 import { CounterProposalUseCase } from "@/application/use-cases/proposals/counter-proposal.use-case";
 import { aDeliveredGallery, aPhoto, aProposal, aQuoteRequest, createHarness, PROPOSAL_PIN } from "../../../support/in-memory";
+import { testCard, testClientIp, testPayer } from "../../../support/checkout-payment";
 
 function latch() {
   let open!: () => void;
@@ -189,37 +190,24 @@ describe("reserva e conclusão de checkouts", () => {
     expect(harness.repositories.orders.all()).toHaveLength(1);
   });
 
-  it("cria nova tentativa no mesmo pedido ao alternar Pix para cartão após rejeição", async () => {
+  it("mantém a tentativa ambígua vinculada ao método original sem persistir os dados do cartão", async () => {
     const harness = createHarness();
     harness.repositories.quoteRequests.seed(aQuoteRequest({ status: QuoteRequestStatus.PROPOSAL_SENT, linkedProposalId: deposit.proposalId }));
     harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
     const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
-    const create = harness.payments.createCharge.bind(harness.payments);
     const gateway = vi.spyOn(harness.payments, "createCharge")
-      .mockRejectedValueOnce(new PaymentChargeNotCreatedError())
-      .mockImplementation(create);
-
-    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({
-      code: "PAYMENT_CHARGE_NOT_CREATED",
-    });
-    const originalOrderId = harness.repositories.orders.all()[0]!.id;
-
-    const result = await useCase.execute({
-      ...deposit,
-      paymentMethod: "CREDIT_CARD",
-    }, PROPOSAL_PIN);
-
-    expect(result.orderId).toBe(originalOrderId);
-    expect(gateway).toHaveBeenCalledTimes(2);
-    expect(gateway.mock.calls.map(([charge]) => charge.method)).toEqual([
-      "PIX",
-      "CREDIT_CARD",
-    ]);
-    expect(gateway.mock.calls[0]![0].idempotencyKey).toBe(originalOrderId);
-    expect(gateway.mock.calls[1]![0].idempotencyKey).toBe(originalOrderId);
+      .mockRejectedValue(new Error("timeout"));
+    const cardDeposit = { ...deposit, ...testPayer, paymentMethod: "CREDIT_CARD", card: testCard };
+    const store = vi.spyOn(harness.idempotency, "set");
+    await expect(useCase.execute(cardDeposit, PROPOSAL_PIN, testClientIp)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    await expect(useCase.execute(cardDeposit, PROPOSAL_PIN, testClientIp)).rejects.toMatchObject({ code: "CHECKOUT_PENDING" });
+    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    expect(gateway).toHaveBeenCalledOnce();
     expect(harness.repositories.orders.all()).toHaveLength(1);
-    expect(harness.repositories.orders.all()[0]!.paymentMethod).toBe("CREDIT_CARD");
-    expect(harness.repositories.transactions.all()[0]!.method).toBe("CREDIT_CARD");
+    expect(harness.repositories.transactions.all()).toHaveLength(0);
+    const stored = JSON.stringify([store.mock.calls, harness.repositories.orders.all()]);
+    expect(stored).not.toContain(testCard.number);
+    expect(stored).not.toContain(`"${testCard.ccv}"`);
   });
 
   it("libera a reserva da proposta após uma rejeição definitiva, mas só aceita um sinal", async () => {
@@ -228,11 +216,13 @@ describe("reserva e conclusão de checkouts", () => {
     harness.repositories.proposals.seed(aProposal({ status: ProposalStatus.SENT, sentAt: harness.now() }));
     const useCase = new AcceptProposalAndCreateDepositUseCase(harness);
     const create = vi.spyOn(harness.payments, "createCharge")
-      .mockRejectedValueOnce(new PaymentChargeNotCreatedError());
+      .mockRejectedValueOnce(new CardDeclinedError());
 
-    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
-    await useCase.execute({ ...deposit, paymentMethod: "BOLETO", idempotencyKey: "another-deposit-key" }, PROPOSAL_PIN);
-    await expect(useCase.execute(deposit, PROPOSAL_PIN)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    const cardDeposit = { ...deposit, ...testPayer, paymentMethod: "CREDIT_CARD", card: testCard };
+    await expect(useCase.execute(cardDeposit, PROPOSAL_PIN, testClientIp)).rejects.toMatchObject({ code: "CARD_DECLINED" });
+    await useCase.execute({ ...deposit, idempotencyKey: "another-deposit-key" }, PROPOSAL_PIN);
+    await expect(useCase.execute(cardDeposit, PROPOSAL_PIN, testClientIp)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    await expect(useCase.recover({ proposalId: deposit.proposalId }, PROPOSAL_PIN)).resolves.toMatchObject({ status: "PENDING" });
     expect(create).toHaveBeenCalledTimes(2);
     expect(harness.payments.charges).toHaveLength(1);
     expect(harness.repositories.transactions.all()).toHaveLength(1);

@@ -1,4 +1,5 @@
 import type { PaymentMethod } from "@/domain/enums/payment-method";
+import type { CardCheckout, CheckoutPayment } from "@/application/dtos/checkout-payment";
 
 export type GatewayChargeStatus = "PENDING" | "PAID" | "FAILED";
 
@@ -12,6 +13,7 @@ export interface CreateChargeInput {
   customerName?: string;
   customerEmail?: string;
   idempotencyKey: string;
+  card?: CardCheckout & { remoteIp: string };
 }
 
 export interface ChargeResult {
@@ -19,6 +21,8 @@ export interface ChargeResult {
   status: GatewayChargeStatus;
   checkoutUrl?: string;
   rawStatus?: string;
+  installmentRefund?: "PARTIAL" | "FULL";
+  netCents?: number;
 }
 
 export interface RefundInput {
@@ -26,7 +30,10 @@ export interface RefundInput {
   amountCents: number;
 }
 
-export type ChargeReference = Pick<CreateChargeInput, "orderId" | "amountCents">;
+export type ChargeReference = Pick<CreateChargeInput, "orderId" | "amountCents"> & {
+  installmentId?: string;
+  eventPaymentId?: string;
+};
 
 /**
  * Gateway de pagamentos. Uma criação de resultado incerto é conciliada
@@ -35,6 +42,9 @@ export type ChargeReference = Pick<CreateChargeInput, "orderId" | "amountCents">
 export interface PaymentGatewayPort {
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
   findCharge(reference: ChargeReference): Promise<ChargeResult | null>;
+  readPaymentDetails?(externalId: string, method: PaymentMethod): Promise<CheckoutPayment | undefined>;
+  quoteInstallmentTotal?(baseCents: number, installments: number): Promise<number>;
+  findOrderBuyerPhone?(orderId: string, externalId: string, email: string): Promise<string | undefined>;
   /** Resolves only after the provider confirms removal of an unpaid charge. */
   cancelCharge(externalId: string): Promise<void>;
   refund(input: RefundInput): Promise<void>;

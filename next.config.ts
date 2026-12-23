@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     ],
   },
   cacheComponents: true,
+  experimental: {
+    serverComponentsHmrCache: false,
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

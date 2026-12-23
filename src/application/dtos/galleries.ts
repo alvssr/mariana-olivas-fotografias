@@ -1,6 +1,7 @@
 import { quotePhoneSchema } from "./quotes";
 import { Phone } from "@/domain/value-objects/phone";
 import { z } from "zod";
+import { checkoutPaymentSchema } from "./checkout-payment";
 import {
   cursorSchema,
   downloadTokenSchema,
@@ -118,6 +119,7 @@ export const finalizeSelectionCheckoutOutputSchema = z.object({
   transactionId: z.string().nullable(),
   externalId: z.string().nullable(),
   checkoutUrl: z.string().optional(),
+  payment: checkoutPaymentSchema.optional(),
   duplicate: z.boolean(),
 });
 

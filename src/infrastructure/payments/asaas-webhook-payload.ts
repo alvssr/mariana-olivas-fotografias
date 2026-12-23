@@ -5,15 +5,19 @@ import {
 } from "@/application/dtos/billing";
 import { InvalidWebhookPayloadError } from "@/application/errors/application-error";
 import { PaymentMethod } from "@/domain/enums/payment-method";
+import { readAsaasNetCents } from "./asaas-payment-mappers";
 
 type CanonicalWebhookInput = z.input<typeof paymentWebhookInputSchema>;
 
+// PAYMENT_CREATED confirms issuance only; it must never release the order.
 const EVENT_MAP: Readonly<Record<string, PaymentWebhookInput["eventType"]>> = {
   PAYMENT_RECEIVED: "PAYMENT_CONFIRMED",
   PAYMENT_CONFIRMED: "PAYMENT_CONFIRMED",
   PAYMENT_REFUNDED: "PAYMENT_REFUNDED",
   PAYMENT_OVERDUE: "PAYMENT_FAILED",
   PAYMENT_DECLINED: "PAYMENT_FAILED",
+  PAYMENT_CREDIT_CARD_CAPTURE_REFUSED: "PAYMENT_FAILED",
+  PAYMENT_REPROVED_BY_RISK_ANALYSIS: "PAYMENT_FAILED",
   PAYMENT_FAILED: "PAYMENT_FAILED",
   PAYMENT_CHARGEBACK_REQUESTED: "PAYMENT_CHARGEBACK_REQUESTED",
   PAYMENT_AWAITING_CHARGEBACK_REVERSAL: "PAYMENT_AWAITING_CHARGEBACK_REVERSAL",
@@ -94,7 +98,10 @@ export function normalizeWebhookPayload(
       gatewayEventId: parsed.data.gatewayEventId,
       eventType: parsed.data.eventType,
       gatewayPaymentId: parsed.data.gatewayPaymentId,
+      installmentId: parsed.data.installmentId,
       amountCents: parsed.data.amountCents,
+      netCents: parsed.data.netCents,
+      fundsReceived: parsed.data.fundsReceived,
       occurredAt: parsed.data.occurredAt.toISOString(),
       providerEventAt: parsed.data.providerEventAt?.toISOString() ?? parsed.data.occurredAt.toISOString(),
       paymentConfirmedAt: parsed.data.paymentConfirmedAt?.toISOString(),
@@ -137,11 +144,16 @@ export function normalizeWebhookPayload(
 
   const providerEventAt = readEventTimestamp(payload.dateCreated);
   const chargeback = payment.chargeback;
+  const installmentId = payment.billingType === "CREDIT_CARD" && typeof payment.installment === "string"
+    ? payment.installment : undefined;
   return {
     gatewayEventId: id,
     eventType,
     gatewayPaymentId: payment.id,
+    installmentId,
     amountCents: Math.round(value * CENTS_FACTOR),
+    netCents: readAsaasNetCents(value, payment.netValue),
+    fundsReceived: event === "PAYMENT_RECEIVED",
     occurredAt: providerEventAt ?? (
       eventType === "PAYMENT_REFUNDED" ? new Date().toISOString()
         : rawOccurredAt ?? new Date().toISOString()

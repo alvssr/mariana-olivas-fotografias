@@ -2,6 +2,8 @@ import { z } from "zod";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { PROPOSAL_PLAN_LIMITS } from "@/domain/value-objects/proposal-plan";
+import { cardCheckoutSchema, checkoutMethodSchema, checkoutPaymentSchema, matchesCheckoutMethod, payerDocumentSchema, paymentStatusSchema } from "./checkout-payment";
+import { quotePhoneSchema } from "./quotes";
 import {
   centsSchema,
   dateInputSchema,
@@ -245,11 +247,25 @@ export type CounterProposalOutput = z.infer<
   typeof counterProposalOutputSchema
 >;
 
-export const acceptProposalInputSchema = z.object({
+export const acceptProposalInputSchema = z.strictObject({
   proposalId: idSchema,
-  paymentMethod: paymentMethodSchema,
+  paymentMethod: checkoutMethodSchema,
   idempotencyKey: idempotencyKeySchema,
   customerEmail: z.email().optional(),
+  customerName: z.string().trim().min(2).max(120).optional(),
+  phone: quotePhoneSchema.optional(),
+  cpfCnpj: payerDocumentSchema.optional(),
+  card: cardCheckoutSchema.optional(),
+}).refine(matchesCheckoutMethod, { path: ["card"], message: "Confira os dados do cartão." })
+  .refine((input) => input.paymentMethod === "PIX"
+    ? Boolean(input.customerName) === Boolean(input.cpfCnpj)
+    : Boolean(input.customerEmail && input.customerName && input.phone && input.cpfCnpj),
+  { path: ["cpfCnpj"], message: "Informe os dados do pagador." });
+
+export const proposalDepositInputSchema = z.strictObject({ proposalId: idSchema, includePayment: z.boolean().optional() });
+export const proposalDepositOutputSchema = z.object({
+  status: paymentStatusSchema,
+  payment: checkoutPaymentSchema.optional(),
 });
 
 export type AcceptProposalInput = z.infer<typeof acceptProposalInputSchema>;
@@ -262,6 +278,8 @@ export const acceptProposalOutputSchema = z.object({
   externalId: z.string(),
   amountCents: z.number().int(),
   checkoutUrl: z.string().optional(),
+  payment: checkoutPaymentSchema.optional(),
+  installmentFeeCents: z.number().int().nonnegative().optional(),
   duplicate: z.boolean(),
 });
 

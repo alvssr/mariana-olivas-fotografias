@@ -9,8 +9,19 @@ import { fingerprint } from "./checkout-fingerprint";
 import { CheckoutIdempotency } from "./checkout-idempotency";
 import { prepareCheckout } from "./checkout-preparation";
 import { saveCheckoutTransaction } from "./save-checkout-transaction";
+import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
+import type { PaymentMethod } from "@/domain/enums/payment-method";
 
 export { matchesCheckoutOrder } from "./checkout-order-match";
+
+/** A temporary failure loading instructions must not undo a created charge. */
+export async function readCheckoutPayment(
+  gateway: PaymentGatewayPort,
+  externalId: string | null | undefined,
+  method: PaymentMethod | null | undefined,
+) {
+  if (externalId && method) return gateway.readPaymentDetails?.(externalId, method).catch(() => undefined);
+}
 
 /**
  * Orquestra o checkout idempotente com reserva transacional e conciliação de

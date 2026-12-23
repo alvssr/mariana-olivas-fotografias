@@ -178,6 +178,7 @@ export const orders = pgTable(
     type: text("type").notNull(),
     status: text("status").notNull(),
     clientEmail: text("client_email"),
+    clientPhone: text("client_phone"),
     galleryId: text("gallery_id"),
     // Lista de fotos do pedido. Em álbuns públicos, o status do pedido rege o acesso a elas.
     photoIds: jsonb("photo_ids").$type<string[]>().notNull().default([]),
@@ -227,6 +228,7 @@ export const transactions = pgTable(
       .notNull()
       .references(() => orders.id, { onDelete: "cascade" }),
     amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    gatewayNetCents: bigint("gateway_net_cents", { mode: "number" }),
     method: text("method").notNull(),
     status: text("status").notNull(),
     externalId: text("external_id"),

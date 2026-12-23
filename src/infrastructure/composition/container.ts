@@ -101,6 +101,7 @@ export function createContainer(env: Env): AppContainer {
   const adminSessions = new DrizzleAdminSessionRepository(db);
   let rateLimiter: RedisRateLimiter | undefined;
   const storage = new R2StorageAdapter(env);
+  const unitOfWork = new DrizzleUnitOfWork(db);
   const { RESEND_API_KEY: emailApiKey, ORDER_EMAIL_FROM: emailFrom } = env;
 
   return {
@@ -137,8 +138,8 @@ export function createContainer(env: Env): AppContainer {
     portfolioCollections: new DrizzlePortfolioCollectionRepository(db),
     testimonials: new DrizzleTestimonialRepository(db),
     siteContent: new DrizzleSiteContentRepository(db),
-    unitOfWork: new DrizzleUnitOfWork(db),
-    payments: new AsaasPaymentGateway(env),
+    unitOfWork,
+    payments: new AsaasPaymentGateway(env, unitOfWork),
     storage,
     watermark: new SharpWatermarkAdapter(storage.s3, storage.bucketName),
     hasher: new ScryptHasher(),

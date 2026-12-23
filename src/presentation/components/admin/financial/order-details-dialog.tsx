@@ -12,10 +12,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 import type { StatementEntry } from "@/application/dtos/admin";
 import type { AdminOrderDetails } from "@/application/use-cases/admin/admin-order-details.use-case";
+import { formatPhoneBr } from "@/domain/value-objects/phone";
 import { Alert } from "../../ui/alert";
 import { Button, ButtonLink } from "../../ui/button";
 import { assertAdminResponse } from "@/presentation/http/admin-client";
 import { AdminIcon } from "../shell/admin-icon";
+import { buildProposalWhatsAppUrl as buildWhatsAppUrl } from "../crm/proposal-sharing";
 import { ORIGIN_LABELS } from "./dashboard-chart-data";
 import { FinancialBadge } from "./financial-badge";
 import { OrderStatusDialog } from "./order-status-dialog";
@@ -170,11 +172,11 @@ export function OrderDetailsDialog({ entry, onClose, onSaved }: {
                   <AdminIcon icon={faCopy} className="shrink-0" />
                   Copiar link de entrega
                 </Button>
-                <ButtonLink variant="secondary" className="min-h-11" target="_blank" rel="noopener noreferrer"
-                  href={`https://wa.me/?text=${encodeURIComponent(`Suas mídias da Mariana Olivas Fotografias estão prontas. Acesse o link de entrega em até sete dias: ${deliveryLink}`)}`}>
+                {details.buyerPhone && <ButtonLink variant="secondary" className="min-h-11" target="_blank" rel="noopener noreferrer"
+                  href={buildWhatsAppUrl(details.buyerPhone, `Suas mídias da Mariana Olivas Fotografias estão prontas. Acesse o link de entrega em até sete dias: ${deliveryLink}`)}>
                   <AdminIcon icon={faCommentDots} className="shrink-0" />
                   Enviar pelo WhatsApp
-                </ButtonLink>
+                </ButtonLink>}
               </>
             ) : (
               <Button variant="secondary" className="min-h-11" disabled={sending} onClick={() => void requestDelivery("share")}>
@@ -226,6 +228,14 @@ function OrderDetailsContent({ details }: { details: AdminOrderDetails }) {
         <dt className="font-semibold">Desconto</dt><dd>{formatAmount(details.discountCents)}</dd>
         <dt className="font-semibold">Valor líquido da compra</dt><dd>{formatAmount(details.netCents)}</dd>
         <dt className="font-semibold">E-mail do comprador</dt><dd>{details.buyerEmail ?? "Não registrado"}</dd>
+        <dt className="font-semibold">WhatsApp do comprador</dt>
+        <dd>{details.buyerPhone ? (
+          <a className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
+            href={buildWhatsAppUrl(details.buyerPhone, "Olá! Aqui é da Mariana Olivas Fotografias. Podemos ajudar com seu pedido?")}
+            target="_blank" rel="noopener noreferrer">
+            {formatPhoneBr(details.buyerPhone)}
+          </a>
+        ) : "Não registrado"}</dd>
         <dt className="font-semibold">Referência do gateway</dt><dd>{details.gatewayReference ?? "Não registrada"}</dd>
       </dl>
       <section className="border-t border-border pt-gutter-md">

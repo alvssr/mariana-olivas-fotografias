@@ -1,5 +1,9 @@
 export interface AsaasCustomer {
   id: string;
+  deleted?: boolean;
+  email?: string | null;
+  phone?: string | null;
+  mobilePhone?: string | null;
 }
 
 export interface AsaasCustomerList {
@@ -8,10 +12,15 @@ export interface AsaasCustomerList {
 
 export interface AsaasPayment {
   id: string;
+  customer?: string;
   value?: number;
+  netValue?: number;
   externalReference?: string | null;
   status?: string;
-  invoiceUrl?: string;
+  bankSlipUrl?: string | null;
+  dueDate?: string;
+  installment?: string | null;
+  billingType?: string;
   deleted?: boolean;
 }
 
@@ -26,4 +35,5 @@ export interface AsaasRequestOptions {
   method?: AsaasHttpMethod;
   body?: unknown;
   idempotencyKey?: string;
+  timeoutMs?: number;
 }

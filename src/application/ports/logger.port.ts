@@ -15,7 +15,7 @@ export interface LoggerPort {
 }
 
 const SENSITIVE_KEY_PATTERN =
-  /(pin|password|senha|token|secret|authorization|cookie|cpf|card|signature|url)/i;
+  /(pin|password|senha|token|secret|authorization|cookie|cpf|card|ccv|cvv|^pan$|signature|url|phone|whatsapp)/i;
 
 const REDACTED = "[REDACTED]";
 

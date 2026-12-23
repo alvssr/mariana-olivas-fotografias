@@ -77,8 +77,14 @@ export class PhotoReservationConflictError extends ApplicationError {
 }
 
 export class PaymentChargeNotCreatedError extends ApplicationError {
+  constructor(message = "O provedor não criou a cobrança.", code = "PAYMENT_CHARGE_NOT_CREATED") {
+    super(message, code);
+  }
+}
+
+export class CardDeclinedError extends PaymentChargeNotCreatedError {
   constructor() {
-    super("O provedor não criou a cobrança.", "PAYMENT_CHARGE_NOT_CREATED");
+    super("Cartão não autorizado. Confira os dados, tente outro cartão ou pague com Pix.", "CARD_DECLINED");
   }
 }
 

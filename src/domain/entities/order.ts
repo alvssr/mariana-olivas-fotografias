@@ -7,6 +7,7 @@ import {
 } from "../errors/domain-error";
 import type { Email } from "../value-objects/email";
 import { Money } from "../value-objects/money";
+import type { Phone } from "../value-objects/phone";
 import type { OrderItem } from "./order-item";
 import { requireNonEmptyString, requireValidDate } from "./validation";
 
@@ -26,6 +27,7 @@ export interface OrderProps {
   items: readonly OrderItem[];
   status?: OrderStatus;
   clientEmail?: Email;
+  clientPhone?: Phone;
   galleryId?: string;
   photoIds?: readonly string[];
   paymentMethod?: PaymentMethod;
@@ -69,6 +71,7 @@ export class Order {
   private readonly createdAtValue: Date;
   private statusValue: OrderStatus;
   private clientEmailValue: Email | null;
+  private clientPhoneValue: Phone | null;
   private paymentMethodValue: PaymentMethod | null;
   private paidAtValue: Date | null;
   private cancelledAtValue: Date | null;
@@ -83,6 +86,7 @@ export class Order {
     this.itemsValue = [...props.items];
     this.statusValue = props.status ?? OrderStatus.PENDING;
     this.clientEmailValue = props.clientEmail ?? null;
+    this.clientPhoneValue = props.clientPhone ?? null;
     this.galleryIdValue = props.galleryId
       ? requireNonEmptyString(props.galleryId, "ID da galeria")
       : null;
@@ -147,6 +151,10 @@ export class Order {
 
   get clientEmail(): Email | null {
     return this.clientEmailValue;
+  }
+
+  get clientPhone(): Phone | null {
+    return this.clientPhoneValue;
   }
 
   get galleryId(): string | null {
@@ -225,9 +233,10 @@ export class Order {
     );
   }
 
-  /** Remove o e-mail do cliente do pedido (LGPD — direito à eliminação). */
+  /** Remove os contatos do cliente do pedido (LGPD — direito à eliminação). */
   anonymizeClient(): void {
     this.clientEmailValue = null;
+    this.clientPhoneValue = null;
   }
 
   private assertTransition(to: OrderStatus): void {

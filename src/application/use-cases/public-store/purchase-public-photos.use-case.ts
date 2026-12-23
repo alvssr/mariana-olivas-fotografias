@@ -6,6 +6,7 @@ import { GalleryType } from "@/domain/enums/gallery-type";
 import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
+import { Phone } from "@/domain/value-objects/phone";
 import {
   purchasePublicPhotosInputSchema,
   purchasePublicPhotosOutputSchema,
@@ -17,7 +18,7 @@ import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
-import { matchesCheckoutOrder, runCheckout } from "../billing/run-checkout";
+import { matchesCheckoutOrder, readCheckoutPayment, runCheckout } from "../billing/run-checkout";
 import { loadPurchasablePublicPhotos } from "./load-purchasable-public-photos";
 
 const SCOPE = "public-store-checkout";
@@ -99,6 +100,7 @@ export class PurchasePublicPhotosUseCase {
             }),
           ],
           clientEmail,
+          clientPhone: clientEmail ? Phone.create(input.phone) : undefined,
           createdAt: now,
         });
         order.requestPayment(input.paymentMethod);
@@ -133,6 +135,7 @@ export class PurchasePublicPhotosUseCase {
       }),
     );
 
-    return result;
+    const payment = await readCheckoutPayment(this.deps.payments, result.externalId, input.paymentMethod);
+    return purchasePublicPhotosOutputSchema.parse({ ...result, payment });
   }
 }

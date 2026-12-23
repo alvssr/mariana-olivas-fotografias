@@ -35,6 +35,13 @@ export interface MonthlyRefundTotals {
   cents: number;
 }
 
+export interface GatewayRevenueTotals {
+  grossCents: number;
+  netCents: number;
+  reportedPayments: number;
+  missingPayments: number;
+}
+
 export interface TransactionRepository {
   findById(id: string): Promise<Transaction | null>;
   findByExternalId(externalId: string): Promise<Transaction | null>;
@@ -42,6 +49,7 @@ export interface TransactionRepository {
   list(filter?: TransactionListFilter): Promise<Transaction[]>;
   listStatement(filter?: TransactionStatementFilter): Promise<StatementRow[]>;
   sumRefundedCents(filter?: TransactionListFilter): Promise<number>;
+  summarizeGatewayRevenue(filter?: TransactionListFilter): Promise<GatewayRevenueTotals>;
   summarizeMonthlyRefundedCents(
     filter: MonthlyPeriod,
   ): Promise<MonthlyRefundTotals[]>;

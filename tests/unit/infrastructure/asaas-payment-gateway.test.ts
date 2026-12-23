@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import type { Env } from "@/infrastructure/config/env";
 import { AsaasPaymentGateway } from "@/infrastructure/payments/asaas-payment-gateway";
+import { testCard, testClientIp, testPayer } from "../../support/checkout-payment";
+import { createHarness } from "../../support/in-memory";
 
 const gateway = new AsaasPaymentGateway({
   ASAAS_BASE_URL: "https://api-sandbox.asaas.com/v3",
@@ -146,6 +148,8 @@ describe("contratos e falhas do gateway Asaas", () => {
     await gateway.createCharge({ ...charge, idempotencyKey: "checkout-attempt-1" });
     await gateway.createCharge({
       ...charge,
+      ...testPayer,
+      card: { ...testCard, remoteIp: testClientIp },
       method: PaymentMethod.CREDIT_CARD,
       idempotencyKey: "checkout-attempt-1",
     });
@@ -171,7 +175,7 @@ describe("contratos e falhas do gateway Asaas", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(gateway.findCharge(charge)).resolves.toBeNull();
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      "https://api-sandbox.asaas.com/v3/payments?externalReference=order-1&limit=2",
+      "https://api-sandbox.asaas.com/v3/payments?externalReference=order-1&limit=25",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -257,5 +261,120 @@ describe("contratos e falhas do gateway Asaas", () => {
     const result = gateway.createCharge(charge);
     await expect(result).rejects.toThrow("Resposta de cobrança incompleta no Asaas.");
     await expect(result).rejects.not.toMatchObject({ code: "PAYMENT_CHARGE_NOT_CREATED" });
+  });
+});
+
+describe("checkout interno Asaas", () => {
+  it.each(["buyer@example.com", "other@example.com"])(
+    "só recupera o telefone legado se o e-mail do Asaas corresponder ao comprador (%s)",
+    async (email) => {
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json({ id: "pay_old", externalReference: "order-old", customer: "cus_old" }))
+        .mockResolvedValueOnce(Response.json({ id: "cus_old", email, mobilePhone: "+55 (11) 98765-4321" }));
+      vi.stubGlobal("fetch", fetch);
+      await expect(gateway.findOrderBuyerPhone("order-old", "pay_old", "buyer@example.com"))
+        .resolves.toBe(email === "buyer@example.com" ? "11987654321" : undefined);
+    },
+  );
+
+  it("simula o repasse em centavos e verifica o líquido da cobrança com acréscimo", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ creditCard: { netValue: 96.51, feePercentage: 3 } }))
+      .mockResolvedValueOnce(Response.json({ creditCard: { netValue: 100, feePercentage: 3 } }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.quoteInstallmentTotal(10_000, 3)).resolves.toBe(10_360);
+    expect(fetch.mock.calls.map(([url, init]) => [url.split("/v3")[1], JSON.parse(init.body)])).toEqual([
+      ["/payments/simulate", { billingTypes: ["CREDIT_CARD"], value: 100, installmentCount: 3 }],
+      ["/payments/simulate", { billingTypes: ["CREDIT_CARD"], value: 103.60, installmentCount: 3 }],
+    ]);
+  });
+
+  it("reutiliza o identificador do cliente gravado no banco sem persistir o CPF", async () => {
+    const harness = createHarness();
+    const store = vi.spyOn(harness.idempotency, "set");
+    const adapter = new AsaasPaymentGateway({
+      ASAAS_BASE_URL: "https://api-sandbox.asaas.com/v3", ASAAS_API_KEY: "test-api-key",
+    } as Env, harness.unitOfWork);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(Response.json({ id: "cus_saved" }))
+      .mockResolvedValueOnce(Response.json({ id: "pay_1" }))
+      .mockResolvedValueOnce(Response.json({ id: "cus_saved" }))
+      .mockResolvedValueOnce(Response.json({ id: "pay_2" }));
+    vi.stubGlobal("fetch", fetch);
+    await adapter.createCharge({ ...charge, ...testPayer });
+    await adapter.createCharge({ ...charge, ...testPayer, orderId: "other-order" });
+    expect(fetch.mock.calls[3]?.[0]).toMatch(/\/customers\/cus_saved$/);
+    expect(store).toHaveBeenCalledExactlyOnceWith("asaas-customer", expect.stringMatching(/^[a-f0-9]{64}$/), { asaasCustomerId: "cus_saved" });
+    expect(JSON.stringify(store.mock.calls)).not.toContain(testPayer.cpfCnpj);
+  });
+
+  it("retorna dados validados de Pix e boleto sem expor o link da fatura", async () => {
+    const identificationField = "1".repeat(47);
+    const barCode = "2".repeat(44);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ encodedImage: "aW1hZ2U=", payload: "pix-payload", expirationDate: "2099-06-24 23:59:59" }))
+      .mockResolvedValueOnce(Response.json({ id: "pay_boleto", dueDate: "2099-06-24", bankSlipUrl: "https://sandbox.asaas.com/b/pdf/123", invoiceUrl: "https://example.test/invoice" }))
+      .mockResolvedValueOnce(Response.json({ identificationField, barCode }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.readPaymentDetails("pay_pix", PaymentMethod.PIX)).resolves.toEqual({
+      method: "PIX", encodedImage: "aW1hZ2U=", payload: "pix-payload", expirationDate: "2099-06-24T23:59:59-03:00",
+    });
+    await expect(gateway.readPaymentDetails("pay_boleto", PaymentMethod.BOLETO)).resolves.toEqual({
+      method: "BOLETO", identificationField, barCode, dueDate: "2099-06-24", bankSlipUrl: "https://sandbox.asaas.com/b/pdf/123",
+    });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      expect.stringMatching(/\/pay_pix\/pixQrCode$/),
+      expect.stringMatching(/\/payments\/pay_boleto$/),
+      expect.stringMatching(/\/pay_boleto\/identificationField$/),
+    ]);
+  });
+
+  it.each([[5000, { installmentValue: 25 }], [5001, { totalValue: 50.01 }]] as const)(
+    "preserva os centavos do total %d ao enviar as parcelas",
+    async (amountCents, value) => {
+      const first = {
+        id: "pay_first", installment: "plan-1", externalReference: charge.orderId,
+        billingType: "CREDIT_CARD", value: 25, status: "CONFIRMED",
+      };
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json({ data: [{ id: "cus_saved" }] }))
+        .mockResolvedValueOnce(Response.json(first))
+        .mockResolvedValueOnce(Response.json({ hasMore: false, data: [first, {
+          ...first, id: "pay_second", value: (amountCents - 2500) / 100, status: "PENDING",
+        }] }));
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      vi.stubGlobal("fetch", fetch);
+      await expect(gateway.createCharge({
+        ...charge, ...testPayer, amountCents, method: PaymentMethod.CREDIT_CARD,
+        card: { ...testCard, installments: 2, remoteIp: testClientIp },
+      })).resolves.toMatchObject({ externalId: "installment:plan-1", status: "PENDING" });
+      const body = JSON.parse(fetch.mock.calls[1]![1].body);
+      expect(body).toMatchObject({
+        ...value, installmentCount: 2, externalReference: charge.orderId, customer: "cus_saved",
+        remoteIp: testClientIp, billingType: "CREDIT_CARD",
+        creditCard: { number: testCard.number, ccv: testCard.ccv },
+        creditCardHolderInfo: { cpfCnpj: testPayer.cpfCnpj, postalCode: testCard.postalCode, phone: testPayer.phone },
+      });
+      expect(body).not.toHaveProperty("value");
+      expect(timeout).toHaveBeenCalledWith(60_000);
+    },
+  );
+
+  it("mapeia a recusa no array de erros sem vazar os dados ecoados pelo Asaas", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "cus_saved" }] }))
+      .mockResolvedValueOnce(Response.json({ errors: [
+        { code: "invalid_object", description: testCard.number },
+        { code: "invalid_creditCard", description: testCard.ccv },
+      ] }, { status: 400 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(gateway.createCharge({
+      ...charge, ...testPayer, method: PaymentMethod.CREDIT_CARD,
+      card: { ...testCard, remoteIp: testClientIp },
+    })).rejects.toMatchObject({ code: "CARD_DECLINED", message: expect.stringContaining("Cartão não autorizado") });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(testCard.number);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(testCard.ccv);
   });
 });

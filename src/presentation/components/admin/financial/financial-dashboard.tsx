@@ -105,6 +105,10 @@ export function FinancialDashboardView({
   const upsell = dashboard.revenueByOrigin.find(
     (origin) => origin.origin === "EXTRA_PHOTOS",
   );
+  const asaas = dashboard.asaasRevenue;
+  const asaasDetail = asaas.reportedPayments
+    ? `Bruto ${asaas.grossFormatted} · Tarifas ${asaas.feesFormatted}`
+    : "Sem valores líquidos informados no período";
   const donutSegments = buildOriginSegments(dashboard.revenueByOrigin);
   const { bars, peakMagnitude } = buildMonthlyRevenueBars(
     dashboard.monthlyNetRevenue,
@@ -157,6 +161,15 @@ export function FinancialDashboardView({
             label="Ticket Médio"
             value={dashboard.averageTicketFormatted}
             detail={`${dashboard.paidOrders} pedido(s) confirmado(s)`}
+            icon={faReceipt}
+          />
+        </section>
+
+        <section aria-label="Receita após tarifas do Asaas">
+          <KpiCard
+            label="Receita após tarifas do Asaas"
+            value={asaas.reportedPayments ? asaas.netFormatted : "—"}
+            detail={`${asaasDetail}${asaas.missingPayments ? ` · ${asaas.missingPayments} pagamento(s) sem valor líquido` : ""}`}
             icon={faReceipt}
           />
         </section>

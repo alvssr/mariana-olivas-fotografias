@@ -58,6 +58,7 @@ export const statementEntrySchema = z.object({
   canOverrideStatus: z.boolean(),
   amountCents: z.number().int(),
   amountFormatted: z.string(),
+  gatewayNetFormatted: z.string().optional(),
 });
 
 export type StatementEntry = z.infer<typeof statementEntrySchema>;
@@ -75,6 +76,13 @@ export const financialDashboardSchema = z.object({
   netRevenueFormatted: z.string(),
   availableBalanceCents: z.number().int(),
   availableBalanceFormatted: z.string(),
+  asaasRevenue: z.object({
+    grossFormatted: z.string(),
+    feesFormatted: z.string(),
+    netFormatted: z.string(),
+    reportedPayments: z.number().int().nonnegative(),
+    missingPayments: z.number().int().nonnegative(),
+  }),
   receivableCents: z.number().int(),
   receivableFormatted: z.string(),
   averageTicketCents: z.number().int(),

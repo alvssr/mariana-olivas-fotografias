@@ -8,7 +8,10 @@ import { POST as purchase } from "@/app/api/store/purchase/route";
 import { GET as dashboard } from "@/app/api/admin/dashboard/route";
 import { PATCH as overrideStatus } from "@/app/api/admin/orders/status/route";
 import { POST as cartStatus } from "@/app/api/store/cart/status/route";
+import { GET as orderDetails } from "@/app/api/admin/orders/details/route";
 import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
+import { CartCheckoutUseCase } from "@/application/use-cases/billing/cart-checkout.use-case";
+import { testCard, testClientIp, testPayer } from "../../support/checkout-payment";
 import { getContainer } from "@/infrastructure/composition/container";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "@/presentation/http/payments-handlers";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
@@ -306,6 +309,83 @@ it("autentica o webhook antes de consumir o corpo e rejeita payload acima do lim
   expect(tooLarge.status).toBe(413);
   expect(await tooLarge.json()).toMatchObject({ error: "PAYLOAD_TOO_LARGE" });
   expect(h.repositories.webhookEvents.all()).toHaveLength(0);
+});
+
+it("confirma o parcelamento uma vez pelo total e suspende a entrega até concluir o estorno", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const downloadToken = "b".repeat(64);
+  const sendOrderRecoveryMail = vi.fn<SendOrderRecoveryMail>().mockResolvedValue(undefined);
+  vi.mocked(getContainer).mockReturnValue({ ...getContainer(), sendOrderRecoveryMail });
+  const installmentId = "plan-1";
+  const externalId = `installment:${installmentId}`;
+  vi.spyOn(h.payments, "createCharge").mockResolvedValue({ externalId, status: "PENDING" });
+  const lookup = vi.spyOn(h.payments, "findCharge").mockResolvedValue({ externalId, status: "PENDING" });
+  const selection = { galleryId: "gallery-1", photoId: "photo-1" };
+  const result = await new CartCheckoutUseCase(getContainer()).execute({
+    groups: [{ albumId: selection.galleryId, kind: "PUBLIC_ALBUM", photoIds: [selection.photoId],
+      expectedPrice: { photoCount: 1, videoCount: 0, totalCents: 2500 } }],
+    phone: testPayer.phone, cpfCnpj: testPayer.cpfCnpj, paymentMethod: "CREDIT_CARD", card: testCard,
+    clientName: testPayer.customerName, clientEmail: testPayer.customerEmail, downloadToken,
+  }, testClientIp);
+  const amountCents = 2500;
+  const event = (id: string, type: string, paymentId: string, headers = asaasWebhookHeaders) => webhook(post({
+    id, event: type, dateCreated: "2026-05-02 12:00:00",
+    payment: {
+      id: paymentId, installment: installmentId, externalReference: result.orderId,
+      billingType: "CREDIT_CARD", value: amountCents / 200,
+    },
+  }, headers));
+
+  expect((await event("evt-first", "PAYMENT_CONFIRMED", "pay_a", { "asaas-access-token": "invalid" })).status).toBe(401);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(await (await event("evt-first", "PAYMENT_CONFIRMED", "pay_a")).json()).toMatchObject({ orderStatus: "AWAITING_PAYMENT" });
+  expect(lookup).toHaveBeenCalledWith({ orderId: result.orderId, amountCents, installmentId, eventPaymentId: "pay_a" });
+
+  lookup.mockResolvedValue({ externalId, status: "PAID", netCents: 2425 });
+  expect(await (await event("evt-second", "PAYMENT_RECEIVED", "pay_b")).json()).toMatchObject({ orderStatus: "PAID" });
+  expect(await (await event("evt-second", "PAYMENT_RECEIVED", "pay_b")).json()).toMatchObject({ duplicate: true });
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(h.repositories.transactions.all()[0]?.gatewayNet?.toCents()).toBe(2425);
+  expect(sendOrderRecoveryMail.mock.calls.filter(([mail]) => mail.delivery)).toHaveLength(1);
+  const downloadRequest = () => download(post({ ...selection, downloadToken }));
+  expect((await downloadRequest()).status).toBe(200);
+
+  lookup.mockResolvedValue({ externalId, status: "PENDING", installmentRefund: "PARTIAL" });
+  expect((await event("evt-refund-a", "PAYMENT_REFUNDED", "pay_a")).status).toBe(200);
+  expect((await downloadRequest()).status).toBe(403);
+  lookup.mockResolvedValue({ externalId, status: "PENDING", installmentRefund: "FULL" });
+  expect(await (await event("evt-refund-b", "PAYMENT_REFUNDED", "pay_b")).json()).toMatchObject({ orderStatus: "REFUNDED" });
+  expect(h.repositories.transactions.all()).toHaveLength(1);
+});
+
+it("usa o líquido recebido do Asaas no painel, mesmo após confirmação duplicada ou fora de ordem", async () => {
+  const h = getHarness();
+  h.repositories.galleries.seedGallery(aDeliveredGallery({ type: GalleryType.PUBLIC_EVENT }));
+  h.repositories.galleries.seedPhotos(aPhoto());
+  const checkout = await purchase(post({
+    galleryId: "gallery-1", photoIds: ["photo-1"], phone: "11987654321",
+    cpfCnpj: "00000000000", paymentMethod: "PIX", idempotencyKey: "asaas-net", downloadToken: "e".repeat(64),
+    clientEmail: "comprador@example.com",
+  }));
+  expect(checkout.status).toBe(200);
+  const transaction = h.repositories.transactions.all()[0]!;
+  const event = (id: string, type: string, netValue: number) => webhook(post({
+    id, event: type, payment: { id: transaction.externalId, value: 25, netValue },
+  }, asaasWebhookHeaders));
+  expect((await event("evt-received", "PAYMENT_RECEIVED", 24.1)).status).toBe(200);
+  expect((await event("evt-confirmed-late", "PAYMENT_CONFIRMED", 24.5)).status).toBe(200);
+  expect((await event("evt-received", "PAYMENT_RECEIVED", 24.1)).status).toBe(200);
+  const headers = await adminHeaders();
+  const response = await dashboard(new Request("https://studio.test/api/admin/dashboard", { headers }));
+  expect(await response.json()).toMatchObject({
+    asaasRevenue: { grossFormatted: "R$ 25,00", feesFormatted: "R$ 0,90", netFormatted: "R$ 24,10", reportedPayments: 1, missingPayments: 0 },
+    statement: [{ gatewayNetFormatted: "R$ 24,10" }],
+  });
+  const detailsUrl = `https://studio.test/api/admin/orders/details?orderId=${transaction.orderId}&transactionId=${transaction.id}`;
+  const details = await orderDetails(new Request(detailsUrl, { headers }));
+  expect(await details.json()).toMatchObject({ buyerPhone: "11987654321" });
 });
 
 it("ignora evento fora do escopo com 200 e rejeita payload suportado inválido com 400", async () => {

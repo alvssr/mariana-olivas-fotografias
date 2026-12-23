@@ -8,6 +8,8 @@ import {
   route,
 } from "./http-utils";
 import { json, readJson } from "./responses";
+import { cardCheckoutIp } from "./card-checkout-request";
+import { AccessDeniedError } from "@/domain/errors/domain-error";
 
 const PROPOSAL_ID_FIELD = "proposalId";
 
@@ -18,13 +20,17 @@ export const proposal = command(cases.CreateProposalUseCase, true, 201);
 export const sendProposal = command(cases.SendProposalUseCase, true);
 
 /** Aceite público da proposta com geração de cobrança de sinal. */
-export const accept = route(async (deps, request) =>
-  json(
-    await new cases.AcceptProposalAndCreateDepositUseCase(deps).execute(
-      await readJson(request),
-      proposalPin(request),
-    ),
-  ),
+export const accept = route(async (deps, request) => {
+  const pin = proposalPin(request);
+  if (!pin) throw new AccessDeniedError("Informe um PIN válido para acessar a proposta.");
+  const body = await readJson(request, 8 * 1024);
+  return json(await new cases.AcceptProposalAndCreateDepositUseCase(deps).execute(
+    body, pin, await cardCheckoutIp(request, body, deps),
+  ));
+});
+
+export const proposalDeposit = route(async (deps, request) =>
+  json(await new cases.AcceptProposalAndCreateDepositUseCase(deps).recover(await readJson(request), proposalPin(request))),
 );
 
 /** Registra contraproposta pública do cliente (ADR-0009/0014). */

@@ -7,6 +7,12 @@ import type { AsaasPayment } from "./asaas-contracts";
 
 const DEFAULT_CHARGE_STATUS: GatewayChargeStatus = "PENDING";
 
+export function readAsaasNetCents(value: unknown, netValue: unknown): number | undefined {
+  if (typeof value !== "number" || typeof netValue !== "number" ||
+      !Number.isFinite(netValue) || netValue < 0 || netValue > value) return undefined;
+  return Math.round(netValue * 100);
+}
+
 /** Código de cobrança Asaas correspondente a cada método de pagamento. */
 export const BILLING_TYPE: Record<PaymentMethod, string> = {
   [PaymentMethod.PIX]: "PIX",
@@ -44,7 +50,6 @@ export function toChargeResult(payment: AsaasPayment | null): ChargeResult {
   return {
     externalId: payment.id,
     status: mapGatewayStatus(payment.status),
-    checkoutUrl: payment.invoiceUrl,
     rawStatus: payment.status,
   };
 }

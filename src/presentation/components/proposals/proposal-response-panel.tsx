@@ -1,41 +1,24 @@
-import { useRef, useState, type FormEvent } from "react";
-import { z } from "zod";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  acceptProposalInputSchema,
   acceptProposalOutputSchema,
   counterProposalOutputSchema,
   declineProposalOutputSchema,
+  proposalDepositOutputSchema,
   type AcceptProposalOutput,
   type GetProposalOutput,
 } from "@/application/dtos/proposals";
 import { Alert } from "../ui/alert";
-import { Button, ButtonLink } from "../ui/button";
+import type { CheckoutMethod } from "@/application/dtos/checkout-payment";
+import { Button } from "../ui/button";
 import { Card } from "../ui/card";
-import { cn } from "../ui/cn";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { formatCurrency, formatDateTime } from "./proposal-display-format";
-
-type PaymentChoice = "PIX" | "CREDIT_CARD";
-
-const PAYMENT_OPTIONS: Array<{
-  value: PaymentChoice;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "PIX",
-    label: "Pix",
-    description: "Confirmação imediata do sinal.",
-  },
-  {
-    value: "CREDIT_CARD",
-    label: "Cartão de crédito",
-    description: "Cobrança na fatura do cartão.",
-  },
-];
-
-const emailSchema = z.email("Informe um e-mail válido.");
+import { PhoneInput } from "../ui/phone-input";
+import { CardFields, clearCardFields, digits, formatDocument, PaymentMethods, readCardFields } from "../payments/checkout-payment-fields";
+import { PaymentInstructions } from "../payments/payment-instructions";
 
 interface ApiErrorBody {
   error?: string;
@@ -56,11 +39,17 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
   pin: string;
   onUpdate: (changes: Partial<GetProposalOutput>) => void;
 }) {
-  const [paymentMethod, setPaymentMethod] = useState<PaymentChoice>("PIX");
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutMethod>("PIX");
   const [customerEmail, setCustomerEmail] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [cpfCnpj, setCpfCnpj] = useState("");
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<AcceptProposalOutput | null>(null);
+  const [deposit, setDeposit] = useState<ReturnType<typeof proposalDepositOutputSchema.parse> | null>(null);
+  const [offerPix, setOfferPix] = useState(false);
+  const [quoteVersion, setQuoteVersion] = useState(0);
   const [counterMessage, setCounterMessage] = useState("");
   const [counterSending, setCounterSending] = useState(false);
   const [counterError, setCounterError] = useState<string | null>(null);
@@ -68,6 +57,40 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
   const [declining, setDeclining] = useState(false);
   const [declineError, setDeclineError] = useState<string | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
+  const submitting = useRef(false);
+  const isAccepted = proposal.status === "ACCEPTED";
+  const payment = deposit?.payment ?? accepted?.payment;
+  const hasPayment = Boolean(payment);
+
+  useEffect(() => {
+    if (!isAccepted || !pin) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let errors = 0;
+    async function poll() {
+      if (controller.signal.aborted) return;
+      if (!document.hidden) {
+        try {
+          const response = await fetch("/api/proposals/deposit", {
+            method: "POST", headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
+            body: JSON.stringify({ proposalId: proposal.id, includePayment: !hasPayment }),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
+          });
+          if ([403, 404].includes(response.status)) return;
+          if (!response.ok) throw new Error();
+          const current = proposalDepositOutputSchema.parse(await response.json());
+          setDeposit((previous) => ({ ...current, payment: current.payment ?? previous?.payment }));
+          if (current.status !== "PENDING") return;
+          errors = 0;
+        } catch {
+          if (++errors >= 3) return;
+        }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 10_000);
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [isAccepted, hasPayment, pin, proposal.id]);
 
   function markExpired(response: Response): boolean {
     if (response.status !== 410) return false;
@@ -75,39 +98,57 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
     return true;
   }
 
-  async function handleAccept() {
-    if (!canAccept || accepting || counterSending || declining) return;
-
+  async function handleAccept(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canAccept || submitting.current || counterSending || declining) return;
+    const form = event.currentTarget;
     const email = customerEmail.trim();
-    if (email && !emailSchema.safeParse(email).success) {
-      setAcceptError("Informe um e-mail válido ou deixe o campo em branco.");
+    const card = paymentMethod === "CREDIT_CARD" ? readCardFields(form) : undefined;
+    if (card && card.installments > 1 && !card.installmentTotalCents) {
+      setAcceptError("Confira o total do parcelamento antes de pagar.");
+      return;
+    }
+    const storageKey = `proposal-deposit:${proposal.id}`;
+    const key = idempotencyKeyRef.current ?? sessionStorage.getItem(storageKey) ?? createIdempotencyKey(proposal.id);
+    const parsedInput = acceptProposalInputSchema.safeParse({
+      proposalId: proposal.id, paymentMethod, idempotencyKey: key,
+      customerEmail: email || undefined, customerName: customerName.trim() || undefined,
+      phone: phone || undefined, cpfCnpj: digits(cpfCnpj) || undefined, card,
+    });
+    if (!parsedInput.success) {
+      setAcceptError("Confira os dados do pagador e do meio de pagamento.");
       return;
     }
 
-    if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = createIdempotencyKey(proposal.id);
-    }
-
+    idempotencyKeyRef.current = key;
+    sessionStorage.setItem(storageKey, key);
+    submitting.current = true;
     setAccepting(true);
     setAcceptError(null);
+    setOfferPix(false);
 
     try {
-      const response = await fetch("/api/proposals/accept", {
+      const pendingResponse = fetch("/api/proposals/accept", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-proposal-pin": pin },
-        body: JSON.stringify({
-          proposalId: proposal.id,
-          paymentMethod,
-          idempotencyKey: idempotencyKeyRef.current,
-          ...(email ? { customerEmail: email } : {}),
-        }),
+        body: JSON.stringify(parsedInput.data),
+        signal: AbortSignal.timeout(card ? 115_000 : 35_000),
       });
+      if (card) clearCardFields(form);
+      const response = await pendingResponse;
 
       const body: unknown = await response.json().catch(() => null);
 
       if (!response.ok) {
         if (markExpired(response)) return;
         const errorBody = (body ?? {}) as ApiErrorBody;
+        if (errorBody.error === "INSTALLMENT_QUOTE_CHANGED") setQuoteVersion((value) => value + 1);
+        if (errorBody.error === "PAYMENT_CHARGE_NOT_CREATED" || errorBody.error === "CARD_DECLINED" ||
+            errorBody.error === "CARD_UNAVAILABLE") {
+          idempotencyKeyRef.current = null;
+          sessionStorage.removeItem(storageKey);
+          setOfferPix(errorBody.error !== "PAYMENT_CHARGE_NOT_CREATED");
+        }
         setAcceptError(
           errorBody.message ??
             "Não foi possível registrar o aceite agora. Tente novamente.",
@@ -124,6 +165,7 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
       }
 
       setAccepted(parsed.data);
+      sessionStorage.removeItem(storageKey);
       onUpdate({
         status: parsed.data.proposalStatus,
         acceptedAt: new Date().toISOString(),
@@ -133,6 +175,7 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
         "Falha de conexão ao registrar o aceite. Verifique sua internet e tente novamente.",
       );
     } finally {
+      submitting.current = false;
       setAccepting(false);
     }
   }
@@ -217,7 +260,6 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
   const canAccept = canCounter && proposal.depositCents > 0;
   const awaitingCounterReview = !proposal.expired && proposal.status === "COUNTER_PROPOSAL";
   const adminPreview = !proposal.expired && !pin && (proposal.status === "SENT" || proposal.status === "VIEWED");
-  const isAccepted = proposal.status === "ACCEPTED";
   const isDeclined = proposal.status === "DECLINED";
 
   return (
@@ -265,11 +307,15 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <dt>Sinal</dt>
+                      <dt>{accepted.installmentFeeCents ? "Total do sinal no cartão" : "Sinal"}</dt>
                       <dd className="text-on-surface tabular-nums">
                         {formatCurrency(accepted.amountCents)}
                       </dd>
                     </div>
+                    {Boolean(accepted.installmentFeeCents) && <div className="flex items-center justify-between gap-3">
+                      <dt>Taxa de parcelamento incluída</dt>
+                      <dd>{formatCurrency(accepted.installmentFeeCents ?? 0)}</dd>
+                    </div>}
                   </dl>
                   {accepted.duplicate ? (
                     <p className="font-body text-body-sm text-on-surface-muted">
@@ -277,68 +323,24 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
                       cobrança foi gerada.
                     </p>
                   ) : null}
-                  {accepted.checkoutUrl ? (
-                    <ButtonLink
-                      href={accepted.checkoutUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      size="lg"
-                      fullWidth
-                    >
-                      Ir para o pagamento
-                    </ButtonLink>
-                  ) : null}
                 </>
               ) : null}
+              {(deposit || accepted) && <p role="status">{deposit?.status === "PAID" ? "Pagamento do sinal confirmado."
+                : deposit?.status === "UNAVAILABLE" ? "A cobrança do sinal está indisponível."
+                : "Aguardando confirmação do pagamento do sinal."}</p>}
+              {(!deposit || deposit.status === "PENDING") && payment && <PaymentInstructions payment={payment} />}
             </div>
           ) : canAccept ? (
-            <div className="flex flex-col gap-4 border-t border-border pt-5">
-              <fieldset className="flex flex-col gap-3">
-                <legend className="font-title text-title-md text-on-surface">
-                  Forma de pagamento do sinal
-                </legend>
-                <div className="flex flex-col gap-2">
-                  {PAYMENT_OPTIONS.map((option) => {
-                    const selected = paymentMethod === option.value;
-                    return (
-                      <label
-                        key={option.value}
-                        className={cn(
-                          "flex min-h-[44px] cursor-pointer items-start gap-3 rounded-sm border p-3 transition-colors duration-200 focus-within:ring-2 focus-within:ring-primary",
-                          selected
-                            ? "border-primary bg-soft-highlight"
-                            : "border-border bg-surface hover:border-primary",
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="paymentMethod"
-                          value={option.value}
-                          checked={selected}
-                          onChange={() => {
-                            setPaymentMethod(option.value);
-                            setAcceptError(null);
-                          }}
-                          className="mt-0.5 size-4 accent-primary"
-                        />
-                        <span className="flex flex-col">
-                          <span className="font-title text-title-md text-on-surface">
-                            {option.label}
-                          </span>
-                          <span className="font-body text-body-sm text-on-surface-muted">
-                            {option.description}
-                          </span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
+            <form className="flex flex-col gap-4 border-t border-border pt-5" onSubmit={(event) => void handleAccept(event)}>
+              <PaymentMethods value={paymentMethod} disabled={accepting} onChange={(method) => {
+                setPaymentMethod(method); setAcceptError(null); setOfferPix(false);
+              }} />
 
               <Input
-                label="E-mail para recibo (opcional)"
+                label={paymentMethod === "PIX" ? "E-mail para recibo (opcional)" : "E-mail do pagador"}
                 name="customerEmail"
                 type="email"
+                required={paymentMethod !== "PIX"}
                 value={customerEmail}
                 onChange={(event) => {
                   setCustomerEmail(event.target.value);
@@ -348,29 +350,40 @@ export function ProposalResponsePanel({ proposal, pin, onUpdate }: {
                 placeholder="voce@email.com"
                 hint="Usado apenas para enviar o comprovante do sinal."
               />
+              <Input name="proposalPayerName" label="Nome do pagador" required maxLength={120} autoComplete="name"
+                value={customerName} onChange={(event) => setCustomerName(event.target.value)} />
+              {paymentMethod !== "PIX" &&
+                <PhoneInput name="proposalPayerPhone" label="Telefone com DDD" required value={phone} onValueChange={setPhone} />
+              }
+              <Input name="proposalPayerDocument" label="CPF ou CNPJ do pagador" required inputMode="numeric" maxLength={18}
+                value={cpfCnpj} onChange={(event) => setCpfCnpj(formatDocument(event.target.value))} />
+              {paymentMethod === "CREDIT_CARD" && <CardFields amountCents={proposal.depositCents} disabled={accepting} quoteVersion={quoteVersion} />}
 
               {acceptError ? (
                 <Alert tone="error">
                   <p>{acceptError}</p>
                 </Alert>
               ) : null}
+              {offerPix && <Button variant="secondary" onClick={() => {
+                setPaymentMethod("PIX"); setOfferPix(false); setAcceptError(null);
+              }}>Pagar com Pix</Button>}
 
               <Button
                 size="lg"
                 fullWidth
                 loading={accepting}
-                  disabled={counterSending || declining}
-                onClick={handleAccept}
+                disabled={counterSending || declining}
+                type="submit"
               >
                 {accepting
                   ? "Registrando aceite..."
-                  : `Aceitar e pagar ${formatCurrency(proposal.depositCents)}`}
+                  : paymentMethod === "CREDIT_CARD" ? "Aceitar e pagar com cartão" : `Aceitar e pagar ${formatCurrency(proposal.depositCents)}`}
               </Button>
               <p className="font-body text-body-sm text-on-surface-muted">
                 Ao aceitar, você concorda com os termos desta proposta e
                 autoriza a emissão da cobrança do sinal.
               </p>
-            </div>
+            </form>
           ) : awaitingCounterReview || adminPreview ? null : (
             <div className="border-t border-border pt-5">
               {proposal.expired ? (

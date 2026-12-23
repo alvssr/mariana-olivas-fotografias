@@ -15,11 +15,13 @@ const KNOWN_ERROR_CODES = new Set([
   "invalid_environment",
   "invalid_access_token",
   "invalid_action",
+  "invalid_creditCard",
+  "invalid_creditCardHolderInfo",
 ]);
 
 /** Erro HTTP do Asaas com status preservado para classificação pela aplicação. */
 export class AsaasHttpError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly codes: readonly string[] = []) {
     super(`Falha na comunicação com Asaas (HTTP ${status}).`);
   }
 }
@@ -28,11 +30,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function extractErrorCode(payload: unknown): string | undefined {
-  if (!isRecord(payload) || !Array.isArray(payload.errors)) return undefined;
-  const first: unknown = payload.errors[0];
-  if (!isRecord(first) || typeof first.code !== "string") return undefined;
-  return first.code;
+function extractErrorCodes(payload: unknown): string[] {
+  if (!isRecord(payload) || !Array.isArray(payload.errors)) return [];
+  return payload.errors.flatMap((entry: unknown) =>
+    isRecord(entry) && typeof entry.code === "string" && KNOWN_ERROR_CODES.has(entry.code) ? [entry.code] : []);
 }
 
 /**
@@ -57,7 +58,8 @@ export class AsaasHttpClient {
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: "no-store",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      redirect: "error",
+      signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
     }).catch((error: unknown) => {
       console.error(REQUEST_LOG_EVENT, {
         resource,
@@ -69,15 +71,14 @@ export class AsaasHttpClient {
 
     if (!response.ok) {
       const payload: unknown = await response.json().catch(() => null);
-      const code = extractErrorCode(payload);
+      const codes = extractErrorCodes(payload);
       console.error(REQUEST_LOG_EVENT, {
         resource,
         method,
         status: response.status,
-        code:
-          code && KNOWN_ERROR_CODES.has(code) ? code : PROVIDER_ERROR_CODE,
+        code: codes[0] ?? PROVIDER_ERROR_CODE,
       });
-      throw new AsaasHttpError(response.status);
+      throw new AsaasHttpError(response.status, codes);
     }
 
     return (await response.json()) as T;

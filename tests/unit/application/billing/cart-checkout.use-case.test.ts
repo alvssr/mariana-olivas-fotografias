@@ -8,6 +8,9 @@ import { RequestOriginalDownloadUseCase } from "@/application/use-cases/gallerie
 import { GalleryType } from "@/domain/enums/gallery-type";
 import { Money } from "@/domain/value-objects/money";
 import { aDeliveredGallery, aPhoto, createHarness } from "../../../support/in-memory";
+import { cartCheckoutInputSchema } from "@/application/dtos/cart";
+import { acceptProposalInputSchema } from "@/application/dtos/proposals";
+import { testCard, testClientIp, testPayer } from "../../../support/checkout-payment";
 
 function setup() {
   const harness = createHarness();
@@ -52,6 +55,36 @@ function setup() {
 }
 
 describe("checkout unificado", () => {
+  it.each(["PIX", "BOLETO", "CREDIT_CARD"])("valida os dados de %s em ambos os checkouts", (paymentMethod) => {
+    const { input } = setup();
+    const proposal = { ...testPayer, proposalId: "proposal-1", idempotencyKey: "attempt-1", paymentMethod };
+    const card = paymentMethod === "CREDIT_CARD" ? testCard : undefined;
+    expect(cartCheckoutInputSchema.safeParse({ ...input, paymentMethod, card }).success).toBe(true);
+    expect(acceptProposalInputSchema.safeParse({ ...proposal, card }).success).toBe(true);
+    expect(cartCheckoutInputSchema.safeParse({ ...input, paymentMethod, card: { ...testCard, ccv: "12345" } }).success).toBe(false);
+    expect(acceptProposalInputSchema.safeParse({ ...proposal, cpfCnpj: "123" }).success).toBe(false);
+    expect(cartCheckoutInputSchema.safeParse({ ...input, paymentMethod, card, remoteIp: "1.2.3.4" }).success).toBe(false);
+  });
+
+  it("exige confirmação da taxa atual e guarda o acréscimo no total conciliado", async () => {
+    const { harness, checkout, input } = setup();
+    const quoteInstallmentTotal = vi.fn().mockResolvedValue(2075);
+    Object.assign(harness.payments, { quoteInstallmentTotal });
+    const details = { ...input, paymentMethod: "CREDIT_CARD", card: {
+      ...testCard, installments: 2, installmentTotalCents: 2050,
+    } };
+    await expect(checkout.execute(details, testClientIp)).rejects.toMatchObject({ code: "INSTALLMENT_QUOTE_CHANGED" });
+    expect(harness.payments.charges).toHaveLength(0);
+    expect(harness.repositories.orders.all()).toHaveLength(0);
+
+    const receipt = await checkout.execute({
+      ...details, card: { ...details.card, installmentTotalCents: 2075 },
+    }, testClientIp);
+    expect(quoteInstallmentTotal).toHaveBeenCalledWith(2002, 2);
+    expect(receipt.installmentFeeCents).toBe(73);
+    expect(harness.payments.charges[0]?.amountCents).toBe(2075);
+    expect(harness.repositories.transactions.all()[0]?.amount.toCents()).toBe(2075);
+  });
   it.each([
     ["clientName", undefined],
     ["clientName", "   "],

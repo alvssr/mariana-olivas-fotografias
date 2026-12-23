@@ -100,6 +100,7 @@ export function buildStatement(rows: readonly StatementRow[]): StatementEntry[] 
       canOverrideStatus: canOverrideOrderStatus(orderStatus, transaction.status),
       amountCents: transaction.amount.toCents(),
       amountFormatted: transaction.amount.format(),
+      ...(transaction.gatewayNet && { gatewayNetFormatted: transaction.gatewayNet.format() }),
     }));
 }
 

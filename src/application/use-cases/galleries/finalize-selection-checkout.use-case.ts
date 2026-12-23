@@ -6,6 +6,7 @@ import { GalleryMediaType } from "@/domain/enums/gallery-media-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
 import { Money } from "@/domain/value-objects/money";
+import { Phone } from "@/domain/value-objects/phone";
 import {
   finalizeSelectionCheckoutInputSchema,
   finalizeSelectionCheckoutOutputSchema,
@@ -17,7 +18,7 @@ import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
-import { matchesCheckoutOrder, runCheckout } from "../billing/run-checkout";
+import { matchesCheckoutOrder, readCheckoutPayment, runCheckout } from "../billing/run-checkout";
 
 const SCOPE = "gallery-selection-checkout";
 
@@ -164,6 +165,7 @@ export class FinalizeSelectionCheckoutUseCase {
           items,
           discount: Money.fromCents(price.discountCents),
           clientEmail,
+          clientPhone: clientEmail ? Phone.create(input.phone) : undefined,
           createdAt: now,
         });
         order.requestPayment(input.paymentMethod);
@@ -224,6 +226,7 @@ export class FinalizeSelectionCheckoutUseCase {
       }),
     );
 
-    return result;
+    const payment = await readCheckoutPayment(this.deps.payments, result.externalId, input.paymentMethod);
+    return finalizeSelectionCheckoutOutputSchema.parse({ ...result, payment });
   }
 }

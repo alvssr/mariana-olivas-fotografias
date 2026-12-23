@@ -13,6 +13,7 @@ import {
   route,
 } from "./http-utils";
 import { json, readJson } from "./responses";
+import { cardCheckoutIp } from "./card-checkout-request";
 
 const GALLERY_ID_FIELD = "galleryId";
 const GALLERY_ID_SEGMENT_FROM_END = 2;
@@ -23,7 +24,10 @@ const HTTP_CLIENT_KEY = "http";
 export const purchase = command(cases.PurchasePublicPhotosUseCase);
 
 /** Cria ou recupera a cobrança única do carrinho de álbuns. */
-export const cartCheckout = command(CartCheckoutUseCase);
+export const cartCheckout = route(async (deps, request) => {
+  const body = await readJson(request, 512 * 1024);
+  return json(await new CartCheckoutUseCase(deps).execute(body, await cardCheckoutIp(request, body, deps)));
+});
 export const cartStatus = route(async (deps, request) =>
   json(await new CartCheckoutUseCase(deps).recover(await readJson(request))),
 );

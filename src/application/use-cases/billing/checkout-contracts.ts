@@ -1,6 +1,6 @@
 import type { Order } from "@/domain/entities/order";
 import type { PaymentMethod } from "@/domain/enums/payment-method";
-import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
+import type { CreateChargeInput, PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkContext, UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 
 /** Versão do registro de idempotência do checkout (contrato persistido). */
@@ -15,7 +15,7 @@ export interface CheckoutResult {
 
 export type CheckoutDetails<T> = Omit<
   T,
-  "externalId" | "checkoutUrl" | "transactionId" | "duplicate"
+  "externalId" | "checkoutUrl" | "transactionId" | "duplicate" | "payment"
 >;
 
 export type CheckoutPlan<T> =
@@ -66,6 +66,7 @@ export interface CheckoutOptions<T extends CheckoutResult> {
   phone?: string;
   cpfCnpj?: string;
   customerName?: string;
+  card?: CreateChargeInput["card"];
   request: readonly unknown[];
   exclusiveResource?: string;
   prepare(tx: UnitOfWorkContext): Promise<CheckoutPlan<T>>;

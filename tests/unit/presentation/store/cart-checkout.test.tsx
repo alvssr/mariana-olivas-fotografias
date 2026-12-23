@@ -198,7 +198,7 @@ describe("carrinho de álbuns", () => {
     expect(localStorage).toHaveLength(0);
     expect(sessionStorage).toHaveLength(0);
     expect(fetchMock).toHaveBeenLastCalledWith("/api/store/cart/status", expect.objectContaining({
-      body: JSON.stringify({ downloadToken: token }),
+      body: JSON.stringify({ downloadToken: token, includePayment: true }),
     }));
   });
 
@@ -222,7 +222,7 @@ describe("carrinho de álbuns", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/store/cart/status", expect.objectContaining({
-      body: JSON.stringify({ downloadToken: orders[1] }),
+      body: JSON.stringify({ downloadToken: orders[1], includePayment: true }),
     }));
     expect(container.textContent).toContain("Pagamento confirmado");
     expect(localStorage).toHaveLength(0);
@@ -240,7 +240,7 @@ describe("carrinho de álbuns", () => {
     await act(async () => resume.click());
     expect(container.textContent).toContain("Aguardando confirmação automática");
     expect(fetchMock).toHaveBeenLastCalledWith("/api/store/cart/status", expect.objectContaining({
-      body: JSON.stringify({ downloadToken: token }),
+      body: JSON.stringify({ downloadToken: token, includePayment: true }),
     }));
   });
 

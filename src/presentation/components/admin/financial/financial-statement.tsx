@@ -230,6 +230,11 @@ export function FinancialStatement({
                   </td>
                   <td className="px-gutter-lg py-3.5 text-right font-title text-title-md text-on-surface tabular-nums">
                     {statementCurrency.format(entry.amountCents / 100)}
+                    {entry.gatewayNetFormatted && entry.status === "PAID" && !entry.disputed && (
+                      <span className="block font-body text-body-sm text-on-surface-muted">
+                        Líquido Asaas: {entry.gatewayNetFormatted}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))

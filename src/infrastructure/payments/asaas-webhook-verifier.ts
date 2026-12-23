@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { WebhookVerifierPort } from "@/application/ports/webhook-verifier.port";
 
 const ACCESS_TOKEN_HEADER = "asaas-access-token";
@@ -11,7 +11,7 @@ export class AsaasWebhookVerifier implements WebhookVerifierPort {
   private readonly secret: Buffer;
 
   constructor(secret: string) {
-    this.secret = Buffer.from(secret, "utf8");
+    this.secret = createHash("sha256").update(secret, "utf8").digest();
   }
 
   async verify(input: {
@@ -21,10 +21,7 @@ export class AsaasWebhookVerifier implements WebhookVerifierPort {
     if (!received) {
       return false;
     }
-    const receivedBuffer = Buffer.from(received, "utf8");
-    return (
-      receivedBuffer.length === this.secret.length &&
-      timingSafeEqual(receivedBuffer, this.secret)
-    );
+    const receivedDigest = createHash("sha256").update(received, "utf8").digest();
+    return timingSafeEqual(receivedDigest, this.secret);
   }
 }

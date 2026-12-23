@@ -67,6 +67,8 @@ async function reconcileMissingCharge<T extends CheckoutResult>(
   | { kind: "attempt"; chargeAttemptAt: number }
 > {
   const { options, idempotency, order, intent } = context;
+  // shortcut: an ambiguous card attempt needs provider reconciliation before any new debit.
+  if (context.method === "CREDIT_CARD" && options.card) throw new CheckoutPendingError();
   const outcome = await idempotency.runLocked(async (tx) => {
     const current = await idempotency.read(tx);
     if (isFinishedRecord(current)) {
@@ -106,6 +108,9 @@ async function createChargeWithRecovery<T extends CheckoutResult>(
 ): Promise<ChargeResult> {
   const { options, order, method, intent } = context;
   try {
+    if (options.card && reference.amountCents < options.card.installments) {
+      throw new PaymentChargeNotCreatedError("O valor não pode ser dividido nesse número de parcelas.");
+    }
     return await options.payments.createCharge({
       ...reference,
       method,
@@ -114,7 +119,8 @@ async function createChargeWithRecovery<T extends CheckoutResult>(
       cpfCnpj: options.cpfCnpj,
       customerName: options.customerName,
       customerEmail: order.clientEmail?.value,
-      idempotencyKey: order.id,
+      ...(options.card ? { card: options.card } : {}),
+      idempotencyKey: options.card ? `${order.id}:${chargeAttemptAt}` : order.id,
     });
   } catch (error) {
     if (!(error instanceof PaymentChargeNotCreatedError)) {

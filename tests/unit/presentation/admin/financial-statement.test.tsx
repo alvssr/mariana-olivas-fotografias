@@ -41,6 +41,7 @@ const details: AdminOrderDetails = {
   discountCents: 1000,
   netCents: 5000,
   buyerEmail: "ana@example.com",
+  buyerPhone: null,
   items: [{ id: "item-1", description: "Fotos da formatura", quantity: 2, subtotalCents: 5000 }],
   media: [{ id: "photo-1", fileName: "formatura.jpg" }],
   gatewayReference: "pay_123",
@@ -135,6 +136,10 @@ it("mantém o total bruto e informa que sinais já estão contabilizados em Paco
     netRevenueFormatted: "R$ 100,00",
     availableBalanceCents: 10000,
     availableBalanceFormatted: "R$ 100,00",
+    asaasRevenue: {
+      grossFormatted: "R$ 100,00", feesFormatted: "R$ 3,00", netFormatted: "R$ 97,00",
+      reportedPayments: 1, missingPayments: 2,
+    },
     receivableCents: 0,
     receivableFormatted: "R$ 0,00",
     averageTicketCents: 10000,
@@ -157,4 +162,38 @@ it("mantém o total bruto e informa que sinais já estão contabilizados em Paco
     "SinaisIncluídos em Pacotes",
   ]);
   expect(container.querySelectorAll('section[aria-label="Indicadores financeiros"] svg[aria-hidden="true"]')).toHaveLength(4);
+  const asaas = container.querySelector('section[aria-label="Receita após tarifas do Asaas"]');
+  expect(asaas?.textContent).toContain("R$ 97,00");
+  expect(asaas?.textContent).toContain("Tarifas R$ 3,00");
+  expect(asaas?.textContent).toContain("2 pagamento(s) sem valor líquido");
+});
+
+it.each(["11987654321", null])("oferece entrega via WhatsApp somente com número do comprador (%s)", async (buyerPhone) => {
+  const path = `/entrega#pedido=${"a".repeat(64)}`;
+  fetchMock.mockResolvedValueOnce(Response.json({ ...details, buyerPhone, canShareDelivery: true }))
+    .mockResolvedValueOnce(Response.json({ path }));
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click());
+  const dialog = container.querySelector("dialog")!;
+  const findButton = (label: string) => [...dialog.querySelectorAll("button")].find(({ textContent }) => textContent?.includes(label));
+  await act(async () => findButton("Gerar link de entrega")!.click());
+  expect(findButton("Copiar link de entrega")).toBeDefined();
+
+  const whatsapp = [...dialog.querySelectorAll<HTMLAnchorElement>('a[href^="https://wa.me/"]')]
+    .find(({ textContent }) => textContent?.includes("Enviar pelo WhatsApp"));
+  if (buyerPhone) {
+    expect(dialog.textContent).toContain("(11) 98765-4321");
+    expect(whatsapp && new URL(whatsapp.href).pathname).toBe("/5511987654321");
+    expect(whatsapp && new URL(whatsapp.href).searchParams.get("text")).toContain(new URL(path, location.origin).href);
+  } else expect(whatsapp).toBeUndefined();
+});
+
+it("permite contatar o comprador de um pedido pendente sem liberar a entrega", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({
+    ...details, buyerPhone: "11987654321", orderStatus: OrderStatus.AWAITING_PAYMENT,
+    transactionStatus: TransactionStatus.PENDING, canShareDelivery: false,
+  }));
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click());
+  const dialog = container.querySelector("dialog")!;
+  expect(dialog.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')?.href).toMatch(/^https:\/\/wa\.me\/5511987654321/);
+  expect(dialog.textContent).not.toContain("Gerar link de entrega");
 });

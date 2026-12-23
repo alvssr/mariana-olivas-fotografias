@@ -689,6 +689,24 @@ export class InMemoryTransactionRepository
       .reduce((total, transaction) => total + transaction.amount.toCents(), 0);
   }
 
+  async summarizeGatewayRevenue(filter?: TransactionListFilter) {
+    const byId = new Map(this.listOrders().map((order) => [order.id, order]));
+    const totals = { grossCents: 0, netCents: 0, reportedPayments: 0, missingPayments: 0 };
+    for (const transaction of this.items.values()) {
+      const order = byId.get(transaction.orderId);
+      if (transaction.status !== TransactionStatus.PAID || !order?.isPaid || order.isDisputed ||
+          !inRange(transaction.createdAt, filter)) continue;
+      if (!transaction.gatewayNet) {
+        totals.missingPayments += 1;
+        continue;
+      }
+      totals.grossCents += transaction.amount.toCents();
+      totals.netCents += transaction.gatewayNet.toCents();
+      totals.reportedPayments += 1;
+    }
+    return totals;
+  }
+
   async summarizeMonthlyRefundedCents(range: {
     from: Date;
     to: Date;

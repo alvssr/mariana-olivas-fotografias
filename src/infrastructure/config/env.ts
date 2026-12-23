@@ -34,6 +34,7 @@ export const envSchema = z.object({
 
   // Gateway de pagamentos (Asaas)
   ASAAS_API_KEY: z.string().min(1),
+  ASAAS_TRUSTED_CLIENT_IP_HEADER: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/).optional(),
   ASAAS_WEBHOOK_SECRET: z
     .string()
     .min(32, "ASAAS_WEBHOOK_SECRET deve ter entre 32 e 255 caracteres")

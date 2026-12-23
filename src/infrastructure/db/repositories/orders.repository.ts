@@ -26,6 +26,7 @@ import type {
   OrderRepository,
 } from "@/application/ports/order.repository";
 import type {
+  GatewayRevenueTotals,
   MonthlyRefundTotals,
   StatementRow,
   TransactionListFilter,
@@ -228,6 +229,7 @@ export class DrizzleOrderRepository implements OrderRepository {
           type: row.type,
           status: row.status,
           clientEmail: row.clientEmail,
+          clientPhone: row.clientPhone,
           galleryId: row.galleryId,
           photoIds: row.photoIds,
           paymentMethod: row.paymentMethod,
@@ -367,6 +369,20 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     return row?.cents ?? 0;
   }
 
+  async summarizeGatewayRevenue(filter?: TransactionListFilter): Promise<GatewayRevenueTotals> {
+    const [row] = await this.db.select({
+      grossCents: sql`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.gatewayNetCents} is not null), 0)`.mapWith(Number),
+      netCents: sql`coalesce(sum(${transactions.gatewayNetCents}), 0)`.mapWith(Number),
+      reportedPayments: sql`count(${transactions.gatewayNetCents})`.mapWith(Number),
+      missingPayments: sql`count(*) - count(${transactions.gatewayNetCents})`.mapWith(Number),
+    })
+      .from(transactions)
+      .innerJoin(orders, eq(orders.id, transactions.orderId))
+      .where(and(eq(transactions.status, TransactionStatus.PAID), isNull(orders.disputedAt),
+        inArray(orders.status, [OrderStatus.PAID, OrderStatus.DELIVERED]), ...dateRange(transactions.createdAt, filter)));
+    return row!;
+  }
+
   async summarizeMonthlyRefundedCents(range: {
     from: Date;
     to: Date;
@@ -398,6 +414,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
         set: {
           orderId: row.orderId,
           amountCents: row.amountCents,
+          gatewayNetCents: row.gatewayNetCents,
           method: row.method,
           status: row.status,
           externalId: row.externalId,

@@ -70,6 +70,7 @@ export class GetFinancialDashboardUseCase {
       paidBuckets,
       refundedBuckets,
       fetchedRows,
+      gatewayRevenue,
     ] = await Promise.all([
       this.deps.orders.summarizeForDashboard(filter),
       this.deps.transactions.sumRefundedCents(filter),
@@ -79,6 +80,7 @@ export class GetFinancialDashboardUseCase {
         ...statementFilters(input),
         limit: STATEMENT_RECENT_LIMIT + 1,
       }),
+      this.deps.transactions.summarizeGatewayRevenue(filter),
     ]);
     const statementTruncated = fetchedRows.length > STATEMENT_RECENT_LIMIT;
     const rows = fetchedRows.slice(0, STATEMENT_RECENT_LIMIT);
@@ -105,6 +107,13 @@ export class GetFinancialDashboardUseCase {
         netRevenueFormatted: Money.fromCents(netCents).format(),
         availableBalanceCents: netCents,
         availableBalanceFormatted: Money.fromCents(netCents).format(),
+        asaasRevenue: {
+          grossFormatted: Money.fromCents(gatewayRevenue.grossCents).format(),
+          feesFormatted: Money.fromCents(gatewayRevenue.grossCents - gatewayRevenue.netCents).format(),
+          netFormatted: Money.fromCents(gatewayRevenue.netCents).format(),
+          reportedPayments: gatewayRevenue.reportedPayments,
+          missingPayments: gatewayRevenue.missingPayments,
+        },
         receivableCents,
         receivableFormatted: Money.fromCents(receivableCents).format(),
         averageTicketCents,

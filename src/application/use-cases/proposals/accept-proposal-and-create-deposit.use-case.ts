@@ -5,11 +5,16 @@ import { Money } from "@/domain/value-objects/money";
 import { isWonQuoteStatus, QuoteRequestStatus } from "@/domain/enums/quote-request-status";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { OrderType } from "@/domain/enums/order-type";
+import { OrderStatus } from "@/domain/enums/order-status";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { Phone } from "@/domain/value-objects/phone";
 import { BusinessRuleError, InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
 import {
   acceptProposalInputSchema,
   acceptProposalOutputSchema,
+  proposalDepositInputSchema,
+  proposalDepositOutputSchema,
   type AcceptProposalOutput,
 } from "@/application/dtos/proposals";
 import { IdempotencyConflictError, NotFoundError } from "@/application/errors/application-error";
@@ -18,7 +23,10 @@ import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import { generateId } from "@/application/shared/id";
-import { runCheckout } from "../billing/run-checkout";
+import { readCheckoutPayment, runCheckout } from "../billing/run-checkout";
+import { isFinishedRecord, type StoredCheckout } from "../billing/checkout-contracts";
+import { fingerprint } from "../billing/checkout-fingerprint";
+import { QuoteInstallmentUseCase } from "../billing/quote-installment.use-case";
 
 import { authorizeProposalClient, PROPOSAL_DEPOSIT_RESERVATION, type ProposalAccessDeps } from "./proposal-access";
 
@@ -41,8 +49,11 @@ export interface AcceptProposalDeps extends ProposalAccessDeps {
 export class AcceptProposalAndCreateDepositUseCase {
   constructor(private readonly deps: AcceptProposalDeps) {}
 
-  async execute(rawInput: unknown, pin?: string): Promise<AcceptProposalOutput> {
+  async execute(rawInput: unknown, pin?: string, remoteIp?: string): Promise<AcceptProposalOutput> {
     const input = acceptProposalInputSchema.parse(rawInput);
+    if (input.card && !remoteIp) throw new BusinessRuleError("Cartão indisponível. Escolha Pix ou boleto.");
+    const method = PaymentMethod[input.paymentMethod];
+    const phone = input.phone ? Phone.create(input.phone).value : undefined;
     const idFactory = this.deps.idFactory ?? generateId;
 
     const customerEmail = input.customerEmail ? Email.create(input.customerEmail) : undefined;
@@ -50,8 +61,11 @@ export class AcceptProposalAndCreateDepositUseCase {
       ...this.deps,
       scope: SCOPE,
       key: input.idempotencyKey,
-      paymentMethod: input.paymentMethod,
-      request: [input.proposalId, customerEmail?.value],
+      paymentMethod: method,
+      phone, cpfCnpj: input.cpfCnpj, customerName: input.customerName,
+      card: input.card && remoteIp ? { ...input.card, remoteIp } : undefined,
+      request: [input.proposalId, customerEmail?.value, ...(input.customerName || method !== PaymentMethod.PIX
+        ? [method, input.customerName, phone, input.cpfCnpj, input.card?.installments, input.card?.installmentTotalCents] : [])],
       exclusiveResource: input.proposalId,
       parseOutput: (value) => acceptProposalOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
@@ -72,22 +86,23 @@ export class AcceptProposalAndCreateDepositUseCase {
         proposal.assertCanAccept(now);
 
         const orderId = idFactory("order");
+        const fee = await new QuoteInstallmentUseCase(this.deps).feeFor(proposal.depositAmount, input.card);
+        const items = [OrderItem.create({
+          id: idFactory("item"), description: `Sinal — ${proposal.title}`,
+          unitPrice: proposal.depositAmount, quantity: 1,
+        })];
+        if (fee.isPositive()) items.push(OrderItem.create({
+          id: idFactory("item"), description: "Taxa de parcelamento", unitPrice: fee, quantity: 1,
+        }));
         const order = Order.create({
           id: orderId,
           type: OrderType.PACKAGE,
           discount: Money.zero(),
-          items: [
-            OrderItem.create({
-              id: idFactory("item"),
-              description: `Sinal — ${proposal.title}`,
-              unitPrice: proposal.depositAmount,
-              quantity: 1,
-            }),
-          ],
+          items,
           clientEmail: customerEmail,
           createdAt: now,
         });
-        order.requestPayment(input.paymentMethod);
+        order.requestPayment(method);
         return {
           order,
           description: `Sinal da proposta ${proposal.id}`,
@@ -95,7 +110,8 @@ export class AcceptProposalAndCreateDepositUseCase {
             proposalId: proposal.id,
             proposalStatus: ProposalStatus.ACCEPTED,
             orderId,
-            amountCents: proposal.depositAmount.toCents(),
+            amountCents: order.total.toCents(),
+            installmentFeeCents: fee.isPositive() ? fee.toCents() : undefined,
           },
         };
       },
@@ -145,6 +161,29 @@ export class AcceptProposalAndCreateDepositUseCase {
       }),
     );
 
-    return result;
+    const payment = await readCheckoutPayment(this.deps.payments, result.externalId, method);
+    return acceptProposalOutputSchema.parse({ ...result, payment });
+  }
+
+  /** Recover an existing deposit using the same PIN as the proposal. */
+  async recover(rawInput: unknown, pin?: string) {
+    const { proposalId, includePayment } = proposalDepositInputSchema.parse(rawInput);
+    const resource = await fingerprint([proposalId]);
+    const current = await this.deps.unitOfWork.run(async (tx) => {
+      await authorizeProposalClient(await tx.proposals.findById(proposalId), pin, this.deps);
+      const owner = await tx.idempotency.get<{ key: string }>(`${SCOPE}:resource`, resource);
+      const record = owner && await tx.idempotency.get<StoredCheckout<AcceptProposalOutput>>(SCOPE, owner.key);
+      if (!isFinishedRecord(record) || record.output.proposalId !== proposalId) throw new NotFoundError("Sinal da proposta");
+      const order = await tx.orders.findById(record.output.orderId);
+      if (!order) throw new NotFoundError("Sinal da proposta");
+      return { order, externalId: record.output.externalId };
+    });
+    const { order } = current;
+    const pending = order.status === OrderStatus.AWAITING_PAYMENT || order.status === OrderStatus.PENDING;
+    return proposalDepositOutputSchema.parse({
+      status: pending ? "PENDING" : order.isPaid && !order.isDisputed ? "PAID" : "UNAVAILABLE",
+      payment: includePayment && pending
+        ? await readCheckoutPayment(this.deps.payments, current.externalId, order.paymentMethod) : undefined,
+    });
   }
 }

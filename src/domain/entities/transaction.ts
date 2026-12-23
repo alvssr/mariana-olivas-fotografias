@@ -16,6 +16,7 @@ export interface TransactionProps {
   externalId?: string;
   createdAt?: Date;
   processedAt?: Date;
+  gatewayNet?: Money;
 }
 
 /**
@@ -56,6 +57,7 @@ export class Transaction {
   private readonly createdAtValue: Date;
   private statusValue: TransactionStatus;
   private processedAtValue: Date | null;
+  private gatewayNetValue: Money | null = null;
 
   private constructor(props: TransactionProps) {
     this.idValue = requireNonEmptyString(props.id, "ID da transação");
@@ -77,6 +79,7 @@ export class Transaction {
     if (!this.amountValue.isPositive()) {
       throw new ValidationError("Valor da transação deve ser positivo.");
     }
+    if (props.gatewayNet) this.recordGatewayNet(props.gatewayNet);
   }
 
   static create(props: TransactionProps): Transaction {
@@ -93,6 +96,17 @@ export class Transaction {
 
   get amount(): Money {
     return this.amountValue;
+  }
+
+  get gatewayNet(): Money | null {
+    return this.gatewayNetValue;
+  }
+
+  recordGatewayNet(amount: Money): void {
+    if (amount.toCents() < 0 || amount.toCents() > this.amount.toCents()) {
+      throw new ValidationError("Valor líquido inválido para a transação.");
+    }
+    this.gatewayNetValue = amount;
   }
 
   get method(): PaymentMethod {

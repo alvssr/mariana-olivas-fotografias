@@ -1,6 +1,7 @@
 import { ZodError } from "zod";
 import {
   ApplicationError,
+  CardDeclinedError,
   CheckoutPendingError,
   IdempotencyConflictError,
   InvalidUploadError,
@@ -24,7 +25,7 @@ import {
   ProposalExpiredError,
   ValidationError,
 } from "@/domain/errors/domain-error";
-import { HttpError, InvalidJsonError } from "./http-error";
+import { HttpError, InvalidJsonError, PayloadTooLargeError } from "./http-error";
 
 export interface ErrorBody {
   error: string;
@@ -52,12 +53,37 @@ export function parseJsonText(raw: string): unknown {
   }
 }
 
-export async function readJson(request: Request): Promise<unknown> {
-  const raw = await request.text();
+export async function readJson(request: Request, maxBytes?: number): Promise<unknown> {
+  const raw = maxBytes === undefined ? await request.text() : await readBoundedBody(request, maxBytes);
   if (raw.trim().length === 0) {
     throw new InvalidJsonError("Corpo da requisição é obrigatório.");
   }
   return parseJsonText(raw);
+}
+
+/** Enforce the byte limit while streaming, including requests without Content-Length. */
+async function readBoundedBody(request: Request, maxBytes: number): Promise<string> {
+  if (Number(request.headers.get("content-length")) > maxBytes) throw new PayloadTooLargeError();
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new PayloadTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
 }
 
 function build(
@@ -91,7 +117,7 @@ export function toErrorResponse(
         message: "Dados inválidos.",
         issues: error.issues.map((issue) => ({
           path: issue.path.join("."),
-          message: issue.message,
+          message: issue.code === "unrecognized_keys" ? "O corpo contém campos não reconhecidos." : issue.message,
         })),
       } satisfies ErrorBody,
       { status: 400, headers: { "Cache-Control": "no-store" } },
@@ -124,6 +150,7 @@ export function toErrorResponse(
     return build(409, error.code, error.message, { "Retry-After": "2" });
   }
 
+  if (error instanceof CardDeclinedError) return build(422, error.code, error.message);
   if (error instanceof PaymentChargeNotCreatedError || error instanceof PaymentCancellationUnconfirmedError) {
     return build(502, error.code, error.message);
   }

@@ -20,6 +20,7 @@ import { OrderType } from "@/domain/enums/order-type";
 import { BusinessRuleError } from "@/domain/errors/domain-error";
 import { Email } from "@/domain/value-objects/email";
 import { Money } from "@/domain/value-objects/money";
+import { Phone } from "@/domain/value-objects/phone";
 import { albumDeliveryDeadline } from "@/domain/services/album-delivery";
 import { loadSelection, type FinalizeSelectionCheckoutDeps } from "../galleries/finalize-selection-checkout.use-case";
 import { UnlockGalleryByPinUseCase, type UnlockGalleryByPinDeps } from "../galleries/unlock-gallery-by-pin.use-case";
@@ -27,7 +28,9 @@ import { loadPurchasablePublicPhotos } from "../public-store/load-purchasable-pu
 import { isCheckoutRecord, type StoredCheckout } from "./checkout-contracts";
 import { fingerprint } from "./checkout-fingerprint";
 import { canDeliverOrder, findOrderByDeliveryLink, issueOrderDeliveryLink } from "./order-delivery-link";
-import { runCheckout } from "./run-checkout";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { readCheckoutPayment, runCheckout } from "./run-checkout";
+import { QuoteInstallmentUseCase } from "./quote-installment.use-case";
 
 const SCOPE = "album-cart";
 type Deps = FinalizeSelectionCheckoutDeps & UnlockGalleryByPinDeps & {
@@ -38,8 +41,10 @@ type Deps = FinalizeSelectionCheckoutDeps & UnlockGalleryByPinDeps & {
 export class CartCheckoutUseCase {
   constructor(private readonly deps: Deps) {}
 
-  async execute(rawInput: unknown): Promise<CartCheckoutOutput> {
+  async execute(rawInput: unknown, remoteIp?: string): Promise<CartCheckoutOutput> {
     const input = cartCheckoutInputSchema.parse(rawInput);
+    if (input.card && !remoteIp) throw new BusinessRuleError("Cartão indisponível. Escolha Pix ou boleto.");
+    const method = PaymentMethod[input.paymentMethod];
     const requiredGroups = [...input.groups].sort((left, right) => left.albumId.localeCompare(right.albumId));
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
@@ -66,8 +71,10 @@ export class CartCheckoutUseCase {
       phone: input.phone,
       cpfCnpj: input.cpfCnpj,
       customerName: input.clientName,
+      card: input.card && remoteIp ? { ...input.card, remoteIp } : undefined,
       request: [requiredGroups.map(({ albumId, photoIds, kind, expectedPrice }) =>
-        [albumId, kind, [...photoIds].sort(), expectedPrice]), input.paymentMethod, input.phone, input.cpfCnpj, clientEmail.value, input.clientName],
+        [albumId, kind, [...photoIds].sort(), expectedPrice]), input.paymentMethod, input.phone, input.cpfCnpj, clientEmail.value, input.clientName,
+        ...(input.card ? [input.card.installments, input.card.installmentTotalCents] : [])],
       parseOutput: (value) => cartCheckoutOutputSchema.parse(value),
       newTransactionId: () => idFactory("transaction"),
       replayLegacy: async () => { throw new IdempotencyConflictError(); },
@@ -113,12 +120,20 @@ export class CartCheckoutUseCase {
           purchasedIds.push(...photoIds, ...videoIds);
         }
         if (!items.length) throw new BusinessRuleError("O carrinho não tem mídias a cobrar.");
+        const base = groups.reduce((sum, group) => sum.add(Money.fromCents(group.totalCents)), Money.zero());
+        const fee = await new QuoteInstallmentUseCase(this.deps).feeFor(base, input.card);
+        if (fee.isPositive()) items.push(OrderItem.create({
+          id: idFactory("item"), description: "Taxa de parcelamento", unitPrice: fee, quantity: 1,
+        }));
         const order = Order.create({
           id: orderId, type: OrderType.ALBUM, items, photoIds: purchasedIds, clientEmail, createdAt: now,
+          clientPhone: Phone.create(input.phone),
           discount: groups.reduce((sum, group) => sum.add(Money.fromCents(group.discountCents)), Money.zero()),
         });
-        order.requestPayment(input.paymentMethod);
-        return { order, description: "Compra de mídias — Mariana Olivas Fotografias", details: { orderId, groups } };
+        order.requestPayment(method);
+        return { order, description: "Compra de mídias — Mariana Olivas Fotografias", details: {
+          orderId, groups, installmentFeeCents: fee.isPositive() ? fee.toCents() : undefined,
+        } };
       },
       beforeRetry: async (tx) => {
         for (const group of requiredGroups) await loadPurchasableAlbum(tx, group);
@@ -150,12 +165,13 @@ export class CartCheckoutUseCase {
         this.deps.logger.warn("cart.recovery_mail.failed", { orderId: output.orderId });
       }
     }
-    return output;
+    const payment = await readCheckoutPayment(this.deps.payments, output.externalId, method);
+    return cartCheckoutOutputSchema.parse({ ...output, payment });
   }
 
   /** Recupera o recibo pelo comprovante opaco, sem retornar PIN ou endereço de e-mail. */
   async recover(rawInput: unknown, resend = false): Promise<CartOrderOutput> {
-    const { downloadToken } = cartOrderInputSchema.parse(rawInput);
+    const { downloadToken, includePayment } = cartOrderInputSchema.parse(rawInput);
     const key = await fingerprint([downloadToken]);
     const result = await this.deps.unitOfWork.run(async (tx) => {
       const record = await tx.idempotency.get<StoredCheckout<CartCheckoutOutput>>(SCOPE, key);
@@ -174,10 +190,13 @@ export class CartCheckoutUseCase {
       const order = await tx.orders.findByDownloadToken(downloadToken);
       if (!order || order.id !== orderId || order.id !== receipt.orderId) throw new NotFoundError("Pedido");
       const groups = canDeliverOrder(order) ? await this.deliveryGroups(tx, order, now) : [];
-      return { order, receipt, groups };
+      const pending = order.status === OrderStatus.PENDING || order.status === OrderStatus.AWAITING_PAYMENT;
+      const charges = includePayment && pending && this.deps.payments.readPaymentDetails
+        ? await tx.transactions.findByOrderId(order.id) : [];
+      return { order, receipt, groups, pending, charges };
     });
     if (result.delivery) return result.delivery;
-    const { order, receipt } = result;
+    const { order, receipt, pending, charges } = result;
     const sender = this.deps.sendOrderRecoveryMail;
     const email = order.clientEmail;
     if (resend) {
@@ -193,7 +212,8 @@ export class CartCheckoutUseCase {
       });
       await sender({ email: email.value, downloadToken: deliveryToken ?? downloadToken, orderId: order.id, resend: true, delivery: !!deliveryToken });
     }
-    const pending = order.status === OrderStatus.PENDING || order.status === OrderStatus.AWAITING_PAYMENT;
+    const payment = charges.length === 1
+      ? await readCheckoutPayment(this.deps.payments, charges[0].externalId, order.paymentMethod) : undefined;
     return cartOrderOutputSchema.parse({
       ...receipt,
       groups: receipt.groups.map((group) => {
@@ -201,6 +221,7 @@ export class CartCheckoutUseCase {
         return { ...group, publicPhotos: available?.publicPhotos ?? [], privateMedia: available?.privateMedia };
       }),
       status: pending ? "PENDING" : order.isPaid && !order.isDisputed ? "PAID" : "UNAVAILABLE",
+      payment,
       canResend: !!sender && !!email,
     });
   }

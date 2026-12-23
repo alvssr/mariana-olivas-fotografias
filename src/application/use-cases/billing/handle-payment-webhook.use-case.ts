@@ -18,6 +18,9 @@ import { generateId } from "@/application/shared/id";
 import type { Order } from "@/domain/entities/order";
 import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
+import { PaymentMethod } from "@/domain/enums/payment-method";
+import { TransactionStatus } from "@/domain/enums/transaction-status";
+import { Money } from "@/domain/value-objects/money";
 import { InvalidStateTransitionError } from "@/domain/errors/domain-error";
 import { canDeliverOrder, issueOrderDeliveryLink } from "./order-delivery-link";
 import { resolveProcessedWebhookEvent } from "./payment-webhook-duplicate";
@@ -43,8 +46,10 @@ export interface HandlePaymentWebhookDeps {
 export class HandlePaymentWebhookUseCase {
   constructor(private readonly deps: HandlePaymentWebhookDeps) {}
 
-  async execute(rawInput: unknown): Promise<PaymentWebhookOutput> {
-    const input = paymentWebhookInputSchema.parse(rawInput);
+  async execute(rawInput: unknown, deferDelivery?: (work: () => Promise<void>) => void | Promise<void>): Promise<PaymentWebhookOutput> {
+    const event = paymentWebhookInputSchema.parse(rawInput);
+    const input = event.installmentId
+      ? { ...event, gatewayPaymentId: `installment:${event.installmentId}` } : event;
     const now = this.deps.now?.() ?? new Date();
     const idFactory = this.deps.idFactory ?? generateId;
 
@@ -73,12 +78,21 @@ export class HandlePaymentWebhookUseCase {
         throw new NotFoundError("Pedido");
       }
       const amountCents = order.total.toCents();
-      if (amountCents !== input.amountCents) {
+      if (input.installmentId && order.paymentMethod !== PaymentMethod.CREDIT_CARD) {
+        throw new PaymentReconciliationRequiredError();
+      }
+      if (!input.installmentId && amountCents !== input.amountCents) {
         throw new PaymentAmountMismatchError();
+      }
+      const installment = input.installmentId ? await this.deps.payments.findCharge({
+        orderId, amountCents, installmentId: input.installmentId, eventPaymentId: event.gatewayPaymentId,
+      }) : undefined;
+      if (input.installmentId && installment?.externalId !== input.gatewayPaymentId) {
+        throw new NotFoundError("Parcelamento do pedido");
       }
       let transaction = await tx.transactions.findByExternalId(input.gatewayPaymentId);
       if (!transaction) {
-        const charge = await this.deps.payments.findCharge({ orderId, amountCents });
+        const charge = installment ?? await this.deps.payments.findCharge({ orderId, amountCents });
         if (charge?.externalId !== input.gatewayPaymentId) throw new NotFoundError("Cobrança do pedido");
         transaction = await saveCheckoutTransaction(tx, order, charge.externalId, () => idFactory("transaction"));
       }
@@ -86,11 +100,22 @@ export class HandlePaymentWebhookUseCase {
       if (!transaction.amount.equals(order.total)) throw new PaymentAmountMismatchError();
 
       const couldDeliver = canDeliverOrder(order);
+      let transition: typeof input.eventType | undefined = input.eventType;
+      if (installment) {
+        if (installment.installmentRefund === "FULL") transition = "PAYMENT_REFUNDED";
+        else if (installment.installmentRefund === "PARTIAL") transition = "PAYMENT_CHARGEBACK_REQUESTED";
+        else if (input.eventType === "PAYMENT_REFUNDED") throw new PaymentReconciliationRequiredError();
+        else if (input.eventType === "PAYMENT_CONFIRMED" && installment.status !== "PAID") transition = undefined;
+      }
       try {
-        if (await applyPaymentWebhookEvent(tx, transaction, order, input, now)) {
-          await tx.transactions.save(transaction);
-          await tx.orders.save(order);
-        }
+        const changed = transition && await applyPaymentWebhookEvent(tx, transaction, order, { ...input, eventType: transition }, now);
+        const netCents = installment ? installment.netCents : input.netCents;
+        const updateNet = transition === "PAYMENT_CONFIRMED" && transaction.status === TransactionStatus.PAID &&
+          netCents !== undefined && netCents <= amountCents && netCents !== transaction.gatewayNet?.toCents() &&
+          (input.fundsReceived || !transaction.gatewayNet);
+        if (updateNet) transaction.recordGatewayNet(Money.fromCents(netCents));
+        if (changed || updateNet) await tx.transactions.save(transaction);
+        if (changed) await tx.orders.save(order);
       } catch (error) {
         if (error instanceof PaymentReconciliationRequiredError) {
           this.deps.logger.warn("payment.reconciliation_required", { orderId, transactionId: transaction.id });
@@ -111,7 +136,10 @@ export class HandlePaymentWebhookUseCase {
       };
     });
 
-    await this.sendDelivery(delivery);
+    if (delivery) {
+      if (deferDelivery) await deferDelivery(() => this.sendDelivery(delivery));
+      else await this.sendDelivery(delivery);
+    }
     this.deps.logger.info(
       "payment.webhook.handled",
       sanitizeLogContext({

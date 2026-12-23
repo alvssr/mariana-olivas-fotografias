@@ -3,6 +3,7 @@ import { idSchema } from "@/application/dtos/common";
 import { NotFoundError, RateLimitExceededError } from "@/application/errors/application-error";
 import type { SendOrderRecoveryMail } from "@/application/ports/order-recovery-mail.port";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
+import type { PaymentGatewayPort } from "@/application/ports/payment-gateway.port";
 import type { UnitOfWorkPort } from "@/application/ports/unit-of-work.port";
 import type { Order } from "@/domain/entities/order";
 import { OrderStatus } from "@/domain/enums/order-status";
@@ -18,6 +19,7 @@ interface AdminOrderDetailsDeps {
   unitOfWork: UnitOfWorkPort;
   rateLimiter: RateLimiterPort;
   sendOrderRecoveryMail?: SendOrderRecoveryMail;
+  payments?: PaymentGatewayPort;
   now?: () => Date;
 }
 
@@ -31,7 +33,7 @@ export class AdminOrderDetailsUseCase {
 
   async execute(rawInput: unknown) {
     const { orderId, transactionId } = inputSchema.parse(rawInput);
-    return this.deps.unitOfWork.run(async (tx) => {
+    const details = await this.deps.unitOfWork.run(async (tx) => {
       const order = await tx.orders.findByIdForUpdate(orderId);
       const transaction = await tx.transactions.findById(transactionId);
       if (!order || transaction?.orderId !== order.id) throw new NotFoundError("Pedido");
@@ -52,6 +54,7 @@ export class AdminOrderDetailsUseCase {
         discountCents: discount?.toCents() ?? null,
         netCents: order.total.toCents(),
         buyerEmail: order.clientEmail?.value ?? null,
+        buyerPhone: order.clientPhone?.value ?? null,
         items: order.items.map(({ id, description, quantity, subtotal }) => ({
           id, description, quantity, subtotalCents: subtotal.toCents(),
         })),
@@ -70,6 +73,12 @@ export class AdminOrderDetailsUseCase {
           canShareDelivery(order, transaction.status, media.length > 0),
       };
     });
+    if (!details.buyerPhone && details.media.length > 0 && details.buyerEmail && details.gatewayReference) {
+      const phone = await this.deps.payments?.findOrderBuyerPhone?.(orderId, details.gatewayReference, details.buyerEmail)
+        .catch(() => undefined);
+      if (phone) return { ...details, buyerPhone: phone };
+    }
+    return details;
   }
 
   /** Emite um link sob demanda para compartilhar ou reenviar ao e-mail do pedido. */

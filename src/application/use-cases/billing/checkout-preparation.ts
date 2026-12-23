@@ -82,7 +82,7 @@ async function retryRejectedCheckout<T extends CheckoutResult>(
   const intent: PendingCheckout<T> = {
     ...stored,
     state: "pending",
-    chargeAttemptAt: Date.now(),
+    chargeAttemptAt: Math.max(Date.now(), (stored.chargeAttemptAt ?? 0) + 1),
   };
   await idempotency.save(tx, intent);
   return { kind: "charge", intent, create: true, order };
