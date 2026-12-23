@@ -26,7 +26,7 @@ import { generateId } from "@/application/shared/id";
 import { readCheckoutPayment, runCheckout } from "../billing/run-checkout";
 import { isFinishedRecord, type StoredCheckout } from "../billing/checkout-contracts";
 import { fingerprint } from "../billing/checkout-fingerprint";
-import { QuoteInstallmentUseCase } from "../billing/quote-installment.use-case";
+import { QuoteInstallmentUseCase, type InstallmentQuote } from "../billing/quote-installment.use-case";
 
 import { authorizeProposalClient, PROPOSAL_DEPOSIT_RESERVATION, type ProposalAccessDeps } from "./proposal-access";
 
@@ -57,6 +57,14 @@ export class AcceptProposalAndCreateDepositUseCase {
     const idFactory = this.deps.idFactory ?? generateId;
 
     const customerEmail = input.customerEmail ? Email.create(input.customerEmail) : undefined;
+    const quoteInstallments = new QuoteInstallmentUseCase(this.deps);
+    let installmentQuote: InstallmentQuote | undefined;
+    if (input.card && input.card.installments > 1) {
+      const proposal = await this.deps.unitOfWork.run((tx) => tx.proposals.findById(input.proposalId));
+      if (proposal?.depositAmount.isPositive()) {
+        installmentQuote = await quoteInstallments.quote(proposal.depositAmount, input.card);
+      }
+    }
     const result = await runCheckout<AcceptProposalOutput>({
       ...this.deps,
       scope: SCOPE,
@@ -86,7 +94,7 @@ export class AcceptProposalAndCreateDepositUseCase {
         proposal.assertCanAccept(now);
 
         const orderId = idFactory("order");
-        const fee = await new QuoteInstallmentUseCase(this.deps).feeFor(proposal.depositAmount, input.card);
+        const fee = quoteInstallments.feeFor(proposal.depositAmount, input.card, installmentQuote);
         const items = [OrderItem.create({
           id: idFactory("item"), description: `Sinal — ${proposal.title}`,
           unitPrice: proposal.depositAmount, quantity: 1,

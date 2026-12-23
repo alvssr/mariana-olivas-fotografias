@@ -13,11 +13,22 @@ export class DrizzleAdminCredentialsRepository implements AdminCredentialsReposi
       passwordHash: adminCredentials.passwordHash,
       version: adminCredentials.version,
     }).from(adminCredentials).where(eq(adminCredentials.id, ADMIN_CREDENTIALS_ID));
-    if (!row) throw new Error("Credencial administrativa não inicializada.");
+    if (!row) return { passwordHash: this.bootstrapHash ?? null, version: 0 };
     return { passwordHash: row.passwordHash ?? this.bootstrapHash ?? null, version: row.version };
   }
 
   async rotatePassword(expectedVersion: number, passwordHash: string): Promise<boolean> {
+    if (expectedVersion === 0) {
+      const [row] = await this.db.insert(adminCredentials)
+        .values({ id: ADMIN_CREDENTIALS_ID, passwordHash, version: 1 })
+        .onConflictDoUpdate({
+          target: adminCredentials.id,
+          set: { passwordHash, version: 1 },
+          setWhere: eq(adminCredentials.version, expectedVersion),
+        })
+        .returning({ version: adminCredentials.version });
+      return row !== undefined;
+    }
     const [row] = await this.db.update(adminCredentials)
       .set({ passwordHash, version: sql`${adminCredentials.version} + 1` })
       .where(and(eq(adminCredentials.id, ADMIN_CREDENTIALS_ID), eq(adminCredentials.version, expectedVersion)))

@@ -53,8 +53,13 @@ export function parseJsonText(raw: string): unknown {
   }
 }
 
-export async function readJson(request: Request, maxBytes?: number): Promise<unknown> {
-  const raw = maxBytes === undefined ? await request.text() : await readBoundedBody(request, maxBytes);
+const DEFAULT_JSON_MAX_BYTES = 64 * 1024;
+
+export async function readJson(
+  request: Request,
+  maxBytes = DEFAULT_JSON_MAX_BYTES,
+): Promise<unknown> {
+  const raw = await readBoundedBody(request, maxBytes);
   if (raw.trim().length === 0) {
     throw new InvalidJsonError("Corpo da requisição é obrigatório.");
   }

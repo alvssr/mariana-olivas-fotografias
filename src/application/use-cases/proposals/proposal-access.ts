@@ -10,16 +10,22 @@ export const PROPOSAL_DEPOSIT_RESERVATION = "proposal-deposit:pending";
 
 const PIN_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 
+const PIN_RATE_LIMIT = 5;
+const PIN_GLOBAL_RATE_LIMIT = 50;
+const PIN_RATE_WINDOW_SECONDS = 900;
+const FALLBACK_CLIENT_KEY = "http";
+
 export interface ProposalAccessDeps {
   hasher: HasherPort;
   rateLimiter: RateLimiterPort;
+  clientKey?: string;
 }
 
 /** ADR-0009: mediação completa, com o mesmo limite por proposta em todas as rotas. */
 export async function authorizeProposalClient(
   proposal: Proposal | null,
   suppliedPin: string | undefined,
-  { hasher, rateLimiter }: ProposalAccessDeps,
+  { hasher, rateLimiter, clientKey = FALLBACK_CLIENT_KEY }: ProposalAccessDeps,
 ): Promise<Proposal> {
   if (!proposal || proposal.status === ProposalStatus.DRAFT || proposal.status === ProposalStatus.CANCELLED) {
     throw new NotFoundError("Proposta");
@@ -30,12 +36,25 @@ export async function authorizeProposalClient(
     throw new AccessDeniedError("Informe um PIN válido para acessar a proposta.");
   }
 
-  const key = `proposal-pin:${proposal.id}`;
-  const result = await rateLimiter.consume({ key, limit: 5, windowSeconds: 900 });
-  if (!result.allowed) throw new RateLimitExceededError(result.retryAfterSeconds);
+  const clientRateKey = `proposal-pin:${proposal.id}:${clientKey}`;
+  const globalRateKey = `proposal-pin:${proposal.id}:global`;
+  const [clientLimit, globalLimit] = await Promise.all([
+    rateLimiter.consume({ key: clientRateKey, limit: PIN_RATE_LIMIT, windowSeconds: PIN_RATE_WINDOW_SECONDS }),
+    clientKey === FALLBACK_CLIENT_KEY
+      ? Promise.resolve(null)
+      : rateLimiter.consume({ key: globalRateKey, limit: PIN_GLOBAL_RATE_LIMIT, windowSeconds: PIN_RATE_WINDOW_SECONDS }),
+  ]);
+  if (!clientLimit.allowed || (globalLimit !== null && !globalLimit.allowed)) {
+    throw new RateLimitExceededError(
+      Math.max(
+        clientLimit.allowed ? 0 : clientLimit.retryAfterSeconds,
+        globalLimit && !globalLimit.allowed ? globalLimit.retryAfterSeconds : 0,
+      ),
+    );
+  }
   if (!(await hasher.verify(pin, proposal.pinHash))) {
     throw new AccessDeniedError("PIN da proposta inválido.");
   }
-  await rateLimiter.reset(key);
+  await rateLimiter.reset(clientRateKey);
   return proposal;
 }

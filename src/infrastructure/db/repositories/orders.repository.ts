@@ -220,38 +220,45 @@ export class DrizzleOrderRepository implements OrderRepository {
 
   async save(order: Order): Promise<void> {
     const row = orderToRow(order);
-    await this.db
-      .insert(orders)
-      .values(row)
-      .onConflictDoUpdate({
-        target: orders.id,
-        set: {
-          type: row.type,
-          status: row.status,
-          clientEmail: row.clientEmail,
-          clientPhone: row.clientPhone,
-          galleryId: row.galleryId,
-          photoIds: row.photoIds,
-          paymentMethod: row.paymentMethod,
-          createdAt: row.createdAt,
-          paidAt: row.paidAt,
-          cancelledAt: row.cancelledAt,
-          disputedAt: row.disputedAt,
-          refundedAt: sql`coalesce(${orders.refundedAt}, excluded.refunded_at)`,
-          statusOverride: sql`coalesce(${orders.statusOverride}, excluded.status_override)`,
-        },
-      });
+    const items = order.items.map((item, index) => orderItemToRow(order.id, item, index));
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(orders)
+        .values(row)
+        .onConflictDoUpdate({
+          target: orders.id,
+          set: {
+            type: row.type,
+            status: row.status,
+            clientEmail: row.clientEmail,
+            clientPhone: row.clientPhone,
+            galleryId: row.galleryId,
+            photoIds: row.photoIds,
+            paymentMethod: row.paymentMethod,
+            createdAt: row.createdAt,
+            paidAt: row.paidAt,
+            cancelledAt: row.cancelledAt,
+            disputedAt: row.disputedAt,
+            refundedAt: sql`coalesce(${orders.refundedAt}, excluded.refunded_at)`,
+            statusOverride: sql`coalesce(${orders.statusOverride}, excluded.status_override)`,
+          },
+        });
 
-    await this.db.delete(orderItems).where(eq(orderItems.orderId, order.id));
-    if (order.items.length > 0) {
-      await this.db
-        .insert(orderItems)
-        .values(
-          order.items.map((item, index) =>
-            orderItemToRow(order.id, item, index),
-          ),
-        );
-    }
+      const forOrder = eq(orderItems.orderId, order.id);
+      const existing = await tx.select().from(orderItems).where(forOrder)
+        .orderBy(asc(orderItems.position));
+      const unchanged = existing.length === items.length && existing.every((saved, index) => {
+        const item = items[index]!;
+        return saved.id === item.id && saved.position === item.position &&
+          saved.description === item.description && saved.unitPriceCents === item.unitPriceCents &&
+          saved.quantity === item.quantity;
+      });
+      if (unchanged) return;
+
+      // shortcut: replace the item list when it changes; diff individual rows if edits become frequent.
+      if (existing.length) await tx.delete(orderItems).where(forOrder);
+      if (items.length) await tx.insert(orderItems).values(items);
+    });
   }
 
   private async attachItems(

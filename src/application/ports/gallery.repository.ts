@@ -30,7 +30,9 @@ export type GalleryArchiveResult =
 
 export interface GalleryRepository {
   findById(id: string, lock?: "for-purchase"): Promise<Gallery | null>;
-  listPublic(): Promise<Gallery[]>;
+  listPublic(now: Date): Promise<Gallery[]>;
+  hasPublishedPrivateAlbums(now: Date): Promise<boolean>;
+  findFirstPhotosByGalleryIds(galleryIds: readonly string[]): Promise<GalleryPhoto[]>;
   listAll(): Promise<Gallery[]>;
   countPhotos(galleryId: string): Promise<number>;
   countVideos(galleryId: string): Promise<number>;

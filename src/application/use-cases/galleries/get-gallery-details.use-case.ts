@@ -17,7 +17,9 @@ import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
 import type { StoragePort } from "@/application/ports/storage.port";
 
 const PIN_RATE_LIMIT = 5;
+const PIN_GLOBAL_RATE_LIMIT = 50;
 const PIN_RATE_WINDOW_SECONDS = 300;
+const FALLBACK_CLIENT_KEY = "http";
 const PREVIEW_TTL_SECONDS = 300;
 const VISIBLE_STATUSES: readonly GalleryStatus[] = [
   GalleryStatus.READY,
@@ -41,7 +43,7 @@ export interface GetGalleryDetailsDeps {
 export class GetGalleryDetailsUseCase {
   constructor(private readonly deps: GetGalleryDetailsDeps) {}
 
-  async execute(rawInput: unknown): Promise<GetGalleryDetailsOutput> {
+  async execute(rawInput: unknown, clientKey = FALLBACK_CLIENT_KEY): Promise<GetGalleryDetailsOutput> {
     const input = getGalleryDetailsInputSchema.parse(rawInput);
 
     const gallery = await this.deps.galleries.findById(input.galleryId);
@@ -60,14 +62,29 @@ export class GetGalleryDetailsUseCase {
     if (deliveryPage && !input.cursor && !deliveryPage.items.length) gallery.assertNotExpired(now);
 
     if (gallery.isPrivate) {
-      const rateKey = `gallery-pin:${gallery.id}:http`;
-      const limit = await this.deps.rateLimiter.consume({
-        key: rateKey,
-        limit: PIN_RATE_LIMIT,
-        windowSeconds: PIN_RATE_WINDOW_SECONDS,
-      });
-      if (!limit.allowed) {
-        throw new RateLimitExceededError(limit.retryAfterSeconds);
+      const clientRateKey = `gallery-pin:${gallery.id}:${clientKey}`;
+      const globalRateKey = `gallery-pin:${gallery.id}:global`;
+      const [limit, globalLimit] = await Promise.all([
+        this.deps.rateLimiter.consume({
+          key: clientRateKey,
+          limit: PIN_RATE_LIMIT,
+          windowSeconds: PIN_RATE_WINDOW_SECONDS,
+        }),
+        clientKey === FALLBACK_CLIENT_KEY
+          ? Promise.resolve(null)
+          : this.deps.rateLimiter.consume({
+              key: globalRateKey,
+              limit: PIN_GLOBAL_RATE_LIMIT,
+              windowSeconds: PIN_RATE_WINDOW_SECONDS,
+            }),
+      ]);
+      if (!limit.allowed || (globalLimit !== null && !globalLimit.allowed)) {
+        throw new RateLimitExceededError(
+          Math.max(
+            limit.allowed ? 0 : limit.retryAfterSeconds,
+            globalLimit && !globalLimit.allowed ? globalLimit.retryAfterSeconds : 0,
+          ),
+        );
       }
       const valid = input.pin && gallery.pinHash &&
         await this.deps.hasher.verify(input.pin, gallery.pinHash);
@@ -79,7 +96,7 @@ export class GetGalleryDetailsUseCase {
         if (delivery) gallery.assertNotExpired(now);
         throw new AccessDeniedError("PIN inválido.");
       }
-      await this.deps.rateLimiter.reset(rateKey);
+      await this.deps.rateLimiter.reset(clientRateKey);
     }
 
     const page = deliveryPage ?? await this.deps.galleries.listPhotos(gallery.id, pageOptions);

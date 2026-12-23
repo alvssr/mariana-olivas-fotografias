@@ -34,7 +34,7 @@ export interface RequestOriginalDownloadDeps {
 export class RequestOriginalDownloadUseCase {
   constructor(private readonly deps: RequestOriginalDownloadDeps) {}
 
-  async execute(rawInput: unknown): Promise<RequestOriginalDownloadOutput> {
+  async execute(rawInput: unknown, clientKey = "http"): Promise<RequestOriginalDownloadOutput> {
     const input = requestOriginalDownloadInputSchema.parse(rawInput);
 
     const gallery = await this.deps.galleries.findById(input.galleryId);
@@ -46,7 +46,7 @@ export class RequestOriginalDownloadUseCase {
       ? (await new UnlockGalleryByPinUseCase(this.deps).execute({
           galleryId: gallery.id,
           pin: input.pin,
-          clientKey: "http",
+          clientKey,
         })).unlocked
       : false;
 

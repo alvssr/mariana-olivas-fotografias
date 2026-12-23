@@ -6,9 +6,31 @@ import { getEnv } from "@/infrastructure/config/env";
 import { HttpError } from "./http-error";
 import { bodyField } from "./http-utils";
 
+/** Per-IP limit for public writes without requiring the card-only trusted header. */
+export async function enforcePublicWriteRateLimit(
+  request: Request,
+  deps: { rateLimiter: RateLimiterPort },
+  scope: string,
+  limit = 10,
+  windowSeconds = 600,
+): Promise<void> {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  const ip = [forwarded, realIp].find((value): value is string => !!value && isIP(value) > 0) ?? "unknown";
+  const result = await deps.rateLimiter.consume({
+    key: `${scope}:${await fingerprint([ip])}`,
+    limit,
+    windowSeconds,
+  });
+  if (!result.allowed) throw new RateLimitExceededError(result.retryAfterSeconds);
+}
+
 /** Enable only behind an HTTPS proxy that overwrites the configured IP header. */
 export async function cardCheckoutIp(request: Request, body: unknown, deps: { rateLimiter: RateLimiterPort }, quote = false) {
-  if (!quote && bodyField(body, "paymentMethod") !== "CREDIT_CARD") return;
+  if (!quote && bodyField(body, "paymentMethod") !== "CREDIT_CARD") {
+    await enforcePublicWriteRateLimit(request, deps, "checkout-pix-boleto", 10, 600);
+    return;
+  }
 
   const { ASAAS_TRUSTED_CLIENT_IP_HEADER: header, APP_URL } = getEnv();
   const origin = request.headers.get("origin");

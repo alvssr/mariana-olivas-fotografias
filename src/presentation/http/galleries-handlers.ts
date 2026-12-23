@@ -1,6 +1,7 @@
 import { unlockGalleryInputSchema } from "@/application/dtos";
 import * as cases from "@/application/use-cases";
 import { CartCheckoutUseCase } from "@/application/use-cases/billing/cart-checkout.use-case";
+import { after } from "next/server";
 import type { AppContainer } from "@/infrastructure/composition/container";
 import {
   bodyField,
@@ -13,20 +14,35 @@ import {
   route,
 } from "./http-utils";
 import { json, readJson } from "./responses";
-import { cardCheckoutIp } from "./card-checkout-request";
+import {
+  cardCheckoutIp,
+  enforcePublicWriteRateLimit,
+} from "./card-checkout-request";
 
 const GALLERY_ID_FIELD = "galleryId";
 const GALLERY_ID_SEGMENT_FROM_END = 2;
 const STATUS_FIELD = "status";
-const HTTP_CLIENT_KEY = "http";
+
+function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  return request.headers.get("x-real-ip")?.trim() || "http";
+}
 
 /** Compra pública de fotos de álbuns de eventos. */
-export const purchase = command(cases.PurchasePublicPhotosUseCase);
+export const purchase = route(async (deps, request) => {
+  await enforcePublicWriteRateLimit(request, deps, "public-store-purchase", 10, 600);
+  const body = await readJson(request);
+  return json(await new cases.PurchasePublicPhotosUseCase(deps).execute(body));
+});
 
 /** Cria ou recupera a cobrança única do carrinho de álbuns. */
 export const cartCheckout = route(async (deps, request) => {
   const body = await readJson(request, 512 * 1024);
-  return json(await new CartCheckoutUseCase(deps).execute(body, await cardCheckoutIp(request, body, deps)));
+  // shortcut: post-response delivery has no durable retry; use an outbox if delivery must survive shutdown.
+  return json(await new CartCheckoutUseCase(deps).execute(
+    body, await cardCheckoutIp(request, body, deps), (send) => after(send),
+  ));
 });
 export const cartStatus = route(async (deps, request) =>
   json(await new CartCheckoutUseCase(deps).recover(await readJson(request))),
@@ -115,12 +131,15 @@ export const photos = route(async (deps, request) =>
 export const galleryDetails = route(async (deps, request) => {
   const { galleryId, cursor, limit } = query(request);
   return json(
-    await new cases.GetGalleryDetailsUseCase(deps).execute({
-      galleryId,
-      cursor,
-      limit,
-      pin: galleryPin(request),
-    }),
+    await new cases.GetGalleryDetailsUseCase(deps).execute(
+      {
+        galleryId,
+        cursor,
+        limit,
+        pin: galleryPin(request),
+      },
+      clientIp(request),
+    ),
   );
 });
 
@@ -129,24 +148,24 @@ export const publicGalleries = route(async (deps) =>
   json(await new cases.ListPublicGalleriesUseCase(deps).execute()),
 );
 
-function verifyPin(deps: AppContainer, body: unknown) {
-  // Limite compartilhado por galeria, sem confiar em IP ou chave enviados pelo cliente.
+function verifyPin(deps: AppContainer, request: Request, body: unknown) {
   const credentials = unlockGalleryInputSchema.omit({ clientKey: true }).parse(body);
   return new cases.UnlockGalleryByPinUseCase(deps).execute({
     ...credentials,
-    clientKey: HTTP_CLIENT_KEY,
+    clientKey: clientIp(request),
   });
 }
 
 /** Desbloqueia somente o álbum identificado no link, mediante PIN. */
 export const unlock = route(async (deps, request) =>
-  json(await verifyPin(deps, await readJson(request))),
+  json(await verifyPin(deps, request, await readJson(request))),
 );
 
 /** Finaliza a seleção de fotos, revalidando o PIN antes do checkout. */
 export const checkout = route(async (deps, request) => {
   const body = await readJson(request);
-  await verifyPin(deps, body);
+  await enforcePublicWriteRateLimit(request, deps, "gallery-checkout", 10, 600);
+  await verifyPin(deps, request, body);
   return json(await new cases.FinalizeSelectionCheckoutUseCase(deps).execute(body));
 });
 
@@ -155,6 +174,7 @@ export const download = route(async (deps, request) =>
   json(
     await new cases.RequestOriginalDownloadUseCase(deps).execute(
       await readJson(request),
+      clientIp(request),
     ),
   ),
 );

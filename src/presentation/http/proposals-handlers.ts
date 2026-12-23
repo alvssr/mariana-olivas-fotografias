@@ -13,6 +13,16 @@ import { AccessDeniedError } from "@/domain/errors/domain-error";
 
 const PROPOSAL_ID_FIELD = "proposalId";
 
+function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  return request.headers.get("x-real-ip")?.trim() || "http";
+}
+
+function withClientKey<T extends object>(deps: T, request: Request): T & { clientKey: string } {
+  return { ...deps, clientKey: clientIp(request) };
+}
+
 /** Cria uma proposta comercial vinculada a um orçamento (admin, HTTP 201). */
 export const proposal = command(cases.CreateProposalUseCase, true, 201);
 
@@ -24,19 +34,19 @@ export const accept = route(async (deps, request) => {
   const pin = proposalPin(request);
   if (!pin) throw new AccessDeniedError("Informe um PIN válido para acessar a proposta.");
   const body = await readJson(request, 8 * 1024);
-  return json(await new cases.AcceptProposalAndCreateDepositUseCase(deps).execute(
+  return json(await new cases.AcceptProposalAndCreateDepositUseCase(withClientKey(deps, request)).execute(
     body, pin, await cardCheckoutIp(request, body, deps),
   ));
 });
 
 export const proposalDeposit = route(async (deps, request) =>
-  json(await new cases.AcceptProposalAndCreateDepositUseCase(deps).recover(await readJson(request), proposalPin(request))),
+  json(await new cases.AcceptProposalAndCreateDepositUseCase(withClientKey(deps, request)).recover(await readJson(request), proposalPin(request))),
 );
 
 /** Registra contraproposta pública do cliente (ADR-0009/0014). */
 export const counterProposal = route(async (deps, request) =>
   json(
-    await new cases.CounterProposalUseCase(deps).execute(
+    await new cases.CounterProposalUseCase(withClientKey(deps, request)).execute(
       await readJson(request),
       proposalPin(request),
     ),
@@ -46,7 +56,7 @@ export const counterProposal = route(async (deps, request) =>
 /** Registra recusa pública da proposta e reflete a perda no CRM. */
 export const declineProposal = route(async (deps, request) =>
   json(
-    await new cases.DeclineProposalUseCase(deps).execute(
+    await new cases.DeclineProposalUseCase(withClientKey(deps, request)).execute(
       await readJson(request),
       proposalPin(request),
     ),
@@ -80,7 +90,7 @@ export const proposalDetails = route(async (deps, request) => {
   const admin =
     credential !== null && (await deps.adminAuth.isAuthorized(credential));
   return json(
-    await new cases.GetProposalUseCase(deps).execute(
+    await new cases.GetProposalUseCase(withClientKey(deps, request)).execute(
       { id },
       { admin, pin: proposalPin(request) },
     ),

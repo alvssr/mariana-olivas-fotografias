@@ -16,7 +16,9 @@ import { sanitizeLogContext } from "@/application/ports/logger.port";
 import type { RateLimiterPort } from "@/application/ports/rate-limiter.port";
 
 const PIN_RATE_LIMIT = 5;
+const PIN_GLOBAL_RATE_LIMIT = 50;
 const PIN_RATE_WINDOW_SECONDS = 300;
+const FALLBACK_CLIENT_KEY = "http";
 
 export interface UnlockGalleryByPinDeps {
   galleries: GalleryRepository;
@@ -47,22 +49,36 @@ export class UnlockGalleryByPinUseCase {
       throw new AccessDeniedError("Galeria indisponível.");
     }
 
-    const rateKey = `gallery-pin:${input.galleryId}:${input.clientKey}`;
-    const limit = await this.deps.rateLimiter.consume({
-      key: rateKey,
-      limit: PIN_RATE_LIMIT,
-      windowSeconds: PIN_RATE_WINDOW_SECONDS,
-    });
+    const clientRateKey = `gallery-pin:${input.galleryId}:${input.clientKey}`;
+    const globalRateKey = `gallery-pin:${input.galleryId}:global`;
+    const [limit, globalLimit] = await Promise.all([
+      this.deps.rateLimiter.consume({
+        key: clientRateKey,
+        limit: PIN_RATE_LIMIT,
+        windowSeconds: PIN_RATE_WINDOW_SECONDS,
+      }),
+      input.clientKey === FALLBACK_CLIENT_KEY
+        ? Promise.resolve(null)
+        : this.deps.rateLimiter.consume({
+            key: globalRateKey,
+            limit: PIN_GLOBAL_RATE_LIMIT,
+            windowSeconds: PIN_RATE_WINDOW_SECONDS,
+          }),
+    ]);
 
-    if (!limit.allowed) {
+    if (!limit.allowed || (globalLimit !== null && !globalLimit.allowed)) {
+      const retryAfterSeconds = Math.max(
+        limit.allowed ? 0 : limit.retryAfterSeconds,
+        globalLimit && !globalLimit.allowed ? globalLimit.retryAfterSeconds : 0,
+      );
       this.deps.logger.warn(
         "gallery.pin.rate_limited",
         sanitizeLogContext({
           galleryId: input.galleryId,
-          retryAfterSeconds: limit.retryAfterSeconds,
+          retryAfterSeconds,
         }),
       );
-      throw new RateLimitExceededError(limit.retryAfterSeconds);
+      throw new RateLimitExceededError(retryAfterSeconds);
     }
 
     if (!gallery.isPrivate || !gallery.pinHash) {
@@ -79,7 +95,7 @@ export class UnlockGalleryByPinUseCase {
       throw new AccessDeniedError("PIN inválido.");
     }
 
-    await this.deps.rateLimiter.reset(rateKey);
+    await this.deps.rateLimiter.reset(clientRateKey);
 
     return unlockGalleryOutputSchema.parse({
       galleryId: gallery.id,

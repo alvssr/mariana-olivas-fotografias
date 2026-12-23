@@ -5,6 +5,22 @@ import { adminCredential } from "@/presentation/http/http-utils";
 import { resolvePublicMediaKey } from "@/presentation/http/media-key";
 
 const MEDIA_URL_TTL_SECONDS = 300;
+const PUBLIC_KEY_CACHE_TTL_MS = 30_000;
+const publicKeyCache = new Map<string, number>();
+
+function isCachedPublicKey(key: string): boolean {
+  const expiresAt = publicKeyCache.get(key);
+  if (expiresAt === undefined) return false;
+  if (expiresAt > Date.now()) return true;
+  publicKeyCache.delete(key);
+  return false;
+}
+
+function cachePublicKey(key: string): void {
+  // shortcut: per-process unbounded map; move to shared cache/eviction if key volume grows.
+  if (publicKeyCache.size >= 500) publicKeyCache.clear();
+  publicKeyCache.set(key, Date.now() + PUBLIC_KEY_CACHE_TTL_MS);
+}
 
 function notFound() {
   return new Response("Mídia não encontrada.", {
@@ -15,23 +31,29 @@ function notFound() {
 
 async function isPublishedMedia(deps: AppContainer, key: string): Promise<boolean> {
   const url = `/api/media/${key}`;
-  const [portfolio, collections, testimonials, siteContent] = await Promise.all([
-    deps.portfolio.listAll(),
-    deps.portfolioCollections.listPublished(),
-    deps.testimonials.listPublished(),
-    deps.siteContent.get(),
-  ]);
-  return (
-    siteContent?.heroImageUrl === url ||
-    siteContent?.aboutImageUrl === url ||
-    collections.some((collection) => collection.coverImageUrl === url) ||
-    testimonials.some((testimonial) => testimonial.imageUrl === url) ||
-    portfolio.some(
-      (item) =>
-        item.published &&
-        (item.imageUrl === url || item.images.includes(url)),
-    )
-  );
+  if (key.startsWith("site/")) {
+    const siteContent = await deps.siteContent.get();
+    return siteContent?.heroImageUrl === url || siteContent?.aboutImageUrl === url;
+  }
+  if (key.startsWith("testimonials/")) {
+    const testimonials = await deps.testimonials.listPublished();
+    return testimonials.some((testimonial) => testimonial.imageUrl === url);
+  }
+  if (key.startsWith("portfolio/")) {
+    const [portfolio, collections] = await Promise.all([
+      deps.portfolio.listAll(),
+      deps.portfolioCollections.listPublished(),
+    ]);
+    return (
+      collections.some((collection) => collection.coverImageUrl === url) ||
+      portfolio.some(
+        (item) =>
+          item.published &&
+          (item.imageUrl === url || item.images.includes(url)),
+      )
+    );
+  }
+  return false;
 }
 
 export async function GET(
@@ -45,11 +67,12 @@ export async function GET(
 
   const deps = getContainer();
   try {
-    if (
-      !(await isPublishedMedia(deps, objectKey)) &&
-      !(await deps.adminAuth.isAuthorized(adminCredential(request)))
-    ) {
-      return notFound();
+    if (!isCachedPublicKey(objectKey)) {
+      const published = await isPublishedMedia(deps, objectKey);
+      if (!published && !(await deps.adminAuth.isAuthorized(adminCredential(request)))) {
+        return notFound();
+      }
+      if (published) cachePublicKey(objectKey);
     }
     const signed = await deps.storage.createDownloadUrl({
       key: objectKey,

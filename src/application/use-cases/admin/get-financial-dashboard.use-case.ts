@@ -46,7 +46,6 @@ export class GetFinancialDashboardUseCase {
         limit: CSV_EXPORT_LIMIT + 1,
       });
       const truncated = fetchedRows.length > CSV_EXPORT_LIMIT;
-      const limitReached = fetchedRows.length >= CSV_EXPORT_LIMIT;
       const rows = fetchedRows.slice(0, CSV_EXPORT_LIMIT);
       this.logGenerated(
         input.format,
@@ -57,7 +56,7 @@ export class GetFinancialDashboardUseCase {
         filename: statementCsvFilename(),
         csv: buildStatementCsv(rows),
         truncated,
-        limitReached,
+        limitReached: truncated,
         limit: CSV_EXPORT_LIMIT,
       });
     }

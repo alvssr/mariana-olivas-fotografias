@@ -201,11 +201,28 @@ export class InMemoryGalleryRepository
     return this.galleries.get(id) ?? null;
   }
 
-  async listPublic(): Promise<Gallery[]> {
+  async hasPublishedPrivateAlbums(now: Date): Promise<boolean> {
+    return (await this.listAll()).some((gallery) =>
+      gallery.isPrivate && !gallery.isExpired(now) &&
+      (gallery.status === GalleryStatus.READY || gallery.status === GalleryStatus.DELIVERED));
+  }
+
+  async findFirstPhotosByGalleryIds(galleryIds: readonly string[]): Promise<GalleryPhoto[]> {
+    const ids = new Set(galleryIds);
+    const photos = this.allPhotos().filter((photo) => ids.has(photo.galleryId))
+      .sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id));
+    const firstPhotos = new Map<string, GalleryPhoto>();
+    for (const photo of photos) {
+      if (!firstPhotos.has(photo.galleryId)) firstPhotos.set(photo.galleryId, photo);
+    }
+    return [...firstPhotos.values()];
+  }
+
+  async listPublic(now: Date): Promise<Gallery[]> {
     return [...this.galleries.values()]
       .filter(
         (gallery) =>
-          gallery.type === GalleryType.PUBLIC_EVENT &&
+          gallery.type === GalleryType.PUBLIC_EVENT && !gallery.isExpired(now) &&
           (gallery.status === GalleryStatus.READY ||
             gallery.status === GalleryStatus.DELIVERED),
       )

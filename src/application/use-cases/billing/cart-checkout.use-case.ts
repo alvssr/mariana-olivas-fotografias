@@ -41,7 +41,11 @@ type Deps = FinalizeSelectionCheckoutDeps & UnlockGalleryByPinDeps & {
 export class CartCheckoutUseCase {
   constructor(private readonly deps: Deps) {}
 
-  async execute(rawInput: unknown, remoteIp?: string): Promise<CartCheckoutOutput> {
+  async execute(
+    rawInput: unknown,
+    remoteIp?: string,
+    scheduleRecoveryMail?: (send: () => Promise<void>) => void,
+  ): Promise<CartCheckoutOutput> {
     const input = cartCheckoutInputSchema.parse(rawInput);
     if (input.card && !remoteIp) throw new BusinessRuleError("Cartão indisponível. Escolha Pix ou boleto.");
     const method = PaymentMethod[input.paymentMethod];
@@ -57,6 +61,13 @@ export class CartCheckoutUseCase {
       }
     }
     const key = await fingerprint([input.downloadToken]);
+    const quoteInstallments = new QuoteInstallmentUseCase(this.deps);
+    const expectedBase = requiredGroups.reduce(
+      (sum, group) => sum.add(Money.fromCents(group.expectedPrice.totalCents)), Money.zero(),
+    );
+    const installmentQuote = expectedBase.isPositive()
+      ? await quoteInstallments.quote(expectedBase, input.card)
+      : undefined;
     const loadPurchasableAlbum = async (tx: UnitOfWorkContext, group: (typeof input.groups)[number]) => {
       const gallery = await tx.galleries.findById(group.albumId, "for-purchase");
       if (!gallery || gallery.isPrivate !== (group.kind === "PRIVATE_EXTRA") ||
@@ -121,7 +132,7 @@ export class CartCheckoutUseCase {
         }
         if (!items.length) throw new BusinessRuleError("O carrinho não tem mídias a cobrar.");
         const base = groups.reduce((sum, group) => sum.add(Money.fromCents(group.totalCents)), Money.zero());
-        const fee = await new QuoteInstallmentUseCase(this.deps).feeFor(base, input.card);
+        const fee = quoteInstallments.feeFor(base, input.card, installmentQuote);
         if (fee.isPositive()) items.push(OrderItem.create({
           id: idFactory("item"), description: "Taxa de parcelamento", unitPrice: fee, quantity: 1,
         }));
@@ -156,14 +167,19 @@ export class CartCheckoutUseCase {
       },
       afterChargeRejected: (tx, order) => tx.galleries.releaseOrderPhotos(order.id),
     });
-    if (!output.duplicate && this.deps.sendOrderRecoveryMail) {
-      try {
-        await this.deps.sendOrderRecoveryMail({
-          email: clientEmail.value, downloadToken: input.downloadToken, orderId: output.orderId, resend: false,
-        });
-      } catch {
-        this.deps.logger.warn("cart.recovery_mail.failed", { orderId: output.orderId });
-      }
+    const sender = this.deps.sendOrderRecoveryMail;
+    if (!output.duplicate && sender) {
+      const send = async () => {
+        try {
+          await sender({
+            email: clientEmail.value, downloadToken: input.downloadToken, orderId: output.orderId, resend: false,
+          });
+        } catch {
+          this.deps.logger.warn("cart.recovery_mail.failed", { orderId: output.orderId });
+        }
+      };
+      if (scheduleRecoveryMail) scheduleRecoveryMail(send);
+      else await send();
     }
     const payment = await readCheckoutPayment(this.deps.payments, output.externalId, method);
     return cartCheckoutOutputSchema.parse({ ...output, payment });

@@ -39,6 +39,14 @@ import {
 } from "../mappers";
 import { galleries, galleryMediaCleanup, galleryPhotos, orders } from "../schema";
 
+function publishedGallery(type: GalleryType, now: Date) {
+  return and(
+    eq(galleries.type, type),
+    inArray(galleries.status, [GalleryStatus.READY, GalleryStatus.DELIVERED]),
+    or(isNull(galleries.expiresAt), gt(galleries.expiresAt, now)),
+  );
+}
+
 export class DrizzleGalleryRepository implements GalleryRepository {
   constructor(private readonly db: Database) {}
 
@@ -48,21 +56,27 @@ export class DrizzleGalleryRepository implements GalleryRepository {
     return row ? galleryFromRow(row) : null;
   }
 
-  async listPublic(): Promise<Gallery[]> {
+  async listPublic(now: Date): Promise<Gallery[]> {
     const rows = await this.db
       .select()
       .from(galleries)
-      .where(
-        and(
-          eq(galleries.type, GalleryType.PUBLIC_EVENT),
-          inArray(galleries.status, [
-            GalleryStatus.READY,
-            GalleryStatus.DELIVERED,
-          ]),
-        ),
-      )
+      .where(publishedGallery(GalleryType.PUBLIC_EVENT, now))
       .orderBy(desc(galleries.createdAt), asc(galleries.id));
     return rows.map(galleryFromRow);
+  }
+
+  async hasPublishedPrivateAlbums(now: Date): Promise<boolean> {
+    const [row] = await this.db.select({ id: galleries.id }).from(galleries)
+      .where(publishedGallery(GalleryType.PRIVATE, now)).limit(1);
+    return row !== undefined;
+  }
+
+  async findFirstPhotosByGalleryIds(galleryIds: readonly string[]): Promise<GalleryPhoto[]> {
+    if (!galleryIds.length) return [];
+    const rows = await this.db.selectDistinctOn([galleryPhotos.galleryId]).from(galleryPhotos)
+      .where(inArray(galleryPhotos.galleryId, galleryIds))
+      .orderBy(asc(galleryPhotos.galleryId), asc(galleryPhotos.displayOrder), asc(galleryPhotos.id));
+    return rows.map(galleryPhotoFromRow);
   }
 
   async listAll(): Promise<Gallery[]> {
