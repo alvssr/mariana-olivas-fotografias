@@ -150,6 +150,31 @@ it("não expõe álbum privado nem assina capa na vitrine pública antes do PIN"
   expect(h.storage.downloads).toEqual([]);
 });
 
+it("assina só a derivação pública e omite qualquer prévia ou capa que aponte para o original", async () => {
+  const h = getHarness();
+  const originalKey = "galleries/gallery-1/originals/sem-previa.jpg";
+  const previewKey = "galleries/gallery-1/previews/photo-1.jpg";
+  h.repositories.galleries.seedGallery(aGallery({
+    type: GalleryType.PUBLIC_EVENT, status: GalleryStatus.DELIVERED, coverPhotoId: "sem-previa",
+  }));
+  h.repositories.galleries.seedPhotos(
+    aPhoto({ id: "sem-previa", originalKey, previewKey: originalKey, displayOrder: 0 }),
+    aPhoto({ id: "photo-1", previewKey, displayOrder: 1 }),
+  );
+
+  const cover = await publicGalleries(new Request("https://studio.test/api/store/galleries"));
+  expect(await cover.json()).toMatchObject({ items: [{ coverPreviewUrl: null }] });
+  const photos = await publicPhotos(new Request("https://studio.test/api/store/photos?galleryId=gallery-1"));
+  expect(await photos.json()).toMatchObject({
+    items: [
+      { photoId: "sem-previa", previewUrl: null },
+      { photoId: "photo-1", previewUrl: expect.stringContaining(previewKey) },
+    ],
+  });
+  expect((await download(post({ galleryId: "gallery-1", photoId: "photo-1" }))).status).toBe(403);
+  expect(h.storage.downloads).toEqual([{ key: previewKey, expiresInSeconds: 300 }]);
+});
+
 it("omite álbum público expirado da vitrine e bloqueia prévias e compra", async () => {
   const h = getHarness();
   h.repositories.galleries.seedGallery(aGallery({

@@ -497,9 +497,8 @@ describe("ProcessPhotoDerivativesUseCase", () => {
   it("gera prévia com marca d'água", async () => {
     const harness = createHarness();
     harness.repositories.galleries.seedGallery(aGallery());
-    harness.repositories.galleries.seedPhotos(
-      aPhoto({ previewKey: undefined }),
-    );
+    const photo = aPhoto({ previewKey: undefined });
+    harness.repositories.galleries.seedPhotos(photo);
     const useCase = new ProcessPhotoDerivativesUseCase({
       unitOfWork: harness.unitOfWork,
       watermark: harness.watermark,
@@ -510,10 +509,11 @@ describe("ProcessPhotoDerivativesUseCase", () => {
 
     expect(output.processed).toBe(1);
     expect(output.skipped).toBe(0);
-    expect(harness.watermark.calls).toHaveLength(1);
-    expect(harness.repositories.galleries.allPhotos()[0]!.previewKey).toBe(
-      "galleries/gallery-1/previews/photo-1.jpg",
-    );
+    const outputKey = "galleries/gallery-1/previews/photo-1.jpg";
+    expect(harness.watermark.calls).toEqual([{ sourceKey: photo.originalKey, outputKey }]);
+    expect(harness.repositories.galleries.allPhotos()[0]).toMatchObject({
+      originalKey: photo.originalKey, previewKey: outputKey,
+    });
   });
 
   it("ignora fotos que já têm prévia", async () => {

@@ -20,12 +20,12 @@ async function GalleryContent({ searchParams }: GaleriaIndexPageProps) {
 
 export default function GaleriaIndexPage({ searchParams }: GaleriaIndexPageProps) {
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-screen flex-col bg-background [--page-container-width:1640px]">
       <Header />
       <main className="flex-1">
         <Suspense
           fallback={
-            <p role="status" className="p-5 font-body text-body-md text-on-surface-muted">
+            <p role="status" className="mx-auto max-w-[var(--page-container-width)] px-5 py-8 font-body text-body-md text-on-surface-muted md:px-8 lg:px-12">
               Carregando álbuns públicos…
             </p>
           }

@@ -58,6 +58,18 @@ describe("watermarkOverlay", () => {
 });
 
 describe("SharpWatermarkAdapter", () => {
+  it("grava a marca no JPEG inclusive no recorte central 4:3 da miniatura de uma foto estreita", async () => {
+    const width = 80;
+    const height = 520;
+    const original = await sharp({ create: { width, height, channels: 3, background: "#fff" } }).png().toBuffer();
+    const preview = await renderPreview(original);
+    const thumbnail = await sharp(preview)
+      .extract({ left: 0, top: 230, width, height: 60 })
+      .greyscale().raw().toBuffer();
+
+    expect(thumbnail.filter((pixel) => pixel < 235).length).toBeGreaterThan(50);
+  });
+
   it.each(["jpeg", "png", "webp"] as const)("valida %s pelo cabeçalho e fixa o ETag na leitura integral", async (format) => {
     const original = await image(120, 80).toFormat(format).toBuffer();
     const { send, adapter } = setup();

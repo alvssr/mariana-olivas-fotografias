@@ -14,6 +14,7 @@ No Extrato Recente, apenas cobranças liquidadas se distinguiam visualmente. Dis
 - Na rosca, a legenda identifica os sinais dentro de Pacotes, conforme o agrupamento de pedidos existente.
 - Fixar a marca de estúdio no pipeline `sharp-svg`: `MARIANA OLIVAS FOTOGRAFIAS`, diagonal a `-8°`, escala de `85%` da largura tipográfica da prévia, opacidade de grupo `0.18`, passo vertical de `168 px` entre linhas e traço `#2C4A3E`. Usar uma frase centralizada por linha. A opacidade menor suaviza o halo, e o espaçamento maior reduz a quantidade de linhas sobre a foto. Em imagens muito baixas, limitar a escala à altura disponível para evitar corte.
 - Manter halo `auto-luminance` habilitado. A cor do halo (preto ou branco) é escolhida pela luminância sRGB amostrada sob cada glifo na imagem orientada e redimensionada. A composição continua usando caminhos SVG, sem fontes instaladas.
+- A miniatura da grade e o lightbox públicos exibem o mesmo JPEG derivado com a marca gravada no servidor. Uma faixa fica no centro da imagem, com as demais a intervalos simétricos, para manter a marca no recorte central da grade. Seguindo o padrão *fail-safe defaults* do ADR-0006, a vitrine deixa a prévia indisponível se a chave dela coincidir com a do original.
 
 ### Tokens visuais e ícones do Dashboard Financeiro
 

@@ -38,6 +38,17 @@ describe("separação entre listagem pública e álbuns privados", () => {
     expect(container.querySelectorAll("img, video")).toHaveLength(0);
     expect(fetchAlbums).toHaveBeenCalledExactlyOnceWith("/api/store/galleries", expect.anything());
   });
+
+  it("reúne título, busca e carrinho no cabeçalho da listagem", async () => {
+    const header = container.querySelector("header")!;
+    expect(header.querySelector("h1")?.textContent).toBe("Álbuns de eventos");
+    expect(header.querySelector('input[type="search"]')?.getAttribute("aria-label")).toBe("Buscar pelo nome do evento");
+    const cart = header.querySelector("button")!;
+    expect(cart.textContent).toBe("Carrinho (0)");
+    expect(header.textContent).not.toContain("Veja as prévias dos eventos públicos.");
+    await act(async () => cart.click());
+    expect(container.querySelector("dialog")?.textContent).toContain("Seu carrinho");
+  });
 });
 
 describe("paginação de fotos do álbum público", () => {
@@ -113,11 +124,21 @@ describe("paginação de fotos do álbum público", () => {
           element => element.textContent === label,
         )!;
       const articles = () => localContainer.querySelectorAll("article");
+      const header = localContainer.querySelector("header")!;
 
+      expect(header.querySelector("h1")?.textContent).toBe("Festa pública");
+      expect(header.querySelector("p")?.textContent).toMatch(/^35 fotos · R\$\s30,00 por foto$/);
+      expect(header.querySelector('input[type="search"]')).toBeNull();
       expect(Array.from(select().options).map(option => option.value)).toEqual(["10", "30", "50"]);
       expect(select().value).toBe("30");
       expect(articles()).toHaveLength(30);
       expect(localContainer.textContent).toContain("Página 1 de 2 · 35 foto(s)");
+      const thumbnail = articles()[0]!.querySelector("img")!;
+      expect(thumbnail.getAttribute("src")).toBe(photos[0]!.previewUrl);
+      await act(async () => articles()[0]!.querySelector("button")!.click());
+      const lightbox = localContainer.querySelector('[aria-label="Visualização ampliada da fotografia"]');
+      expect(lightbox?.querySelector("img")?.getAttribute("src")).toBe(thumbnail.getAttribute("src"));
+      await act(async () => lightbox?.querySelector<HTMLButtonElement>('[aria-label="Fechar visualização"]')?.click());
       const unprocessed = articles()[1]!.querySelector("button");
       expect(unprocessed).toMatchObject({ disabled: true, textContent: "Indisponível" });
       await act(async () => unprocessed!.click());
@@ -148,6 +169,11 @@ describe("paginação de fotos do álbum público", () => {
       expect(localContainer.textContent).toContain("Página 1 de 1 · 35 foto(s)");
       expect(button("Próxima").disabled).toBe(true);
       expect(localContainer.textContent).toContain("2 fotos selecionadas");
+      expect(header.textContent).toContain("Carrinho (2)");
+      await act(async () => button("← Todos os álbuns").click());
+      expect(header.querySelector("h1")?.textContent).toBe("Álbuns de eventos");
+      expect(header.querySelector('input[type="search"]')).not.toBeNull();
+      expect(header.textContent).toContain("Carrinho (2)");
     } finally {
       await act(async () => localRoot.unmount());
       localContainer.remove();

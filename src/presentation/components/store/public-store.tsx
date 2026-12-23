@@ -257,36 +257,49 @@ export function PublicStore({ initialAlbumId }: { initialAlbumId?: string } = {}
 
   const discovery = (
     <section className="bg-surface">
-      <div className="border-b border-border py-6">
-        <div className="mx-auto flex max-w-[1320px] flex-col gap-5 px-5 md:px-8 lg:px-12">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div>
-              <h1 className="font-display text-display-md-mobile text-on-surface md:text-display-md">
-                Álbuns de eventos
+      <header className="scroll-mt-24 border-b border-border py-6">
+        <div className="mx-auto flex max-w-[var(--page-container-width)] flex-col gap-4 px-5 md:flex-row md:items-end md:justify-between md:px-8 lg:px-12">
+          {selectedAlbum ? (
+            <div className="flex min-w-0 flex-col items-start gap-2">
+              <Button variant="ghost" size="sm" className="-ml-2 min-h-11" onClick={backToAlbums}>
+                ← Todos os álbuns
+              </Button>
+              <h1 className="font-headline text-headline-lg-mobile wrap-anywhere text-on-surface md:text-headline-lg">
+                {photosTitle ?? selectedAlbum.title}
               </h1>
+              <p className="font-body text-body-md text-on-surface-muted tabular-nums">
+                {!photosLoading && !photosError && `${photos.length} ${photos.length === 1 ? "foto" : "fotos"} · `}
+                {formatCurrency(unitPriceCents)} por foto
+              </p>
             </div>
-            <div className="w-full md:w-80">
-              <Input
-                aria-label="Buscar pelo nome do evento"
-                type="search"
-                name="albumSearch"
-                value={query}
-                maxLength={128}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Buscar pelo nome do evento"
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <p className="font-body text-body-sm text-on-surface-muted">
-              Veja as prévias dos eventos públicos.
-            </p>
-            <Button variant="secondary" onClick={() => setCartOpen(true)}>Carrinho e pedidos ({cartSize})</Button>
+          ) : (
+            <h1 className="font-display text-display-md-mobile text-on-surface md:shrink-0 md:text-display-md">
+              Álbuns de eventos
+            </h1>
+          )}
+          <div className="flex min-w-0 items-center gap-3">
+            {!selectedAlbum && (
+              <div className="min-w-0 flex-1 md:w-56 md:flex-auto lg:w-80">
+                <Input
+                  aria-label="Buscar pelo nome do evento"
+                  type="search"
+                  name="albumSearch"
+                  value={query}
+                  maxLength={128}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Buscar evento"
+                />
+              </div>
+            )}
+            <Button variant="secondary" size="sm" className="min-h-11 shrink-0 whitespace-nowrap"
+              onClick={() => setCartOpen(true)}>
+              Carrinho ({cartSize})
+            </Button>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="mx-auto max-w-[1320px] px-5 py-8 md:px-8 lg:px-12">
+      <div className="mx-auto max-w-[var(--page-container-width)] px-5 py-8 md:px-8 lg:px-12">
         {phase === "loading" ? (
           <Card className="flex items-center gap-2 p-6 font-body text-body-sm text-on-surface-muted">
             <Spinner />
@@ -391,32 +404,6 @@ export function PublicStore({ initialAlbumId }: { initialAlbumId?: string } = {}
 
         {selectedAlbum ? (
           <>
-            <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
-              <div className="flex flex-col gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="-ml-2 self-start"
-                  onClick={backToAlbums}
-                >
-                  ← Todos os álbuns
-                </Button>
-                <h2 className="font-headline text-headline-lg-mobile text-on-surface md:text-headline-lg">
-                  {photosTitle ?? selectedAlbum.title}
-                </h2>
-                <p className="font-body text-body-md text-on-surface-muted">
-                  Selecione as fotos que deseja comprar. Cada foto custa{" "}
-                  <span className="font-title text-title-md text-on-surface tabular-nums">
-                    {formatCurrency(unitPriceCents)}
-                  </span>
-                  .
-                </p>
-              </div>
-              <Badge tone="soft" className="self-start">
-                {photos.length} foto(s) no álbum
-              </Badge>
-            </div>
-
             <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
               <div className="lg:col-span-8">
                 {photosLoading ? (

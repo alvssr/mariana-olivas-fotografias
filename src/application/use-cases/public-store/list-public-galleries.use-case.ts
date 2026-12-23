@@ -39,7 +39,8 @@ export class ListPublicGalleriesUseCase {
         const validSelectedCover =
           selectedCover?.galleryId === gallery.id &&
           selectedCover.mediaType === GalleryMediaType.PHOTO &&
-          selectedCover.previewKey
+          selectedCover.previewKey &&
+          selectedCover.previewKey !== selectedCover.originalKey
             ? selectedCover
             : null;
         const cover =
@@ -48,7 +49,7 @@ export class ListPublicGalleriesUseCase {
             (item) => item.mediaType === GalleryMediaType.PHOTO,
           );
         const ttl = Math.min(PREVIEW_TTL_SECONDS, gallery.availableSeconds(this.deps.now?.() ?? new Date()));
-        const signed = cover?.previewKey && ttl > 0
+        const signed = cover?.previewKey && cover.previewKey !== cover.originalKey && ttl > 0
           ? await this.deps.storage.createDownloadUrl({
               key: cover.previewKey,
               expiresInSeconds: ttl,

@@ -19,7 +19,7 @@ const WATERMARK = {
   scalePercent: 85,
   opacity: 0.18,
   rotationDeg: -8,
-  spacingPx: 168,
+  rowSpacingPx: 168,
   colorHex: "#2C4A3E",
 } as const;
 
@@ -58,9 +58,10 @@ function haloColor(pixels: Buffer, width: number, height: number, x: number, y: 
 export function watermarkOverlay(width: number, height: number, pixels: Buffer): Buffer {
   const centerX = width / 2;
   const scale = Math.min(width * WATERMARK.scalePercent / (100 * lineWidth), height / rotatedHeight);
-  const rows = Math.floor(Math.max(0, height - rotatedHeight * scale) / WATERMARK.spacingPx) + 1;
-  const texture = Array.from({ length: rows }, (_, row) => {
-    const centerY = height / 2 + (row - (rows - 1) / 2) * WATERMARK.spacingPx;
+  // O recorte central da miniatura deve incluir uma faixa da marca.
+  const sideRows = Math.floor(Math.max(0, height - rotatedHeight * scale) / (2 * WATERMARK.rowSpacingPx));
+  const texture = Array.from({ length: sideRows * 2 + 1 }, (_, row) => {
+    const centerY = height / 2 + (row - sideRows) * WATERMARK.rowSpacingPx;
     const paths = glyphs.map(({ path, x }) => {
       const halo = haloColor(pixels, width, height, centerX + x * scale * cosine, centerY + x * scale * sine, scale);
       return `<g transform="translate(${x - 2} -3)">
