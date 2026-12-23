@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AdminShell } from "@/presentation/components/admin/admin-shell";
-import { CrmKanban } from "@/presentation/components/admin/crm-kanban";
+import { AdminShell } from "@/presentation/components/admin/shell/admin-shell";
+import { CrmKanban } from "@/presentation/components/admin/crm/crm-kanban";
 import { ButtonLink } from "@/presentation/components/ui/button";
 import { requireAdminSession } from "@/presentation/http/admin-page-auth";
 

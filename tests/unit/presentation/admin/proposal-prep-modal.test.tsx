@@ -6,7 +6,7 @@ import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
-import { ProposalPrepModal } from "@/presentation/components/admin/proposal-prep-modal";
+import { ProposalPrepModal } from "@/presentation/components/admin/crm/proposal-prep-modal";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

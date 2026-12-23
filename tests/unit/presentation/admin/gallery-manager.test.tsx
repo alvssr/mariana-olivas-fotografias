@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_PHOTO_UPLOAD_BYTES } from "@/application/shared/photo-upload-limits";
-import { GalleryManager } from "@/presentation/components/admin/gallery-manager";
+import { GalleryManager } from "@/presentation/components/admin/gallery/gallery-manager";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));

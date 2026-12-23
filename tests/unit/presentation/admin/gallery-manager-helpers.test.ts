@@ -11,8 +11,8 @@ import {
   validateGalleryForm,
   type GalleryFormState,
   type SelectableMediaLike,
-} from "@/presentation/components/admin/gallery-manager-helpers";
-import { buildProposalWhatsAppUrl } from "@/presentation/components/admin/proposal-sharing";
+} from "@/presentation/components/admin/gallery/gallery-manager-helpers";
+import { buildProposalWhatsAppUrl } from "@/presentation/components/admin/crm/proposal-sharing";
 
 function publicForm(overrides: Partial<GalleryFormState> = {}): GalleryFormState {
   return {

@@ -6,7 +6,7 @@ import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal, CrmProposalMetrics } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
-import { CrmKanban } from "@/presentation/components/admin/crm-kanban";
+import { CrmKanban } from "@/presentation/components/admin/crm/crm-kanban";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));

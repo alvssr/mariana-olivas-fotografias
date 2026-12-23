@@ -6,7 +6,7 @@ import {
   buildMonthlyRevenueBars,
   buildOriginSegments,
   formatMonthLabel,
-} from "@/presentation/components/admin/dashboard-chart-data";
+} from "@/presentation/components/admin/financial/dashboard-chart-data";
 
 describe("dashboard chart data", () => {
   it("calcula a rosca pela participação do valor bruto por origem", () => {

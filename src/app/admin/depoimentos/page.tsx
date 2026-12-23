@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AdminShell } from "@/presentation/components/admin/admin-shell";
-import { TestimonialManager } from "@/presentation/components/admin/testimonial-manager";
+import { AdminShell } from "@/presentation/components/admin/shell/admin-shell";
+import { TestimonialManager } from "@/presentation/components/admin/content/testimonial-manager";
 import { requireAdminSession } from "@/presentation/http/admin-page-auth";
 
 export const metadata: Metadata = {

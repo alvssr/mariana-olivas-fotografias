@@ -4,7 +4,7 @@ import {
   acceptedUploadMimeTypes,
   classifyUploadFiles,
   queueHasVideo,
-} from "@/presentation/components/admin/gallery-media";
+} from "@/presentation/components/admin/gallery/gallery-media";
 
 function makeFile(name: string, type: string, size = 1024): File {
   const file = new File([new Uint8Array(Math.min(size, 16))], name, { type });

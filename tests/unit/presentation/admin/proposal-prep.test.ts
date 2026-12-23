@@ -3,7 +3,7 @@ import type { AdminQuoteRequest } from "@/application/dtos/admin";
 import type { AdminProposal } from "@/application/dtos/proposals";
 import { ProposalStatus } from "@/domain/enums/proposal-status";
 import { QuoteRequestStatus } from "@/domain/enums/quote-request-status";
-import * as proposalPrep from "@/presentation/components/admin/proposal-prep";
+import * as proposalPrep from "@/presentation/components/admin/crm/proposal-prep";
 import {
   buildProposalItems,
   buildProposalPayload,
@@ -23,7 +23,7 @@ import {
   toDateInputValue,
   validateProposalPrep,
   type ProposalPrepValues,
-} from "@/presentation/components/admin/proposal-prep";
+} from "@/presentation/components/admin/crm/proposal-prep";
 
 const quote: AdminQuoteRequest = {
   id: "quote-1",

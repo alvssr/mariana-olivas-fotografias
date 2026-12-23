@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { defaultSiteContent } from "@/application/use-cases/site-content";
-import { SiteContentManager } from "@/presentation/components/admin/site-content-manager";
+import { SiteContentManager } from "@/presentation/components/admin/content/site-content-manager";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));

@@ -2,12 +2,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminLoginForm } from "@/presentation/components/admin/admin-login-form";
-import { redirectToAdmin } from "@/presentation/components/admin/admin-login-client";
+import { AdminLoginForm } from "@/presentation/components/admin/auth/admin-login-form";
+import { redirectToAdmin } from "@/presentation/components/admin/auth/admin-login-client";
 
-vi.mock("@/presentation/components/admin/admin-login-client", async (importOriginal) => {
+vi.mock("@/presentation/components/admin/auth/admin-login-client", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/presentation/components/admin/admin-login-client")>();
+    await importOriginal<typeof import("@/presentation/components/admin/auth/admin-login-client")>();
   return { ...actual, redirectToAdmin: vi.fn() };
 });
 

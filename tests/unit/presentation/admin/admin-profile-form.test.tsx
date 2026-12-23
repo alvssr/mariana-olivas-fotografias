@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { changeAdminPasswordInputSchema } from "@/application/dtos/admin-profile";
-import { AdminProfileForm } from "@/presentation/components/admin/admin-profile-form";
+import { AdminProfileForm } from "@/presentation/components/admin/auth/admin-profile-form";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

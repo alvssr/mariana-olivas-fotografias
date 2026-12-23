@@ -6,7 +6,7 @@ import type {
   AdminPortfolioCollection,
   AdminPortfolioItem,
 } from "@/application/dtos/content";
-import { PortfolioManager } from "@/presentation/components/admin/portfolio-manager";
+import { PortfolioManager } from "@/presentation/components/admin/content/portfolio-manager";
 
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));

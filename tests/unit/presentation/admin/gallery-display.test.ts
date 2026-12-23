@@ -6,7 +6,7 @@ import {
   formatPrice,
   galleryStatusBadge,
   galleryTypeLabel,
-} from "@/presentation/components/admin/gallery-display";
+} from "@/presentation/components/admin/gallery/gallery-display";
 
 describe("gallery-display", () => {
   it("formata preços em BRL e tamanhos em KB/MB", () => {

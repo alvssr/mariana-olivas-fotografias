@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ADMIN_LOGIN_TIMEOUT_MS,
   requestAdminLogin,
-} from "@/presentation/components/admin/admin-login-client";
+} from "@/presentation/components/admin/auth/admin-login-client";
 
 describe("login administrativo (cliente)", () => {
   it("envia credenciais por POST sem cache e aguarda o 200", async () => {

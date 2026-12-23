@@ -8,8 +8,8 @@ import { OrderStatus } from "@/domain/enums/order-status";
 import { OrderType } from "@/domain/enums/order-type";
 import { PaymentMethod } from "@/domain/enums/payment-method";
 import { TransactionStatus } from "@/domain/enums/transaction-status";
-import { FinancialDashboardView } from "@/presentation/components/admin/financial-dashboard";
-import { FinancialStatement } from "@/presentation/components/admin/financial-statement";
+import { FinancialDashboardView } from "@/presentation/components/admin/financial/financial-dashboard";
+import { FinancialStatement } from "@/presentation/components/admin/financial/financial-statement";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin",

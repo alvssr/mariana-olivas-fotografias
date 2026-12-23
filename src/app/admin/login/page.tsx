@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AdminLoginForm } from "@/presentation/components/admin/admin-login-form";
+import { AdminLoginForm } from "@/presentation/components/admin/auth/admin-login-form";
 
 export const metadata: Metadata = {
   title: "Acesso administrativo",

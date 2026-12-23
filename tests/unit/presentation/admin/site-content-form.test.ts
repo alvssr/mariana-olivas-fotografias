@@ -4,7 +4,7 @@ import {
   siteContentFormFromContent,
   validateStudioDetailsForm,
   validateSiteContentForm,
-} from "@/presentation/components/admin/site-content-form";
+} from "@/presentation/components/admin/content/site-content-form";
 
 const baseForm = {
   heroImageUrl: "",

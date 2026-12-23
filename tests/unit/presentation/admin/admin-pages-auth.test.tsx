@@ -35,37 +35,37 @@ vi.mock("next/navigation", () => ({ redirect: state.redirect }));
 vi.mock("@/infrastructure/composition/container", () => ({
   getContainer: () => state.container,
 }));
-vi.mock("@/presentation/components/admin/admin-shell", () => ({
+vi.mock("@/presentation/components/admin/shell/admin-shell", () => ({
   AdminShell: ({ title, children }: { title: string; children?: ReactNode }) => (
     <section data-admin-shell={title}>{children}</section>
   ),
 }));
-vi.mock("@/presentation/components/admin/admin-logout-button", () => ({
+vi.mock("@/presentation/components/admin/auth/admin-logout-button", () => ({
   AdminLogoutButton: () => <button type="button">Sair</button>,
 }));
-vi.mock("@/presentation/components/admin/financial-dashboard", () => ({
+vi.mock("@/presentation/components/admin/financial/financial-dashboard", () => ({
   FinancialDashboardView: ({
     dashboard,
   }: {
     dashboard: { grossRevenueCents: number };
   }) => <div data-dashboard-gross={dashboard.grossRevenueCents} />,
 }));
-vi.mock("@/presentation/components/admin/site-content-manager", () => ({
+vi.mock("@/presentation/components/admin/content/site-content-manager", () => ({
   SiteContentManager: () => <div data-manager="site-content" />,
 }));
-vi.mock("@/presentation/components/admin/crm-kanban", () => ({
+vi.mock("@/presentation/components/admin/crm/crm-kanban", () => ({
   CrmKanban: () => <div data-manager="crm" />,
 }));
-vi.mock("@/presentation/components/admin/testimonial-manager", () => ({
+vi.mock("@/presentation/components/admin/content/testimonial-manager", () => ({
   TestimonialManager: () => <div data-manager="testimonials" />,
 }));
-vi.mock("@/presentation/components/admin/gallery-manager", () => ({
+vi.mock("@/presentation/components/admin/gallery/gallery-manager", () => ({
   GalleryManager: () => <div data-manager="galleries" />,
 }));
-vi.mock("@/presentation/components/admin/portfolio-manager", () => ({
+vi.mock("@/presentation/components/admin/content/portfolio-manager", () => ({
   PortfolioManager: () => <div data-manager="portfolio" />,
 }));
-vi.mock("@/presentation/components/admin/admin-profile-form", () => ({
+vi.mock("@/presentation/components/admin/auth/admin-profile-form", () => ({
   AdminProfileForm: () => <div data-manager="profile" />,
 }));
 vi.mock("@/presentation/components/ui/button", () => ({

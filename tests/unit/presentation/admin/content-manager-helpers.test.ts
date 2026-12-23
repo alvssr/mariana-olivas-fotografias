@@ -14,7 +14,7 @@ import {
   validateCollectionForm,
   validatePortfolioForm,
   validateTestimonialForm,
-} from "@/presentation/components/admin/content-manager-helpers";
+} from "@/presentation/components/admin/content/content-manager-helpers";
 
 describe("formulário de portfólio", () => {
   it("normaliza o payload válido com múltiplas imagens e coleção", () => {
